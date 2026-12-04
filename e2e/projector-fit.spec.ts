@@ -25,6 +25,16 @@ async function resize(page: Page, size: { width: number; height: number }) {
 /** Nothing scrolls the page, and each locator is fully inside the screen. */
 async function fitsOneScreen(page: Page, label: string, parts: Record<string, Locator>) {
   const { width, height } = page.viewportSize()!;
+  // One-off animations (the answers' pop overshoots to 104%) finish first:
+  // this checks the layout, not a frame mid-animation. Endless ones are skipped.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => {})),
+    ),
+  );
   // Polls: the first read can come before the new size is laid out.
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight), { message: `${label}: page height` }).toBeLessThanOrEqual(height);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: `${label}: page width` }).toBeLessThanOrEqual(width);
@@ -38,11 +48,19 @@ async function fitsOneScreen(page: Page, label: string, parts: Record<string, Lo
     // ...and not cut off by a scrolling or clipping box it's inside.
     const clippedBy = await part.evaluate((el) => {
       const r = el.getBoundingClientRect();
+      const box = (b: DOMRect) => `${Math.round(b.left)},${Math.round(b.top)} → ${Math.round(b.right)},${Math.round(b.bottom)}`;
       for (let a = el.parentElement; a; a = a.parentElement) {
         if (getComputedStyle(a).overflowY === "visible" && getComputedStyle(a).overflowX === "visible") continue;
         const c = a.getBoundingClientRect();
         if (r.top < c.top - 0.5 || r.bottom > c.bottom + 0.5 || r.left < c.left - 0.5 || r.right > c.right + 0.5) {
-          return `${a.tagName}.${String(a.className).slice(0, 60)}`;
+          // Enough detail to see why from a CI log alone.
+          return [
+            `${a.tagName}.${String(a.className).slice(0, 60)}`,
+            `part ${box(r)} in ${box(c)}`,
+            `scroll ${a.scrollLeft},${a.scrollTop} of ${a.scrollWidth}×${a.scrollHeight} (client ${a.clientWidth}×${a.clientHeight})`,
+            `transform ${getComputedStyle(el).transform}`,
+            `animations ${document.getAnimations().length}`,
+          ].join(" | ");
         }
       }
       return null;
