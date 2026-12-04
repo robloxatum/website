@@ -1,9 +1,8 @@
 "use client";
 
-import { Maximize, RotateCw, Sparkles, UserX, Users, X } from "lucide-react";
-import Link from "next/link";
+import { RotateCw, Sparkles, UserX, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { Wordmark } from "@/components/Logo";
+import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { button } from "@/components/ui/styles";
 import { reelStrip, wheelTarget, WHEEL_MAX_SLICES, type DrawResult, type Entrant } from "@/lib/raffle";
 import { createClient } from "@/lib/supabase/client";
@@ -178,42 +177,22 @@ export function RaffleClient({
   const busy = pending || phase === "spinning";
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-hidden bg-bg p-4 sm:p-8">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,#123a5f_0%,transparent_60%)]" />
-      <div className="relative flex items-center justify-between gap-3">
-        <Wordmark tone="white" className="h-8 w-auto sm:h-11" />
-        <div className="flex gap-2">
-          {/* Projectors and laptops only: no room (or use) for it on a phone. */}
-          <span className="hidden sm:contents">
-            <button
-              type="button"
-              className={button({ variant: "secondary", size: "sm" })}
-              onClick={() =>
-                document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
-              }
-            >
-              <Maximize aria-hidden="true" />
-              Fullscreen
-            </button>
+    <ProjectorShell exitHref={`/officer/events/${eventId}`}>
+      <div className="mt-2 shrink-0 text-center sm:mt-4">
+        <h1 className="text-2xl leading-tight break-words text-maize sm:text-5xl">{wheelName}</h1>
+        <p className="mt-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm text-fg-2 sm:text-2xl">
+          {eventTitle && <span>{eventTitle}</span>}
+          <span className="inline-flex items-center gap-1.5 font-semibold text-fg">
+            <Users aria-hidden="true" className="size-4 text-maize sm:size-6" />
+            <span data-testid="entrant-count">{entrants.length}</span> in the draw
           </span>
-          <Link href={`/officer/events/${eventId}`} className={button({ variant: "secondary", size: "sm" })}>
-            <X aria-hidden="true" />
-            Exit
-          </Link>
-        </div>
-      </div>
-
-      <div className="relative mt-4 text-center">
-        <h1 className="text-3xl leading-tight break-words text-maize sm:text-5xl">{wheelName}</h1>
-        {eventTitle && <p className="mt-1 text-lg text-fg-2 sm:text-2xl">{eventTitle}</p>}
-        <p className="mt-2 inline-flex items-center gap-2 text-base font-semibold text-fg sm:text-xl">
-          <Users aria-hidden="true" className="size-5 text-maize" />
-          <span data-testid="entrant-count">{entrants.length}</span> in the draw
         </p>
       </div>
 
-      <div className="relative mt-6 flex flex-1 flex-col items-center justify-center gap-6 lg:flex-row lg:gap-12">
-        <div className="flex justify-center">
+      {/* The wheel takes whatever is left (phones: between the title and the
+          buttons; wide screens: beside them), sized to the smaller side. */}
+      <div className="mt-3 flex min-h-0 flex-1 flex-col items-center gap-3 sm:mt-6 sm:gap-6 lg:flex-row lg:gap-12">
+        <div className="flex min-h-32 w-full flex-1 items-center justify-center pt-3 [container-type:size] lg:h-full">
           {asReel ? (
             <Reel
               key={spinKey}
@@ -232,12 +211,12 @@ export function RaffleClient({
           )}
         </div>
 
-        <div className="flex w-full max-w-xl flex-col items-center gap-5 text-center">
+        <div className="flex w-full max-w-xl shrink-0 flex-col items-center gap-3 text-center sm:gap-5 lg:self-center">
           <div aria-live="polite" className="w-full">
             {phase === "result" && draw && (
-              <div className="animate-pop rounded-3xl border border-maize/50 bg-maize/10 px-6 py-6 sm:py-8">
-                <p className="flex items-center justify-center gap-2 text-lg font-semibold tracking-[0.2em] text-fg-2 uppercase sm:text-2xl">
-                  <Sparkles aria-hidden="true" className="size-6 text-maize" />
+              <div className="animate-pop rounded-3xl border border-maize/50 bg-maize/10 px-4 py-3 sm:px-6 sm:py-8">
+                <p className="flex items-center justify-center gap-2 text-sm font-semibold tracking-[0.2em] text-fg-2 uppercase sm:text-2xl">
+                  <Sparkles aria-hidden="true" className="size-4 text-maize sm:size-6" />
                   Winner
                 </p>
                 <button
@@ -245,31 +224,31 @@ export function RaffleClient({
                   onClick={reveal}
                   disabled={revealing}
                   aria-describedby="reveal-hint"
-                  className="mt-2 rounded-xl px-3 font-display text-5xl leading-tight font-extrabold break-words text-maize hover:bg-white/5 sm:text-7xl"
+                  className="mt-1 rounded-xl px-3 font-display text-4xl leading-tight font-extrabold break-words text-maize hover:bg-white/5 sm:mt-2 sm:text-7xl"
                 >
                   {draw.name}
                 </button>
                 {fullName ? (
-                  <p className="mt-2 text-2xl font-semibold break-words text-fg sm:text-4xl" data-testid="full-name">
+                  <p className="mt-1 text-xl font-semibold break-words text-fg sm:mt-2 sm:text-4xl" data-testid="full-name">
                     {fullName}
                   </p>
                 ) : (
-                  <p id="reveal-hint" className="mt-2 text-sm text-fg-3">
+                  <p id="reveal-hint" className="mt-1 text-xs text-fg-3 sm:mt-2 sm:text-sm">
                     {revealing ? "Loading…" : "Click the name to show their full name"}
                   </p>
                 )}
               </div>
             )}
-            {phase === "spinning" && <p className="font-display text-3xl font-bold text-fg sm:text-4xl">Spinning…</p>}
+            {phase === "spinning" && <p className="font-display text-2xl font-bold text-fg sm:text-4xl">Spinning…</p>}
           </div>
 
           {phase === "result" && draw ? (
-            <div className="flex flex-wrap justify-center gap-3">
-              <button type="button" onClick={spin} disabled={busy || entrants.length === 0} className={button({ size: "lg" })}>
+            <div className="flex w-full flex-wrap justify-center gap-2 sm:gap-3">
+              <button type="button" onClick={spin} disabled={busy || entrants.length === 0} className={button({ size: "lg", className: "flex-1 sm:flex-none" })}>
                 <RotateCw aria-hidden="true" />
                 Spin again
               </button>
-              <button type="button" onClick={redraw} disabled={busy} className={button({ variant: "secondary", size: "lg" })}>
+              <button type="button" onClick={redraw} disabled={busy} className={button({ variant: "secondary", size: "lg", className: "flex-1 sm:flex-none" })}>
                 <UserX aria-hidden="true" />
                 Not here? Draw again
               </button>
@@ -288,16 +267,16 @@ export function RaffleClient({
             )
           )}
           {phase === "idle" && entrants.length === 0 && (
-            <p className="text-lg text-fg-2">Nobody to draw yet. Members who check in to this event show up here.</p>
+            <p className="text-base text-fg-2 sm:text-lg">Nobody to draw yet. Members who check in to this event show up here.</p>
           )}
           {error && (
-            <p role="alert" className="text-lg font-semibold text-bad">
+            <p role="alert" className="text-base font-semibold text-bad sm:text-lg">
               {error}
             </p>
           )}
         </div>
       </div>
-    </div>
+    </ProjectorShell>
   );
 }
 
@@ -338,9 +317,9 @@ function Wheel({
   const point = (deg: number) => `${(R * Math.cos(rad(deg))).toFixed(3)} ${(R * Math.sin(rad(deg))).toFixed(3)}`;
 
   return (
-    <div className="relative size-[min(60vh,88vw,720px)]">
+    <div className="relative size-[min(100cqw,calc(100cqh-0.75rem),720px)]">
       {/* Pointer */}
-      <svg aria-hidden="true" viewBox="0 0 40 40" className="absolute -top-3 left-1/2 z-10 size-12 -translate-x-1/2 drop-shadow-lg sm:size-16">
+      <svg aria-hidden="true" viewBox="0 0 40 40" className="absolute -top-3 left-1/2 z-10 size-[clamp(2rem,12cqmin,4rem)] -translate-x-1/2 drop-shadow-lg">
         <path d="M4 4 H36 L20 36 Z" fill="#f0c413" stroke="#081f40" strokeWidth="3" strokeLinejoin="round" />
       </svg>
       <svg
@@ -418,7 +397,7 @@ function Reel({
   const to = strip ? `calc(var(--row) * ${-(strip.winnerAt - 2)})` : "0px";
   return (
     <div
-      className="relative h-[calc(var(--row)*5)] w-[min(88vw,640px)] overflow-hidden rounded-3xl border border-line bg-bg-2 [--row:4.5rem] sm:[--row:6rem]"
+      className="relative h-[calc(var(--row)*5)] w-[min(100cqw,640px)] overflow-hidden rounded-3xl border border-line bg-bg-2 [--row:min(4.5rem,calc((100cqh-0.75rem)/5))] sm:[--row:min(6rem,calc((100cqh-0.75rem)/5))]"
       data-testid="raffle-reel"
     >
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[calc(var(--row)*2)] z-10 h-(--row) border-y-4 border-maize bg-maize/10" />
@@ -435,7 +414,7 @@ function Reel({
         onAnimationEnd={onDone}
       >
         {items.map((name, i) => (
-          <li key={i} className="flex h-(--row) items-center justify-center px-4 font-display text-4xl font-extrabold text-fg sm:text-6xl">
+          <li key={i} className="flex h-(--row) items-center justify-center px-4 font-display text-[calc(var(--row)*0.55)] font-extrabold text-fg">
             <span className="truncate">{name}</span>
           </li>
         ))}
