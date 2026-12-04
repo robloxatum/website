@@ -3,7 +3,7 @@
 // (supabase/migrations/20261215000000_live_questions.sql); these give friendly
 // errors first. No runtime imports: the unit tests run this file with Node.
 //
-// Answers are anonymous to everyone, officers included: nothing here (or
+// Answers are anonymous on the site, to officers too: nothing here (or
 // anywhere in the site) ever has who sent an answer.
 
 /** Keep in step with event_questions_text_check. */
