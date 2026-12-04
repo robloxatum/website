@@ -1,10 +1,8 @@
 "use client";
 
-import { Maximize, MessageCircleQuestion, X } from "lucide-react";
-import Link from "next/link";
+import { MessageCircleQuestion } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Wordmark } from "@/components/Logo";
-import { button } from "@/components/ui/styles";
+import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { useLiveTopics } from "@/lib/use-live-topics";
 
@@ -54,53 +52,31 @@ export function AnswersClient({ eventId, eventTitle, initial }: { eventId: strin
   const answers = question?.answers ?? [];
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-hidden bg-bg p-4 sm:p-8">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,#123a5f_0%,transparent_60%)]" />
-      <div className="relative flex items-center justify-between gap-3">
-        <Wordmark tone="white" className="h-8 w-auto sm:h-11" />
-        <div className="flex gap-2">
-          <span className="hidden sm:contents">
-            <button
-              type="button"
-              className={button({ variant: "secondary", size: "sm" })}
-              onClick={() =>
-                document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
-              }
-            >
-              <Maximize aria-hidden="true" />
-              Fullscreen
-            </button>
-          </span>
-          <Link href={`/officer/events/${eventId}`} className={button({ variant: "secondary", size: "sm" })}>
-            <X aria-hidden="true" />
-            Exit
-          </Link>
-        </div>
-      </div>
-
-      <div className="relative mx-auto mt-6 w-full max-w-7xl text-center">
-        <p className="text-lg text-fg-2 sm:text-2xl">{eventTitle}</p>
+    <ProjectorShell exitHref={`/officer/events/${eventId}`}>
+      <div className="mx-auto mt-2 w-full max-w-7xl shrink-0 text-center sm:mt-6">
+        <p className="text-sm text-fg-2 sm:text-2xl">{eventTitle}</p>
         {question ? (
-          <h1 className="mt-2 text-3xl leading-tight break-words text-maize sm:text-6xl">{question.text}</h1>
+          <h1 className="mt-1 text-2xl leading-tight break-words text-maize sm:mt-2 sm:text-6xl">{question.text}</h1>
         ) : (
-          <h1 className="mt-2 flex items-center justify-center gap-3 text-3xl text-maize sm:text-5xl">
-            <MessageCircleQuestion aria-hidden="true" className="size-10" />
+          <h1 className="mt-1 flex items-center justify-center gap-3 text-2xl text-maize sm:mt-2 sm:text-5xl">
+            <MessageCircleQuestion aria-hidden="true" className="size-8 sm:size-10" />
             No question yet
           </h1>
         )}
       </div>
 
-      <div className="relative mx-auto mt-8 w-full max-w-7xl flex-1">
+      {/* Answers scroll in their own area; the top bar and question stay put. */}
+      <div className="mx-auto mt-4 min-h-0 w-full max-w-7xl flex-1 overflow-y-auto overscroll-contain sm:mt-8">
         {answers.length === 0 ? (
-          <p className="mt-10 text-center text-xl text-fg-2 sm:text-3xl">
+          <p className="mt-6 text-center text-lg text-fg-2 sm:mt-10 sm:text-3xl">
             {question ? "Answers you tap Show on appear here." : "Ask one from the event page."}
           </p>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Answers on screen" aria-live="polite">
+          <ul className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3" aria-label="Answers on screen" aria-live="polite">
             {answers.map((a) => (
               <li
                 key={a.id}
-                className="rounded-3xl border border-line bg-surface px-6 py-6 text-center font-display text-3xl leading-snug font-extrabold break-words text-fg motion-safe:animate-pop sm:text-4xl"
+                className="rounded-3xl border border-line bg-surface px-5 py-4 text-center font-display text-2xl leading-snug font-extrabold break-words text-fg motion-safe:animate-pop sm:px-6 sm:py-6 sm:text-4xl"
               >
                 {a.text}
               </li>
@@ -108,6 +84,6 @@ export function AnswersClient({ eventId, eventTitle, initial }: { eventId: strin
           </ul>
         )}
       </div>
-    </div>
+    </ProjectorShell>
   );
 }
