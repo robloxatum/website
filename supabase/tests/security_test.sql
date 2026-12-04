@@ -2456,6 +2456,336 @@ do $$ begin
     'raffle: members and anon did not rename the wheel';
 end $$;
 
+-------------------------------------------------------------------------------
+-- Live questions: officers ask, close, show and hide; members checked in to
+-- that event answer once; answers are anonymous to everyone (no grants on
+-- question_answers, nothing returns sender_id); live updates are empty.
+-------------------------------------------------------------------------------
+
+-- Setup (as the test runner): d1 officer; d2, d3, d6 checked in to "Question
+-- night"; d4 checked in to another event only; d5 not checked in anywhere.
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-0000000000d1', 'askofficer@umich.edu', '{"full_name":"Quinn Asker"}'),
+  ('00000000-0000-0000-0000-0000000000d2', 'answera@umich.edu',    '{"full_name":"Ada Answer"}'),
+  ('00000000-0000-0000-0000-0000000000d3', 'answerb@umich.edu',    '{"full_name":"Ben Answer"}'),
+  ('00000000-0000-0000-0000-0000000000d4', 'answerc@umich.edu',    '{"full_name":"Cal Elsewhere"}'),
+  ('00000000-0000-0000-0000-0000000000d5', 'answerd@umich.edu',    '{"full_name":"Dee Absent"}'),
+  ('00000000-0000-0000-0000-0000000000d6', 'answere@umich.edu',    '{"full_name":"Eve Late"}');
+update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-0000000000d1';
+do $$
+declare v_e uuid; v_f uuid;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Question night', now() - interval '1 hour', now() + interval '1 hour') returning id into v_e;
+  insert into public.events (title, starts_at, ends_at) values ('Other question night', now() - interval '1 hour', now() + interval '1 hour') returning id into v_f;
+  insert into public.attendance (event_id, user_id) values
+    (v_e, '00000000-0000-0000-0000-0000000000d2'),
+    (v_e, '00000000-0000-0000-0000-0000000000d3'),
+    (v_e, '00000000-0000-0000-0000-0000000000d6'),
+    (v_f, '00000000-0000-0000-0000-0000000000d4');
+  perform set_config('test.q_event', v_e::text, true);
+  perform set_config('test.q_other', v_f::text, true);
+end $$;
+
+-- Officer: ask (one open at a time), read questions, never read answers directly.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000d1","email":"askofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_e uuid := current_setting('test.q_event')::uuid; v_q uuid;
+begin
+  v_q := public.ask_event_question(v_e, E'  What   should we build \t next? ');
+  assert (select text from public.event_questions where id = v_q) = 'What should we build next?', 'questions: text is tidied';
+  assert (select is_open and closed_at is null from public.event_questions where id = v_q), 'questions: a new question is open';
+  assert (select created_by from public.event_questions where id = v_q) = '00000000-0000-0000-0000-0000000000d1', 'questions: created_by is the officer';
+  begin
+    perform public.ask_event_question(v_e, 'A second one?');
+    raise exception 'FAIL questions: two open questions at one event';
+  exception when raise_exception then
+    assert sqlerrm = 'Close the open question first', 'questions: clear message when one is already open';
+  end;
+  begin
+    perform public.ask_event_question(v_e, '   ');
+    raise exception 'FAIL questions: blank question accepted';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.ask_event_question(v_e, repeat('x', 141));
+    raise exception 'FAIL questions: 141-character question accepted';
+  exception when invalid_parameter_value then null; end;
+  perform public.ask_event_question(current_setting('test.q_other')::uuid, repeat('y', 140)); -- 140 is fine
+  begin
+    perform public.ask_event_question(gen_random_uuid(), 'Nowhere?');
+    raise exception 'FAIL questions: asked at a missing event';
+  exception when no_data_found then null; end;
+  begin
+    insert into public.event_questions (event_id, text) values (v_e, 'Direct?');
+    raise exception 'FAIL questions: officer inserted a question directly';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform 1 from public.question_answers;
+    raise exception 'FAIL questions: officer read the answers table (and its senders)';
+  exception when insufficient_privilege then null; end;
+  perform set_config('test.q1', v_q::text, true);
+end $$;
+reset role;
+
+-- Checked-in member d2: sees the question, answers once, can't do officer things.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000d2","email":"answera@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_q uuid := current_setting('test.q1')::uuid; v_e uuid := current_setting('test.q_event')::uuid; v_row record;
+begin
+  select * into v_row from public.my_open_questions();
+  assert v_row.question_id = v_q and v_row.event_id = v_e and v_row.text = 'What should we build next?' and v_row.event_title = 'Question night'
+     and not v_row.answered, 'questions: a checked-in member sees the open question';
+  assert (select count(*) from public.my_open_questions()) = 1, 'questions: only their own events'' questions';
+  begin
+    perform public.answer_event_question(v_q, repeat('z', 51));
+    raise exception 'FAIL questions: 51-character answer accepted';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.answer_event_question(v_q, '   ');
+    raise exception 'FAIL questions: blank answer accepted';
+  exception when invalid_parameter_value then null; end;
+  perform public.answer_event_question(v_q, E'  An   obby\t');
+  assert (select answered from public.my_open_questions()), 'questions: answered is true after sending';
+  begin
+    perform public.answer_event_question(v_q, 'Changed my mind');
+    raise exception 'FAIL questions: second answer accepted';
+  exception when raise_exception then
+    assert sqlerrm = 'You already answered this question', 'questions: clear message for a second answer';
+  end;
+
+  assert not exists (select 1 from public.event_questions), 'questions: members read no questions table rows';
+  begin
+    perform 1 from public.question_answers;
+    raise exception 'FAIL questions: member read answers';
+  exception when insufficient_privilege then null; end;
+  begin
+    insert into public.question_answers (question_id, sender_id, text) values (v_q, auth.uid(), 'Sneaky');
+    raise exception 'FAIL questions: member inserted an answer directly';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.list_question_answers(v_q);
+    raise exception 'FAIL questions: member listed answers';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.ask_event_question(v_e, 'Mine?');
+    raise exception 'FAIL questions: member asked a question';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.close_event_question(v_q);
+    raise exception 'FAIL questions: member closed a question';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.show_question_answer(gen_random_uuid());
+    raise exception 'FAIL questions: member showed an answer';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.hide_question_answer(gen_random_uuid());
+    raise exception 'FAIL questions: member hid an answer';
+  exception when insufficient_privilege then null; end;
+
+  perform set_config('realtime.topic', 'question:' || v_e, true);
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) >= 1,
+    'questions: checked-in members receive question changes';
+  perform set_config('realtime.topic', 'answers:' || v_e, true);
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) = 0,
+    'questions: members cannot listen to answers';
+  perform set_config('realtime.topic', 'question:' || current_setting('test.q_other'), true);
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) = 0,
+    'questions: members cannot listen to other events'' questions';
+end $$;
+reset role;
+
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000d3","email":"answerb@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  perform public.answer_event_question(current_setting('test.q1')::uuid, '<b>Racing</b> & stuff');
+end $$;
+reset role;
+
+-- Members of another event, and members not checked in: nothing.
+do $$
+declare v_who text;
+begin
+  foreach v_who in array array['d4:answerc', 'd5:answerd'] loop
+    perform set_config('request.jwt.claims', format('{"sub":"00000000-0000-0000-0000-0000000000%s","email":"%s@umich.edu","role":"authenticated"}',
+      split_part(v_who, ':', 1), split_part(v_who, ':', 2)), true);
+    set local role authenticated;
+    assert not exists (select 1 from public.my_open_questions() m where m.event_id = current_setting('test.q_event')::uuid),
+      format('questions: %s does not see the question', v_who);
+    begin
+      perform public.answer_event_question(current_setting('test.q1')::uuid, 'Let me in');
+      raise exception 'FAIL questions: % answered without being checked in', v_who;
+    exception when insufficient_privilege then null; end;
+    begin
+      perform public.answer_event_question(gen_random_uuid(), 'Guess');
+      raise exception 'FAIL questions: % answered a missing question', v_who;
+    exception when insufficient_privilege then null; end;
+    perform set_config('realtime.topic', 'question:' || current_setting('test.q_event'), true);
+    assert (select count(*) from realtime.messages where topic = realtime.topic()) = 0,
+      format('questions: %s cannot listen to the question channel', v_who);
+    reset role;
+  end loop;
+end $$;
+-- d4 does see their own event's question.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000d4","email":"answerc@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert (select count(*) from public.my_open_questions()) = 1, 'questions: members see their own event''s question';
+end $$;
+reset role;
+
+-- Signed out: nothing at all.
+select set_config('request.jwt.claims', '', true);
+set local role anon;
+do $$
+declare v_q uuid := current_setting('test.q1')::uuid;
+begin
+  begin
+    perform 1 from public.event_questions;
+    raise exception 'FAIL questions: anon read questions';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform 1 from public.question_answers;
+    raise exception 'FAIL questions: anon read answers';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.my_open_questions();
+    raise exception 'FAIL questions: anon called my_open_questions';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.answer_event_question(v_q, 'Anon');
+    raise exception 'FAIL questions: anon answered';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.ask_event_question(current_setting('test.q_event')::uuid, 'Anon?');
+    raise exception 'FAIL questions: anon asked';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.list_question_answers(v_q);
+    raise exception 'FAIL questions: anon listed answers';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.close_event_question(v_q);
+    raise exception 'FAIL questions: anon closed a question';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.show_question_answer(gen_random_uuid());
+    raise exception 'FAIL questions: anon showed an answer';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.hide_question_answer(gen_random_uuid());
+    raise exception 'FAIL questions: anon hid an answer';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+-- Nothing in the API ever exposes the sender: no function returns it, no
+-- view or other table has it, and the live messages are empty.
+do $$ begin
+  assert not exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and (pg_get_function_result(p.oid) ilike '%sender%' or pg_get_function_result(p.oid) ilike '%user_id%' and p.proname ~ 'question|answer')
+  ), 'questions: no public function returns a sender';
+  assert not exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and column_name = 'sender_id' and table_name <> 'question_answers'
+  ), 'questions: no view or other table carries sender_id';
+  assert not has_table_privilege('authenticated', 'public.question_answers', 'select')
+     and not has_table_privilege('anon', 'public.question_answers', 'select')
+     and not has_column_privilege('authenticated', 'public.question_answers', 'sender_id', 'select'),
+    'questions: the API roles have no access to the answers table';
+  assert not exists (
+    select 1 from realtime.messages
+     where (topic like 'question:%' or topic like 'answers:%') and (payload - 'id') <> '{}'::jsonb
+  ), 'questions: live messages are empty (never a sender or text)';
+end $$;
+
+-- Officer: list (no sender), show, hide, close.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000d1","email":"askofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_q uuid := current_setting('test.q1')::uuid; v_e uuid := current_setting('test.q_event')::uuid; v_obby uuid; v_racing uuid;
+begin
+  assert (select array_agg(l.text order by l.created_at desc, l.id) from public.list_question_answers(v_q) l)
+       = (select array_agg(l.text) from public.list_question_answers(v_q) l),
+    'questions: answers come newest first';
+  assert (select count(*) from public.list_question_answers(v_q)) = 2, 'questions: officers list every answer';
+  assert exists (select 1 from public.list_question_answers(v_q) l where l.text = '<b>Racing</b> & stuff'),
+    'questions: answers are stored as typed (shown as plain text by the site)';
+  select l.id into v_obby from public.list_question_answers(v_q) l where l.text = 'An obby';
+  select l.id into v_racing from public.list_question_answers(v_q) l where l.text <> 'An obby';
+  assert (select not shown and not hidden from public.list_question_answers(v_q) l where l.id = v_obby), 'questions: new answers are neither shown nor hidden';
+
+  perform public.show_question_answer(v_obby);
+  assert (select shown and not hidden from public.list_question_answers(v_q) l where l.id = v_obby), 'questions: show';
+  perform public.hide_question_answer(v_obby);
+  assert (select hidden and not shown from public.list_question_answers(v_q) l where l.id = v_obby), 'questions: hide takes it off the projector';
+  perform public.show_question_answer(v_obby);
+  assert (select shown and not hidden from public.list_question_answers(v_q) l where l.id = v_obby), 'questions: show again un-hides';
+  perform public.hide_question_answer(v_racing);
+  begin
+    perform public.show_question_answer(gen_random_uuid());
+    raise exception 'FAIL questions: showed a missing answer';
+  exception when no_data_found then null; end;
+  begin
+    update public.event_questions set is_open = false where id = v_q;
+    raise exception 'FAIL questions: officer closed a question directly';
+  exception when insufficient_privilege then null; end;
+
+  perform set_config('realtime.topic', 'answers:' || v_e, true);
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) >= 6, 'questions: officers receive answer changes';
+
+  perform public.close_event_question(v_q);
+  assert (select not is_open and closed_at is not null from public.event_questions where id = v_q), 'questions: close';
+  begin
+    perform public.close_event_question(v_q);
+    raise exception 'FAIL questions: closed a question twice';
+  exception when no_data_found then null; end;
+  -- Past questions keep their answers.
+  assert (select count(*) from public.list_question_answers(v_q)) = 2, 'questions: closed questions keep their answers';
+
+  -- A new question after closing: allowed, and everyone may answer it once.
+  perform set_config('test.q2', public.ask_event_question(v_e, 'Favorite game?')::text, true);
+end $$;
+reset role;
+
+-- After Close: gone for members, and a closed question refuses answers.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000d6","email":"answere@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert (select array_agg(m.question_id) from public.my_open_questions() m) = array[current_setting('test.q2')::uuid],
+    'questions: a closed question is gone from the popup';
+  begin
+    perform public.answer_event_question(current_setting('test.q1')::uuid, 'Too late');
+    raise exception 'FAIL questions: answered a closed question';
+  exception when raise_exception then
+    assert sqlerrm = 'This question is closed', 'questions: clear message for a closed question';
+  end;
+end $$;
+reset role;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000d2","email":"answera@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  perform public.answer_event_question(current_setting('test.q2')::uuid, 'Racing');
+  assert (select answered from public.my_open_questions()), 'questions: one answer per question, not per event';
+end $$;
+reset role;
+
+-- A member's account deleted: their answer stays, with no sender.
+delete from auth.users where id = '00000000-0000-0000-0000-0000000000d3';
+do $$ begin
+  assert exists (select 1 from public.question_answers where text = '<b>Racing</b> & stuff' and sender_id is null),
+    'questions: answers stay (anonymous) when a member is deleted';
+end $$;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

@@ -1,0 +1,186 @@
+"use client";
+
+import { CircleCheck, MessageCircleQuestion, Send, X } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { button, field } from "@/components/ui/styles";
+import { answerQuestion } from "@/app/(main)/checkin/actions";
+import { ANSWER_MAX, counter, type OpenQuestion } from "@/lib/live-questions";
+import { loadClient } from "@/lib/supabase/client-lazy";
+import { useLiveTopics } from "@/lib/use-live-topics";
+
+/**
+ * The live-question popup on the Check In / Play tab. Open questions at events
+ * you're checked in to (public.my_open_questions()) pop up right away; you send
+ * ONE answer (up to 50 characters, anonymous), then see "Sent! Thanks." and
+ * aren't asked again. When an officer closes the question it disappears, live:
+ * an empty "changed" on question:<event id> (only members checked in to that
+ * event, and officers, may listen), then a re-read.
+ *
+ * `eventIds`: events you're checked in to that haven't ended, to listen to.
+ */
+export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
+  const [questions, setQuestions] = useState<OpenQuestion[]>([]);
+  // Questions you closed with "Not now" (until you reload), and the one you just answered.
+  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  const [sentId, setSentId] = useState<string | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  const reload = useCallback(async () => {
+    const supabase = await loadClient();
+    const { data, error } = await supabase.rpc("my_open_questions");
+    if (!error && Array.isArray(data)) setQuestions(data as OpenQuestion[]);
+  }, []);
+
+  const topics = [...eventIds, ...questions.map((q) => q.event_id)].map((id) => `question:${id}`);
+  useLiveTopics(topics, () => void reload(), 30_000, true);
+
+  const current =
+    questions.find((q) => q.question_id === sentId) ??
+    questions.find((q) => !q.answered && !dismissed.has(q.question_id)) ??
+    null;
+
+  // Open as a modal (focus moves in, Esc works, the page behind is inert); close when it goes away.
+  useEffect(() => {
+    const d = dialog.current;
+    if (!d) return;
+    if (current && !d.open) {
+      d.showModal();
+      // showModal() focuses the first button (Not now); start in the answer box instead.
+      d.querySelector<HTMLInputElement>("input")?.focus();
+    }
+    if (!current && d.open) d.close();
+  }, [current]);
+
+  // Next keeps visited pages mounted but hidden: never leave a hidden modal
+  // open (it would make the visible page inert). Re-opens when shown again.
+  useLayoutEffect(() => {
+    const d = dialog.current;
+    return () => d?.close();
+  }, []);
+
+  const dismiss = (id: string) => {
+    setDismissed((s) => new Set(s).add(id));
+    if (sentId === id) setSentId(null);
+  };
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="live-question-title"
+      onCancel={(e) => {
+        e.preventDefault(); // Esc: "Not now", handled here so React state stays in step
+        if (current) dismiss(current.question_id);
+      }}
+      className="m-auto w-[min(92vw,28rem)] rounded-2xl border border-maize/50 bg-surface p-0 text-fg shadow-lift backdrop:bg-black/70 motion-safe:animate-rise"
+    >
+      {current && (
+        <QuestionCard
+          key={current.question_id}
+          question={current}
+          sent={sentId === current.question_id}
+          onSent={() => {
+            setSentId(current.question_id);
+            setQuestions((qs) => qs.map((q) => (q.question_id === current.question_id ? { ...q, answered: true } : q)));
+          }}
+          onGone={() => void reload()}
+          onClose={() => dismiss(current.question_id)}
+        />
+      )}
+    </dialog>
+  );
+}
+
+function QuestionCard({
+  question,
+  sent,
+  onSent,
+  onGone,
+  onClose,
+}: {
+  question: OpenQuestion;
+  sent: boolean;
+  onSent: () => void;
+  onGone: () => void;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const id = useId();
+  const count = counter(text, ANSWER_MAX);
+
+  return (
+    <div className="p-5 sm:p-6">
+      <div className="flex items-start justify-between gap-3">
+        <p className="flex items-center gap-2 text-xs font-semibold tracking-[0.15em] text-maize uppercase">
+          <MessageCircleQuestion aria-hidden="true" className="size-4" />
+          Live question · {question.event_title}
+        </p>
+        <button type="button" onClick={onClose} className={button({ variant: "ghost", size: "sm", className: "-mt-2 -mr-2 px-2" })} aria-label={sent ? "Close" : "Not now"}>
+          <X aria-hidden="true" />
+        </button>
+      </div>
+      <h2 id="live-question-title" className="mt-2 text-2xl leading-snug break-words text-fg">
+        {question.text}
+      </h2>
+
+      {sent ? (
+        <div className="mt-5 space-y-4 text-center" role="status">
+          <p className="flex items-center justify-center gap-2 font-display text-2xl font-extrabold text-ok">
+            <CircleCheck aria-hidden="true" className="size-7" />
+            Sent! Thanks.
+          </p>
+          <button type="button" onClick={onClose} className={button({ variant: "secondary", full: true })}>
+            Done
+          </button>
+        </div>
+      ) : (
+        <form
+          className="mt-5 space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setError(null);
+            start(async () => {
+              const res = await answerQuestion(question.question_id, text);
+              if (res.ok || res.already) return onSent();
+              setError(res.error ?? "Couldn't send your answer. Please try again.");
+              if (res.closed) onGone();
+            });
+          }}
+        >
+          <label htmlFor={id} className="sr-only">
+            Your answer
+          </label>
+          <input
+            id={id}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={ANSWER_MAX}
+            required
+            autoComplete="off"
+            placeholder="Your answer"
+            className={field}
+            aria-describedby={`${id}-count ${id}-note${error ? ` ${id}-error` : ""}`}
+          />
+          <div className="flex items-center justify-between gap-3 text-xs">
+            <span id={`${id}-note`} className="text-fg-3">
+              Anonymous. One answer each.
+            </span>
+            <span id={`${id}-count`} className={`tabular-nums ${count.left <= 5 ? "font-semibold text-maize" : "text-fg-3"}`}>
+              {count.label}
+            </span>
+          </div>
+          <button type="submit" disabled={pending || !text.trim()} className={button({ size: "lg", full: true })}>
+            <Send aria-hidden="true" />
+            {pending ? "Sending…" : "Send"}
+          </button>
+          {error && (
+            <p id={`${id}-error`} role="alert" className="text-sm font-semibold text-bad">
+              {error}
+            </p>
+          )}
+        </form>
+      )}
+    </div>
+  );
+}

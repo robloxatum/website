@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { JoinGamePanel } from "@/components/events/JoinGame";
+import { LiveQuestions } from "@/components/questions/LiveQuestions";
 import { Skeleton } from "@/components/ui/Primitives";
 import { button, card, container } from "@/components/ui/styles";
 import { getProfile } from "@/lib/auth";
@@ -29,6 +30,9 @@ export default function PlayPage() {
       <div className="mt-6">
         <Suspense fallback={<Skeleton className="h-48" />}>
           <PlayContent />
+        </Suspense>
+        <Suspense>
+          <LiveQuestions />
         </Suspense>
       </div>
     </div>

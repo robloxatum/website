@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { LiveQuestions } from "@/components/questions/LiveQuestions";
 import { Skeleton } from "@/components/ui/Primitives";
 import { container } from "@/components/ui/styles";
 import { requireMember } from "@/lib/auth";
@@ -14,6 +15,9 @@ export default function CheckinPage({ searchParams }: PageProps<"/checkin">) {
     <div className={`${container} pt-8 sm:pt-12`}>
       <Suspense fallback={<Skeleton className="mx-auto h-96 max-w-md" />}>
         <CheckinGate searchParams={searchParams} />
+      </Suspense>
+      <Suspense>
+        <LiveQuestions />
       </Suspense>
     </div>
   );

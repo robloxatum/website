@@ -12,6 +12,7 @@ import { GAME_SERVERS_MAX, defaultServerLabel, moveId, normalizeGameLabel, norma
 import { COVER_MIN_HEIGHT, COVER_MIN_WIDTH, COVER_PATH, FLYER_BUCKET, FLYER_MAX_DIMENSION, FLYER_PATH } from "@/lib/flyers";
 import { claimRaffleWins, notifyGameLinkLive, sendRaffleWins } from "@/lib/push/send";
 import { cleanWheelName, wheelNameError, type DrawResult, type Entrant } from "@/lib/raffle";
+import { cleanText, questionError } from "@/lib/live-questions";
 import { createClient } from "@/lib/supabase/server";
 import { fromClubInputValue } from "@/lib/time";
 
@@ -480,5 +481,45 @@ export async function deleteRaffleWheel(wheelId: string): Promise<{ error?: stri
     return { error: "Couldn't delete the wheel. Please try again." };
   }
   refresh();
+  return {};
+}
+
+export type AskFormState = { error?: string; asked?: number; text?: string };
+
+/** Ask a live question at an event (officers only; ask_event_question() enforces it). */
+export async function askQuestion(eventId: string, _prev: AskFormState, formData: FormData): Promise<AskFormState> {
+  await requireOfficerAction();
+  if (!isUuid(eventId)) return { error: "Unknown event." };
+  const text = cleanText(formData.get("question"));
+  const problem = questionError(text);
+  if (problem) return { error: problem, text };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("ask_event_question", { p_event_id: eventId, p_text: text });
+  if (error) {
+    if (/close the open question/i.test(error.message)) return { error: "Close the open question first.", text };
+    return { error: "Couldn't ask the question. Please try again.", text };
+  }
+  refresh();
+  return { asked: Date.now() };
+}
+
+/** Close the open question: the popup disappears for everyone and answers stop. */
+export async function closeQuestion(questionId: string): Promise<{ error?: string }> {
+  await requireOfficerAction();
+  if (!isUuid(questionId)) return { error: "Unknown question." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("close_event_question", { p_question_id: questionId });
+  if (error) return { error: "Couldn't close the question. It may already be closed; refresh the page." };
+  refresh();
+  return {};
+}
+
+/** Show an answer on the projector, or hide it. */
+export async function setAnswerShown(answerId: string, show: boolean): Promise<{ error?: string }> {
+  await requireOfficerAction();
+  if (!isUuid(answerId)) return { error: "Unknown answer." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc(show ? "show_question_answer" : "hide_question_answer", { p_answer_id: answerId });
+  if (error) return { error: `Couldn't ${show ? "show" : "hide"} that answer. Please try again.` };
   return {};
 }
