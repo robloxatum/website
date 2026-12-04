@@ -2074,7 +2074,7 @@ reset role;
 
 -------------------------------------------------------------------------------
 -- Raffle: officers only; only checked-in regular members are ever entered;
--- one win per member per wheel; skips stay in; excluded never win.
+-- one win per member per wheel; "not here" is out for that wheel; excluded never win.
 -------------------------------------------------------------------------------
 
 -- Setup (as the test runner): r1 officer, r2 owner, r3–r5 members checked in
@@ -2152,7 +2152,7 @@ declare
   c_a constant uuid := '00000000-0000-0000-0000-0000000000f3';
   c_b constant uuid := '00000000-0000-0000-0000-0000000000f4';
   c_c constant uuid := '00000000-0000-0000-0000-0000000000f5';
-  v_w1 uuid; v_w2 uuid; v_w3 uuid;
+  v_w1 uuid; v_w2 uuid; v_w3 uuid; v_w4 uuid;
   v_draw record; v_winners uuid[] := '{}'; v_rows int; i int;
 begin
   v_w1 := public.create_raffle_wheel(v_night, E'  Robux \t gift   card ');
@@ -2209,25 +2209,32 @@ begin
   assert (select array_agg(e.user_id order by e.user_id) from public.raffle_entrants(v_w2) e) = c_members,
     'raffle: a new wheel starts with everyone eligible';
 
-  -- Excluded members never win.
-  for i in 1..10 loop
-    select * into v_draw from public.draw_raffle_winner(v_w2, array[c_a, c_b]);
-    assert v_draw.user_id = c_c, 'raffle: excluded members never win';
-    perform public.skip_raffle_draw(v_draw.draw_id);
-  end loop;
-  begin
-    perform public.draw_raffle_winner(v_w2, c_members);
-    raise exception 'FAIL raffle: drew with everyone excluded';
-  exception when raise_exception then null; end;
-  select * into v_draw from public.draw_raffle_winner(v_w2, array[c_a, null]);
-  assert v_draw.user_id <> c_a, 'raffle: a null in the exclude list is ignored';
-  perform public.skip_raffle_draw(v_draw.draw_id);
-
-  -- Skipped: not a win. c was skipped 11 times on w2 and is still in.
-  assert (select count(*) from public.raffle_draws where wheel_id = v_w2 and status = 'skipped') = 11, 'raffle: skips are recorded';
-  assert (select count(*) from public.raffle_entrants(v_w2)) = 3, 'raffle: skipped members stay eligible';
+  -- Excluded members never win; "not here" takes a member off this wheel.
   select * into v_draw from public.draw_raffle_winner(v_w2, array[c_a, c_b]);
-  assert v_draw.user_id = c_c, 'raffle: a skipped member can still win';
+  assert v_draw.user_id = c_c, 'raffle: excluded members never win';
+  perform public.skip_raffle_draw(v_draw.draw_id);
+  assert (select status from public.raffle_draws where id = v_draw.draw_id) = 'skipped', 'raffle: skip is recorded';
+  assert (select array_agg(e.user_id order by e.user_id) from public.raffle_entrants(v_w2) e) = array[c_a, c_b],
+    'raffle: a member marked not here leaves that wheel';
+  assert public.raffle_winner_full_name(v_draw.draw_id) = 'Cher', 'raffle: full name for click-to-reveal';
+  select * into v_draw from public.draw_raffle_winner(v_w2, array[c_a, null]);
+  assert v_draw.user_id = c_b, 'raffle: a null in the exclude list is ignored (and the skipped member stays out)';
+  perform public.skip_raffle_draw(v_draw.draw_id);
+  begin
+    perform public.draw_raffle_winner(v_w2, array[c_a]);
+    raise exception 'FAIL raffle: drew with everyone excluded or skipped';
+  exception when raise_exception then null; end;
+  -- The server enforces it: with nothing excluded by the site, only a can come up.
+  assert (select array_agg(e.user_id) from public.raffle_entrants(v_w2) e) = array[c_a], 'raffle: skipped members are not on the wheel';
+  select * into v_draw from public.draw_raffle_winner(v_w2);
+  assert v_draw.user_id = c_a, 'raffle: skipped members are never drawn again on that wheel, whatever the site sends';
+  begin
+    perform public.draw_raffle_winner(v_w2);
+    raise exception 'FAIL raffle: drew again after everyone was won or skipped';
+  exception when raise_exception then
+    assert sqlerrm = 'Nobody left to draw on this wheel', 'raffle: clear error when everyone is won or skipped';
+  end;
+  assert (select count(*) from public.raffle_draws where wheel_id = v_w2 and status = 'skipped') = 2, 'raffle: skips are recorded';
   begin
     perform public.skip_raffle_draw((select id from public.raffle_draws where wheel_id = v_w2 and status = 'skipped' limit 1));
     raise exception 'FAIL raffle: skipped a draw twice';
@@ -2237,13 +2244,18 @@ begin
     raise exception 'FAIL raffle: skipped a missing draw';
   exception when no_data_found then null; end;
 
-  assert public.raffle_winner_full_name(v_draw.draw_id) = 'Cher', 'raffle: full name for click-to-reveal';
+  -- A new wheel: members marked not here on another wheel are back in, and can win.
+  v_w4 := public.create_raffle_wheel(v_night, 'Second chance');
+  assert (select array_agg(e.user_id order by e.user_id) from public.raffle_entrants(v_w4) e) = c_members,
+    'raffle: a member skipped on one wheel is eligible on a new wheel';
+  select * into v_draw from public.draw_raffle_winner(v_w4, array[c_a, c_b]);
+  assert v_draw.user_id = c_c, 'raffle: a member skipped on one wheel can win a new wheel';
   assert public.raffle_winner_full_name((select id from public.raffle_draws where wheel_id = v_w1 and winner_user_id = c_b)) = 'bea   de la cruz',
     'raffle: full name is the profile name';
 
   -- Officers read the tables but can't write them directly.
-  assert (select count(*) from public.raffle_wheels where event_id = v_night) = 2, 'raffle: officers read wheels';
-  assert (select count(*) from public.raffle_draws d join public.raffle_wheels w on w.id = d.wheel_id where w.event_id = v_night) = 15,
+  assert (select count(*) from public.raffle_wheels where event_id = v_night) = 3, 'raffle: officers read wheels';
+  assert (select count(*) from public.raffle_draws d join public.raffle_wheels w on w.id = d.wheel_id where w.event_id = v_night) = 7,
     'raffle: officers read draws';
   begin
     update public.raffle_draws set status = 'won' where wheel_id = v_w2;

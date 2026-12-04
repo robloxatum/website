@@ -337,7 +337,7 @@ test("raffle: “You won …” goes out at the next draw or when the view close
   await page.waitForTimeout(1000);
   expect(await titles(devices.get(second)!)).toHaveLength(1);
   expect(await titles(devices.get(third)!)).toHaveLength(1);
-  // The skipped draw never sends. (A skipped member stays on the wheel, so the
-  // 3rd spin can draw them: then that win, and only that, is sent.)
-  expect(await titles(skipped)).toHaveLength(third === first ? 1 : 0);
+  // The skipped member is never drawn again on this wheel, so never told.
+  expect(third).not.toBe(first);
+  expect(await to(skipped)).toEqual([]);
 });

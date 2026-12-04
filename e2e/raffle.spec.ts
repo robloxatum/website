@@ -1,7 +1,7 @@
 // 19. Raffle: an officer makes a wheel on the event page, spins it on the
 //     projector (the server picks; the page only animates to it), reveals the
-//     winner's full name, marks a no-show "not here" and redraws, and sees
-//     every draw listed. Only checked-in regular members are ever on the wheel.
+//     winner's full name, marks a no-show "not here" and redraws (they're off
+//     that wheel; a new wheel puts them back in), and sees every draw listed. Only checked-in regular members are ever on the wheel.
 //     Over 30 entrants it's a name reel. Desktop: it's a projector screen.
 import { admin, checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname, type TestUser } from "./support/db";
 import { expect, signIn, test } from "./support/fixtures";
@@ -84,33 +84,33 @@ test("officer runs a raffle: spin, reveal the full name, not here → draw again
     { winner_user_id: first, status: "skipped", drawn_by: officer.id },
     { winner_user_id: second, status: "won", drawn_by: officer.id },
   ]);
-  // The skipped member is back in: two left (them and the third member).
-  await expect(page.getByTestId("entrant-count")).toHaveText("2");
+  // The skipped member is off this wheel: one left (the third member).
+  await expect(page.getByTestId("entrant-count")).toHaveText("1");
+  await expect(wheel).not.toContainText(short[first]);
 
-  // Spin twice more: everyone wins exactly once, then the wheel is empty.
-  for (const left of ["1", "0"]) {
-    const before = await winner.textContent();
-    await page.getByRole("button", { name: "Spin again" }).click();
-    await expect(winner).not.toHaveText(before!);
-    await expect(page.getByTestId("entrant-count")).toHaveText(left);
-  }
+  // Spin once more: the third member wins, then the wheel is empty. The
+  // skipped member is never drawn again here.
+  await page.getByRole("button", { name: "Spin again" }).click();
+  await expect(winner).not.toHaveText(short[second]);
+  await expect(winner).not.toHaveText(short[first]);
+  await expect(page.getByTestId("entrant-count")).toHaveText("0");
   await expect(page.getByRole("button", { name: "Spin again" })).toBeDisabled();
   const won = (await drawsOn(wheelId)).filter((d) => d.status === "won").map((d) => d.winner_user_id);
-  expect([...won].sort()).toEqual(members.map((m) => m.id).sort());
+  expect([...won].sort()).toEqual(members.map((m) => m.id).filter((id) => id !== first).sort());
 
   // Back on the event page: every draw, with full names, result, officer and time.
   await page.getByRole("link", { name: "Exit" }).click();
-  await expect(raffle.getByText("0 in the draw · 3 winners")).toBeVisible();
+  await expect(raffle.getByText("0 in the draw · 2 winners")).toBeVisible();
   const rows = raffle.getByRole("table", { name: "Draws on the Robux gift card wheel" }).getByRole("row");
-  await expect(rows).toHaveCount(5); // header + 4 draws
+  await expect(rows).toHaveCount(4); // header + 3 draws
   await expect(rows.filter({ hasText: "Skipped (not here)" })).toHaveCount(1);
   await expect(rows.filter({ hasText: "Skipped (not here)" })).toContainText(full[first]);
-  await expect(rows.filter({ hasText: /Won/ })).toHaveCount(3);
+  await expect(rows.filter({ hasText: /Won/ })).toHaveCount(2);
   for (const m of members) await expect(rows.filter({ hasText: m.fullName }).first()).toBeVisible();
   await expect(rows.nth(1)).toContainText(officer.fullName);
   await expect(rows.nth(1)).toContainText(/\d{1,2}:\d{2} [AP]M/);
 
-  // A new wheel starts fresh: all three are back in.
+  // A new wheel starts fresh: all three are back in, the member marked not here too.
   await raffle.getByLabel("Wheel name").fill("Grand prize");
   await raffle.getByRole("button", { name: "Create wheel" }).click();
   const grand = raffle.getByRole("article").filter({ hasText: "Grand prize" });
