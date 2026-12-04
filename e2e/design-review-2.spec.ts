@@ -122,13 +122,17 @@ test("Join page: 'A typical event', FAQ minus when open, Events page link, the R
 
   const helper = main.getByText("After that, RSVP and check-in take one tap.", { exact: true });
   await expect(helper).toBeVisible();
-  const style = await helper.evaluate((el) => ({ size: getComputedStyle(el).fontSize, color: getComputedStyle(el).color }));
-  expect(style.size).toBe("14px");
-  expect(style.color).toBe("rgb(169, 190, 208)"); // fg-2
+  // Polled: a read can land on an element React is just replacing (empty style).
+  await expect.poll(() => helper.evaluate((el) => getComputedStyle(el).fontSize)).toBe("14px");
+  await expect.poll(() => helper.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(169, 190, 208)"); // fg-2
 
   const roblox = main.locator("details").filter({ hasText: "Are you part of Roblox?" });
   await expect(roblox).toHaveCount(1);
-  await roblox.locator("summary").click();
+  // Retried: a click can land on a copy React swaps out, leaving it closed.
+  await expect(async () => {
+    if (!(await roblox.evaluate((d) => (d as HTMLDetailsElement).open))) await roblox.locator("summary").click();
+    await expect(roblox).toHaveAttribute("open", "", { timeout: 1_000 });
+  }).toPass();
   await expect(roblox).toContainText(
     "No. We're an independent student org. Roblox has partnered with us on events like our game jams and Player to Pro.",
   );
