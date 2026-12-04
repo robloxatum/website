@@ -141,3 +141,33 @@ export async function getRaffleWheels(eventId: string): Promise<RaffleWheelRow[]
   );
   return wheels.map((w, i) => ({ ...w, entrants: counts[i] }));
 }
+
+export type EventQuestionRow = {
+  id: string;
+  text: string;
+  is_open: boolean;
+  created_at: string;
+  closed_at: string | null;
+  /** Never the sender: list_question_answers() doesn't have it. */
+  answers: import("@/lib/live-questions").Answer[];
+};
+
+/** The event's live questions, newest first, each with its answers (newest first). Officers only. */
+export async function getEventQuestions(eventId: string): Promise<EventQuestionRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("event_questions")
+    .select("id, text, is_open, created_at, closed_at")
+    .eq("event_id", eventId)
+    .order("created_at", { ascending: false })
+    .returns<Omit<EventQuestionRow, "answers">[]>();
+  if (error) console.error("Failed to load questions", error.message);
+  const questions = data ?? [];
+  const answers = await Promise.all(
+    questions.map(async (q) => {
+      const { data: rows } = await supabase.rpc("list_question_answers", { p_question_id: q.id });
+      return Array.isArray(rows) ? (rows as EventQuestionRow["answers"]) : [];
+    }),
+  );
+  return questions.map((q, i) => ({ ...q, answers: answers[i] }));
+}

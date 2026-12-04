@@ -17,8 +17,9 @@ import { ActionButton } from "./ActionButton";
 import { CheckinToggle } from "./CheckinControls";
 import { EventForm } from "./EventForm";
 import { CapacityMeter } from "./OfficerEventCards";
-import type { AttendeeRow, RaffleWheelRow, RsvpRow } from "../data";
+import type { AttendeeRow, EventQuestionRow, RaffleWheelRow, RsvpRow } from "../data";
 import { GameServersControl } from "./GameServersControl";
+import { LiveQuestionsPanel } from "./LiveQuestionsPanel";
 import { RaffleSection } from "./RaffleSection";
 
 const th = "px-4 py-3 text-xs font-semibold tracking-wider text-fg-3 uppercase";
@@ -30,6 +31,7 @@ export function ManageEventView({
   gameServers,
   rsvps,
   raffleWheels,
+  questions,
   saved,
 }: {
   event: OfficerEvent;
@@ -38,6 +40,7 @@ export function ManageEventView({
   gameServers: GameServer[];
   rsvps: (RsvpRow & { avatar?: string | null })[];
   raffleWheels: RaffleWheelRow[];
+  questions: EventQuestionRow[];
   saved: boolean;
 }) {
   const checkedIn = new Set(attendees.map((a) => a.user_id));
@@ -102,6 +105,9 @@ export function ManageEventView({
         </p>
         <GameServersControl eventId={event.id} servers={gameServers} />
       </section>
+
+      {/* Live questions: members checked in answer anonymously; Show puts an answer on the projector */}
+      <LiveQuestionsPanel eventId={event.id} initial={questions} />
 
       {/* Attendance */}
       <section>

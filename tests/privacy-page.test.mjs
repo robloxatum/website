@@ -32,6 +32,8 @@ const COVERED = {
   "public.event_rsvps": ["RSVPs"],
   "public.raffle_draws": ["drawn in a raffle at an event", "drew each raffle winner", "only your first name and last initial"],
   "public.raffle_wheels": ["created an event or a raffle wheel"],
+  "public.event_questions": ["asked each live question"],
+  "public.question_answers": ["answer a live question", "officers and other members cannot see who sent one", "only so each person can answer once"],
   "public.push_subscriptions": ["push service", "Turning them off or signing out on that device deletes it"],
   "private.checkin_failures": ["wrong check-in codes", "Times older than a day are deleted the next time you check in"],
   "private.roblox_lookups": ["changed your Roblox username", "Times older than a minute are deleted"],

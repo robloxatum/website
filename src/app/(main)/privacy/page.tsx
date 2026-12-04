@@ -55,6 +55,11 @@ export default function PrivacyPage() {
               there. The raffle screen shows only your first name and last initial.
             </li>
             <li>
+              If you answer a live question at an event: your answer, and that you sent it. On the site, answers are
+              anonymous: officers and other members cannot see who sent one. We store who sent each answer only so each
+              person can answer once, and the site never shows it.
+            </li>
+            <li>
               The times of wrong check-in codes, to stop code guessing. Times older than a day are deleted the next time
               you check in.
             </li>
@@ -65,8 +70,8 @@ export default function PrivacyPage() {
             </li>
           </ul>
           <p>
-            For officers, we also record which officer created an event or a raffle wheel, drew each raffle winner, or
-            last edited site content.
+            For officers, we also record which officer created an event or a raffle wheel, asked each live question,
+            drew each raffle winner, or last edited site content.
           </p>
           <p>
             If you filled in our &ldquo;Get event updates&rdquo; Google Form, your answer is kept in the club&apos;s Google
