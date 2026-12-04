@@ -1,5 +1,5 @@
-// 21. Projector views fit one screen: the raffle wheel and the live-question
-//     answers view, at phone sizes (390×844, 375×667) and on a laptop. No page
+// 21. Projector views fit one screen: the check-in Present page, the raffle
+//     wheel and the live-question answers view, at phone sizes (390×844, 375×667) and on a laptop. No page
 //     scrolling; Exit, the title, the wheel, Spin and the winner message are all
 //     on screen at once. (Safe areas: env(safe-area-inset-*) is 0 here; the
 //     padding uses max(…, env(…)), checked in the class list.)
@@ -25,6 +25,16 @@ async function resize(page: Page, size: { width: number; height: number }) {
 /** Nothing scrolls the page, and each locator is fully inside the screen. */
 async function fitsOneScreen(page: Page, label: string, parts: Record<string, Locator>) {
   const { width, height } = page.viewportSize()!;
+  // One-off animations (the answers' pop overshoots to 104%) finish first:
+  // this checks the layout, not a frame mid-animation. Endless ones are skipped.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => {})),
+    ),
+  );
   // Polls: the first read can come before the new size is laid out.
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight), { message: `${label}: page height` }).toBeLessThanOrEqual(height);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: `${label}: page width` }).toBeLessThanOrEqual(width);
@@ -35,6 +45,27 @@ async function fitsOneScreen(page: Page, label: string, parts: Record<string, Lo
     expect(box!.x, `${label}: ${name} left`).toBeGreaterThanOrEqual(0);
     expect(box!.y + box!.height, `${label}: ${name} bottom`).toBeLessThanOrEqual(height + 0.5);
     expect(box!.x + box!.width, `${label}: ${name} right`).toBeLessThanOrEqual(width + 0.5);
+    // ...and not cut off by a scrolling or clipping box it's inside.
+    const clippedBy = await part.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const box = (b: DOMRect) => `${Math.round(b.left)},${Math.round(b.top)} → ${Math.round(b.right)},${Math.round(b.bottom)}`;
+      for (let a = el.parentElement; a; a = a.parentElement) {
+        if (getComputedStyle(a).overflowY === "visible" && getComputedStyle(a).overflowX === "visible") continue;
+        const c = a.getBoundingClientRect();
+        if (r.top < c.top - 0.5 || r.bottom > c.bottom + 0.5 || r.left < c.left - 0.5 || r.right > c.right + 0.5) {
+          // Enough detail to see why from a CI log alone.
+          return [
+            `${a.tagName}.${String(a.className).slice(0, 60)}`,
+            `part ${box(r)} in ${box(c)}`,
+            `scroll ${a.scrollLeft},${a.scrollTop} of ${a.scrollWidth}×${a.scrollHeight} (client ${a.clientWidth}×${a.clientHeight})`,
+            `transform ${getComputedStyle(el).transform}`,
+            `animations ${document.getAnimations().length}`,
+          ].join(" | ");
+        }
+      }
+      return null;
+    });
+    expect(clippedBy, `${label}: ${name} is cut off`).toBeNull();
   }
 }
 
@@ -140,6 +171,38 @@ test("live-question answers view fits one screen; Exit stays on screen with many
     });
     await page.screenshot({ path: testInfo.outputPath(`answers-${label}.png`) });
   }
+  const shell = await main.locator("> div").first().getAttribute("class");
+  for (const side of ["top", "right", "bottom", "left"]) expect(shell).toContain(`env(safe-area-inset-${side})`);
+});
+
+test("check-in Present page fits one screen: QR, code, count and the check-in button, open and closed", async ({ page }, testInfo) => {
+  const event = await createEvent({ open: true, title: "Game Night at the Union" });
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/present`);
+  const main = page.getByRole("main");
+  const parts = () => ({
+    exit: main.getByRole("link", { name: "Exit" }),
+    title: main.getByRole("heading", { level: 1, name: "Game Night at the Union" }),
+    qr: main.getByRole("img", { name: /^QR code for / }),
+    "scan, or go to": main.getByText("Scan, or go to"),
+    code: main.getByLabel(/^Code /),
+    count: main.getByText("checked in", { exact: true }),
+    "on your laptop": main.getByText(/^On your laptop:/),
+  });
+  await expect(main.getByRole("img", { name: /^QR code for / })).toBeVisible();
+
+  for (const state of ["open", "closed"] as const) {
+    const toggle = main.getByRole("button", { name: state === "open" ? "Close check-in" : "Open check-in" });
+    await expect(toggle).toBeVisible();
+    for (const size of SIZES) {
+      await resize(page, size);
+      const label = `${size.width}×${size.height} ${state}`;
+      await fitsOneScreen(page, label, { ...parts(), toggle });
+      await page.screenshot({ path: testInfo.outputPath(`present-${state}-${size.width}×${size.height}.png`) });
+    }
+    if (state === "open") await toggle.click();
+  }
+  await expect(main.getByText("Check-in closed", { exact: true })).toBeVisible();
+
   const shell = await main.locator("> div").first().getAttribute("class");
   for (const side of ["top", "right", "bottom", "left"]) expect(shell).toContain(`env(safe-area-inset-${side})`);
 });
