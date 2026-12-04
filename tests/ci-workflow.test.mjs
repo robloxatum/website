@@ -23,3 +23,10 @@ describe("GitHub Actions workflows", () => {
     });
   }
 });
+
+describe("CI runs every test suite", () => {
+  const yml = readFileSync(new URL("e2e.yml", dir), "utf8");
+  for (const cmd of ["npm test", "npm run test:db", "npm run test:e2e"]) {
+    it(`e2e.yml runs ${cmd}`, () => assert.ok(yml.split("\n").some((line) => line.trim() === `- run: ${cmd}`)));
+  }
+});

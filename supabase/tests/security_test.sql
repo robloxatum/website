@@ -2271,6 +2271,72 @@ begin
 end $$;
 reset role;
 
+-- Officer: rename any wheel; delete one only while nobody has won it.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000f1","email":"raffleofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_night uuid := current_setting('test.r_night')::uuid;
+  v_w1 uuid := current_setting('test.r_w1')::uuid;
+  v_tmp uuid; v_skip uuid; v_draw record;
+begin
+  perform public.rename_raffle_wheel(v_w1, E'  Robux   gift card \t(big) ');
+  assert (select name from public.raffle_wheels where id = v_w1) = 'Robux gift card (big)', 'raffle: officers rename a wheel (name tidied)';
+  begin
+    perform public.rename_raffle_wheel(v_w1, '  ');
+    raise exception 'FAIL raffle: renamed to a blank name';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.rename_raffle_wheel(v_w1, repeat('x', 61));
+    raise exception 'FAIL raffle: renamed to 61 characters';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.rename_raffle_wheel(gen_random_uuid(), 'Nowhere');
+    raise exception 'FAIL raffle: renamed a missing wheel';
+  exception when no_data_found then null; end;
+  begin
+    update public.raffle_wheels set name = 'Direct' where id = v_w1;
+    raise exception 'FAIL raffle: officer renamed a wheel directly';
+  exception when insufficient_privilege then null; end;
+
+  -- No draws: deleted.
+  v_tmp := public.create_raffle_wheel(v_night, 'Typo wheeel');
+  perform public.delete_raffle_wheel(v_tmp);
+  assert not exists (select 1 from public.raffle_wheels where id = v_tmp), 'raffle: a wheel with no draws can be deleted';
+
+  -- Only skipped draws: deleted, with its draws.
+  v_skip := public.create_raffle_wheel(v_night, 'Skipped only');
+  select * into v_draw from public.draw_raffle_winner(v_skip);
+  perform public.skip_raffle_draw(v_draw.draw_id);
+  perform public.delete_raffle_wheel(v_skip);
+  assert not exists (select 1 from public.raffle_wheels where id = v_skip), 'raffle: a wheel with only skipped draws can be deleted';
+  assert not exists (select 1 from public.raffle_draws where wheel_id = v_skip), 'raffle: its skipped draws go with it';
+
+  -- Winners: refused, with a clear message; the wheel and its draws stay.
+  begin
+    perform public.delete_raffle_wheel(v_w1);
+    raise exception 'FAIL raffle: deleted a wheel that has winners';
+  exception when raise_exception then
+    assert sqlerrm = 'This wheel has winners, so it can''t be deleted', 'raffle: clear message when a wheel has winners';
+  end;
+  assert exists (select 1 from public.raffle_wheels where id = v_w1), 'raffle: the wheel with winners is still there';
+  assert (select count(*) from public.raffle_draws where wheel_id = v_w1 and status = 'won') = 3, 'raffle: its wins are still there';
+
+  begin
+    perform public.delete_raffle_wheel(gen_random_uuid());
+    raise exception 'FAIL raffle: deleted a missing wheel';
+  exception when no_data_found then null; end;
+  begin
+    delete from public.raffle_wheels where id = v_w1;
+    raise exception 'FAIL raffle: officer deleted a wheel directly';
+  exception when insufficient_privilege then null; end;
+
+  -- A wheel for the member and anon checks below.
+  perform set_config('test.r_empty', public.create_raffle_wheel(v_night, 'Empty wheel')::text, true);
+end $$;
+reset role;
+
 -- The database itself refuses a second win on a wheel.
 do $$ begin
   begin
@@ -2320,6 +2386,14 @@ begin
     raise exception 'FAIL raffle: member read a winner''s full name';
   exception when insufficient_privilege then null; end;
   begin
+    perform public.rename_raffle_wheel(v_w1, 'Mine now');
+    raise exception 'FAIL raffle: member renamed a wheel';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.delete_raffle_wheel(current_setting('test.r_empty')::uuid);
+    raise exception 'FAIL raffle: member deleted a wheel';
+  exception when insufficient_privilege then null; end;
+  begin
     insert into public.raffle_wheels (event_id, name) values (current_setting('test.r_night')::uuid, 'Mine');
     raise exception 'FAIL raffle: member inserted a wheel';
   exception when insufficient_privilege then null; end;
@@ -2364,8 +2438,23 @@ begin
     perform public.raffle_winner_full_name(v_draw);
     raise exception 'FAIL raffle: anon read a full name';
   exception when insufficient_privilege then null; end;
+  begin
+    perform public.rename_raffle_wheel(v_w1, 'Anon');
+    raise exception 'FAIL raffle: anon renamed a wheel';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.delete_raffle_wheel(current_setting('test.r_empty')::uuid);
+    raise exception 'FAIL raffle: anon deleted a wheel';
+  exception when insufficient_privilege then null; end;
 end $$;
 reset role;
+
+do $$ begin
+  assert exists (select 1 from public.raffle_wheels where id = current_setting('test.r_empty')::uuid),
+    'raffle: members and anon did not delete the wheel';
+  assert (select name from public.raffle_wheels where id = current_setting('test.r_w1')::uuid) = 'Robux gift card (big)',
+    'raffle: members and anon did not rename the wheel';
+end $$;
 
 select 'ALL SECURITY TESTS PASSED' as result;
 

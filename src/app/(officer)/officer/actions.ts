@@ -10,7 +10,7 @@ import { isUuid } from "@/lib/events";
 import { normalizeLink, normalizeMessage } from "@/lib/announcement";
 import { GAME_SERVERS_MAX, defaultServerLabel, moveId, normalizeGameLabel, normalizeGameLink, sortServers } from "@/lib/game-links";
 import { COVER_MIN_HEIGHT, COVER_MIN_WIDTH, COVER_PATH, FLYER_BUCKET, FLYER_MAX_DIMENSION, FLYER_PATH } from "@/lib/flyers";
-import { notifyGameLinkLive, notifyRaffleWinner } from "@/lib/push/send";
+import { claimRaffleWins, notifyGameLinkLive, sendRaffleWins } from "@/lib/push/send";
 import { cleanWheelName, wheelNameError, type DrawResult, type Entrant } from "@/lib/raffle";
 import { createClient } from "@/lib/supabase/server";
 import { fromClubInputValue } from "@/lib/time";
@@ -403,6 +403,10 @@ function cleanIds(ids: unknown): string[] {
 }
 
 async function drawFrom(supabase: Supabase, wheelId: string, exclude: string[]): Promise<DrawResponse> {
+  // The wheel's earlier wins that still stand get their "You won" push now,
+  // before this draw (so it isn't included), sent after the response.
+  const wins = await claimRaffleWins(wheelId);
+  if (wins.length) after(() => sendRaffleWins(wins).catch((e) => console.error("Raffle push failed", e)));
   const { data } = await supabase.rpc("raffle_entrants", { p_wheel_id: wheelId });
   const entrants = Array.isArray(data) ? (data as Entrant[]) : [];
   const { data: drawn, error } = await supabase
@@ -414,8 +418,6 @@ async function drawFrom(supabase: Supabase, wheelId: string, exclude: string[]):
     }
     return { error: "Couldn't draw a winner. Please try again." };
   }
-  // "You won …" to the winner's devices, unless the draw is skipped first.
-  after(() => notifyRaffleWinner(drawn.draw_id).catch((e) => console.error("Raffle push failed", e)));
   const pool = entrants.filter((e) => !exclude.includes(e.user_id));
   if (!pool.some((e) => e.user_id === drawn.user_id)) pool.push({ user_id: drawn.user_id, name: drawn.name });
   return { draw: drawn, pool };
@@ -449,4 +451,34 @@ export async function revealRaffleWinner(drawId: string): Promise<{ name?: strin
   const { data, error } = await supabase.rpc("raffle_winner_full_name", { p_draw_id: drawId });
   if (error || typeof data !== "string") return { error: "Couldn't load the name." };
   return { name: data };
+}
+
+/** Rename a wheel (officers only; rename_raffle_wheel() enforces it). */
+export async function renameRaffleWheel(wheelId: string, rawName: string): Promise<{ error?: string }> {
+  await requireOfficerAction();
+  if (!isUuid(wheelId)) return { error: "Unknown wheel." };
+  const name = cleanWheelName(rawName);
+  const problem = wheelNameError(name);
+  if (problem) return { error: problem };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("rename_raffle_wheel", { p_wheel_id: wheelId, p_name: name });
+  if (error) return { error: "Couldn't rename the wheel. Please try again." };
+  refresh();
+  return {};
+}
+
+/** Delete a wheel nobody has won yet (delete_raffle_wheel() refuses otherwise). */
+export async function deleteRaffleWheel(wheelId: string): Promise<{ error?: string }> {
+  await requireOfficerAction();
+  if (!isUuid(wheelId)) return { error: "Unknown wheel." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("delete_raffle_wheel", { p_wheel_id: wheelId });
+  if (error) {
+    if (/has winners/i.test(error.message)) {
+      return { error: "Someone has already won this wheel, so it can't be deleted. It stays in the list as the record of who won." };
+    }
+    return { error: "Couldn't delete the wheel. Please try again." };
+  }
+  refresh();
+  return {};
 }

@@ -6,6 +6,7 @@ import { officerName } from "@/lib/names";
 import { formatTime } from "@/lib/time";
 import type { RaffleWheelRow } from "../data";
 import { RaffleCreateForm } from "./RaffleCreateForm";
+import { RaffleWheelActions } from "./RaffleWheelActions";
 
 const th = "px-4 py-3 text-xs font-semibold tracking-wider text-fg-3 uppercase";
 
@@ -53,14 +54,17 @@ function WheelCard({ eventId, wheel }: { eventId: string; wheel: RaffleWheelRow 
             {wheel.entrants} in the draw · {won} {won === 1 ? "winner" : "winners"}
           </p>
         </div>
-        <Link
-          href={`/officer/events/${eventId}/raffle/${wheel.id}`}
-          className={button({ size: "sm" })}
-          aria-label={`Open the ${wheel.name} wheel on the projector`}
-        >
-          <MonitorPlay aria-hidden="true" />
-          Open wheel
-        </Link>
+        <div className="flex flex-wrap items-start gap-2">
+          <RaffleWheelActions key={wheel.name} wheelId={wheel.id} name={wheel.name} />
+          <Link
+            href={`/officer/events/${eventId}/raffle/${wheel.id}`}
+            className={button({ size: "sm" })}
+            aria-label={`Open the ${wheel.name} wheel on the projector`}
+          >
+            <MonitorPlay aria-hidden="true" />
+            Open wheel
+          </Link>
+        </div>
       </div>
       {wheel.raffle_draws.length === 0 ? (
         <p className="border-t border-line/50 px-5 py-4 text-sm text-fg-3">No draws yet.</p>

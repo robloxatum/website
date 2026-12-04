@@ -76,6 +76,23 @@ export function RaffleClient({
     return () => clearInterval(t);
   }, [phase, refreshEntrants]);
 
+  // Closing the view (Exit, another page, or the tab): wins that still stand
+  // get their "You won" push. keepalive: the request finishes as the tab closes.
+  useEffect(() => {
+    const close = () =>
+      void fetch(`/officer/events/${eventId}/raffle/${wheelId}/close`, {
+        method: "POST",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      }).catch(() => {});
+    window.addEventListener("pagehide", close);
+    return () => {
+      window.removeEventListener("pagehide", close);
+      close();
+    };
+  }, [eventId, wheelId]);
+
   // Keep the projector laptop's screen awake.
   useEffect(() => {
     let lock: WakeLockSentinel | null = null;

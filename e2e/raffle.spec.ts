@@ -113,7 +113,26 @@ test("officer runs a raffle: spin, reveal the full name, not here → draw again
   // A new wheel starts fresh: all three are back in.
   await raffle.getByLabel("Wheel name").fill("Grand prize");
   await raffle.getByRole("button", { name: "Create wheel" }).click();
-  await expect(raffle.getByRole("article").filter({ hasText: "Grand prize" })).toContainText("3 in the draw · 0 winners");
+  const grand = raffle.getByRole("article").filter({ hasText: "Grand prize" });
+  await expect(grand).toContainText("3 in the draw · 0 winners");
+
+  // Rename it.
+  await grand.getByRole("button", { name: "Rename the Grand prize wheel" }).click();
+  await grand.getByLabel("New name for Grand prize").fill("  Grand   prize 2026 ");
+  await grand.getByRole("button", { name: "Save" }).click();
+  await expect(raffle.getByRole("heading", { name: "Grand prize 2026" })).toBeVisible();
+
+  // A wheel with winners can't be deleted: a clear message, and it stays.
+  page.once("dialog", (d) => d.accept());
+  await raffle.getByRole("button", { name: "Delete the Robux gift card wheel" }).click();
+  await expect(raffle.getByRole("alert")).toContainText("Someone has already won this wheel, so it can't be deleted.");
+  await expect(raffle.getByRole("heading", { name: "Robux gift card" })).toBeVisible();
+
+  // One nobody has won can.
+  page.once("dialog", (d) => d.accept());
+  await raffle.getByRole("button", { name: "Delete the Grand prize 2026 wheel" }).click();
+  await expect(raffle.getByRole("heading", { name: "Grand prize 2026" })).toHaveCount(0);
+  expect((await admin.from("raffle_wheels").select("name").eq("event_id", event.id)).data).toEqual([{ name: "Robux gift card" }]);
 });
 
 test("over 30 entrants: a name reel that stops on the server's winner", async ({ page }) => {

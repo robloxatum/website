@@ -15,6 +15,11 @@
 -- * Officers can read both tables. Nobody writes them directly: the SECURITY
 --   DEFINER functions below are the only way in. Only officers may call them
 --   (members get permission denied); signed-out visitors can't execute them.
+-- * Wheels can be renamed, and deleted while they have no winners (a wheel
+--   with only skipped draws can go; its draws go with it).
+-- * Push "You won …": sent by the site when the NEXT draw happens on that
+--   wheel, or when the officer closes the raffle view, and only if the draw is
+--   still "won". notified_at marks a win as sent, so it goes out once.
 -- * Names: the functions return "First L." only. The full name comes back for
 --   one draw at a time (raffle_winner_full_name), for click-to-reveal. Never
 --   Roblox usernames, uniqnames or emails.
@@ -44,7 +49,10 @@ create table public.raffle_draws (
   status text not null default 'won'
     constraint raffle_draws_status_check check (status in ('won', 'skipped')),
   drawn_by uuid references public.profiles (id) on delete set null,
-  drawn_at timestamptz not null default now()
+  drawn_at timestamptz not null default now(),
+  -- When the winner's "You won" push was claimed for sending (lib/push/send.ts,
+  -- with the secret key). Null: not sent yet.
+  notified_at timestamptz
 );
 
 create index raffle_draws_wheel_idx on public.raffle_draws (wheel_id, drawn_at);
@@ -212,6 +220,54 @@ begin
 end;
 $$;
 
+-- Rename a wheel.
+create or replace function public.rename_raffle_wheel(p_wheel_id uuid, p_name text)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_name text := btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
+begin
+  if not private.is_officer() then
+    raise exception 'Only officers can run raffles' using errcode = '42501';
+  end if;
+  if char_length(v_name) not between 1 and 60 then
+    raise exception 'Wheel names are 1 to 60 characters' using errcode = '22023';
+  end if;
+  update public.raffle_wheels set name = v_name where id = p_wheel_id;
+  if not found then
+    raise exception 'Wheel not found' using errcode = 'P0002';
+  end if;
+end;
+$$;
+
+-- Delete a wheel, only while nobody has won it (its skipped draws go with it).
+create or replace function public.delete_raffle_wheel(p_wheel_id uuid)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.is_officer() then
+    raise exception 'Only officers can run raffles' using errcode = '42501';
+  end if;
+  -- Same lock as a draw, so a win can't land while the wheel is being deleted.
+  perform 1 from public.raffle_wheels w where w.id = p_wheel_id for update;
+  if not found then
+    raise exception 'Wheel not found' using errcode = 'P0002';
+  end if;
+  if exists (select 1 from public.raffle_draws d where d.wheel_id = p_wheel_id and d.status = 'won') then
+    raise exception 'This wheel has winners, so it can''t be deleted' using errcode = 'P0001';
+  end if;
+  delete from public.raffle_wheels where id = p_wheel_id;
+end;
+$$;
+
 -- Who is on the wheel right now: id and "First L." only.
 create or replace function public.raffle_entrants(p_wheel_id uuid)
 returns table (user_id uuid, name text)
@@ -333,11 +389,15 @@ revoke execute on function private.secure_random_below(int) from public, anon, a
 revoke execute on function private.raffle_pool(uuid) from public, anon, authenticated;
 
 revoke execute on function public.create_raffle_wheel(uuid, text) from public, anon;
+revoke execute on function public.rename_raffle_wheel(uuid, text) from public, anon;
+revoke execute on function public.delete_raffle_wheel(uuid) from public, anon;
 revoke execute on function public.raffle_entrants(uuid) from public, anon;
 revoke execute on function public.draw_raffle_winner(uuid, uuid[]) from public, anon;
 revoke execute on function public.skip_raffle_draw(uuid) from public, anon;
 revoke execute on function public.raffle_winner_full_name(uuid) from public, anon;
 grant execute on function public.create_raffle_wheel(uuid, text) to authenticated;
+grant execute on function public.rename_raffle_wheel(uuid, text) to authenticated;
+grant execute on function public.delete_raffle_wheel(uuid) to authenticated;
 grant execute on function public.raffle_entrants(uuid) to authenticated;
 grant execute on function public.draw_raffle_winner(uuid, uuid[]) to authenticated;
 grant execute on function public.skip_raffle_draw(uuid) to authenticated;
