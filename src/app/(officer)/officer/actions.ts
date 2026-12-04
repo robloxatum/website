@@ -398,12 +398,7 @@ export type DrawResponse = {
   error?: string;
 };
 
-/** Up to 500 ids, uuids only. */
-function cleanIds(ids: unknown): string[] {
-  return Array.isArray(ids) ? [...new Set(ids.filter((id): id is string => typeof id === "string" && isUuid(id)))].slice(0, 500) : [];
-}
-
-async function drawFrom(supabase: Supabase, wheelId: string, exclude: string[]): Promise<DrawResponse> {
+async function drawFrom(supabase: Supabase, wheelId: string, redraw: boolean): Promise<DrawResponse> {
   // The wheel's earlier wins that still stand get their "You won" push now,
   // before this draw (so it isn't included), sent after the response.
   const wins = await claimRaffleWins(wheelId);
@@ -411,37 +406,38 @@ async function drawFrom(supabase: Supabase, wheelId: string, exclude: string[]):
   const { data } = await supabase.rpc("raffle_entrants", { p_wheel_id: wheelId });
   const entrants = Array.isArray(data) ? (data as Entrant[]) : [];
   const { data: drawn, error } = await supabase
-    .rpc("draw_raffle_winner", { p_wheel_id: wheelId, p_exclude: exclude })
+    .rpc("draw_raffle_winner", { p_wheel_id: wheelId })
     .maybeSingle<DrawResult>();
   if (error || !drawn) {
     if (/nobody left/i.test(error?.message ?? "")) {
-      return { error: exclude.length ? "Nobody else is left to draw on this wheel." : "Nobody is left to draw on this wheel." };
+      return { error: redraw ? "Nobody else is left to draw on this wheel." : "Nobody is left to draw on this wheel." };
     }
     return { error: "Couldn't draw a winner. Please try again." };
   }
-  const pool = entrants.filter((e) => !exclude.includes(e.user_id));
+  const pool = entrants;
   if (!pool.some((e) => e.user_id === drawn.user_id)) pool.push({ user_id: drawn.user_id, name: drawn.name });
   return { draw: drawn, pool };
 }
 
 /** Spin: the server draws the winner; the projector only animates to it. */
-export async function drawRaffleWinner(wheelId: string, exclude: string[]): Promise<DrawResponse> {
+export async function drawRaffleWinner(wheelId: string): Promise<DrawResponse> {
   await requireOfficerAction();
   if (!isUuid(wheelId)) return { error: "Unknown wheel." };
-  return drawFrom(await createClient(), wheelId, cleanIds(exclude));
+  return drawFrom(await createClient(), wheelId, false);
 }
 
 /**
- * "Not here? Draw again": the draw becomes skipped (not a win, so they stay
- * in on this wheel for later) and a new winner is drawn without them.
+ * "Not here? Draw again": the draw becomes skipped (not a win) and a new
+ * winner is drawn. The database takes a skipped member off this wheel for
+ * good (a new wheel puts them back in).
  */
-export async function skipAndRedraw(wheelId: string, drawId: string, exclude: string[]): Promise<DrawResponse> {
+export async function skipAndRedraw(wheelId: string, drawId: string): Promise<DrawResponse> {
   await requireOfficerAction();
   if (!isUuid(wheelId) || !isUuid(drawId)) return { error: "Unknown draw." };
   const supabase = await createClient();
   const { error } = await supabase.rpc("skip_raffle_draw", { p_draw_id: drawId });
   if (error) return { error: "Couldn't mark that draw as skipped. Please try again." };
-  return drawFrom(supabase, wheelId, cleanIds(exclude));
+  return drawFrom(supabase, wheelId, true);
 }
 
 /** The winner's full name, when an officer clicks "First L." on the projector. */

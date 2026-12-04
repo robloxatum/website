@@ -52,8 +52,6 @@ export function RaffleClient({
   // Who was on the wheel for the current draw (what's drawn while not idle).
   const [pool, setPool] = useState<Entrant[]>([]);
   const [draw, setDraw] = useState<DrawResult | null>(null);
-  // Members marked "not here" since the last fresh spin: left out of redraws.
-  const [exclude, setExclude] = useState<string[]>([]);
   const [fullName, setFullName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rotation, setRotation] = useState(0);
@@ -119,7 +117,7 @@ export function RaffleClient({
   const shown = phase === "idle" ? entrants : pool;
   const asReel = shown.length > WHEEL_MAX_SLICES;
 
-  function run(action: () => Promise<DrawResponse>, nextExclude: string[], isRedraw: boolean) {
+  function run(action: () => Promise<DrawResponse>, isRedraw: boolean) {
     setError(null);
     start(async () => {
       const res = await action();
@@ -129,7 +127,6 @@ export function RaffleClient({
           // The skip may have gone through: start over from a fresh spin.
           setDraw(null);
           setPhase("idle");
-          setExclude([]);
         }
         void refreshEntrants();
         return;
@@ -138,7 +135,6 @@ export function RaffleClient({
       const index = Math.max(0, drawn.findIndex((e) => e.user_id === won.user_id));
       const key = spinKey + 1;
       const jitter = Math.random() - 0.5;
-      setExclude(nextExclude);
       setPool(drawn);
       setDraw(won);
       setFullName(null);
@@ -158,11 +154,11 @@ export function RaffleClient({
     });
   }
 
-  const spin = () => run(() => drawRaffleWinner(wheelId, []), [], false);
+  const spin = () => run(() => drawRaffleWinner(wheelId), false);
+  // "Not here": the server takes them off this wheel and draws someone else.
   const redraw = () => {
     if (!draw) return;
-    const next = [...exclude, draw.user_id];
-    run(() => skipAndRedraw(wheelId, draw.draw_id, next), next, true);
+    run(() => skipAndRedraw(wheelId, draw.draw_id), true);
   };
   const reveal = () => {
     if (!draw || fullName) return;
