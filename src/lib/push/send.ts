@@ -4,7 +4,7 @@ import { e2eEnabled } from "@/lib/e2e";
 import { siteUrl } from "@/lib/metadata";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CLUB_TIME_ZONE, formatTime } from "@/lib/time";
-import { dueForReminder, gameLinkMessage, isPushEndpoint, reminderMessage, type PushMessage } from "./subscription";
+import { dueForReminder, gameLinkMessage, isPushEndpoint, raffleWinMessage, reminderMessage, type PushMessage } from "./subscription";
 
 // Sending push notifications (Web Push with VAPID). Needs, on the server:
 //   NEXT_PUBLIC_VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY   (npx web-push generate-vapid-keys)
@@ -111,6 +111,63 @@ export async function notifyGameLinkLive(eventId: string, label: string | null, 
     return { sent: 0, removed: 0, failed: 0 };
   }
   return sendToDevices((rows ?? []) as Row[], gameLinkMessage(event, label, replaced), { ttl: 60 * 60, urgency: "high" });
+}
+
+export type RaffleWin = {
+  id: string;
+  winner_user_id: string;
+  raffle_wheels: { name: string; events: { id: string; title: string } | null } | null;
+};
+
+/**
+ * The wheel's wins whose "You won" push hasn't gone out, still "won": claimed
+ * (notified_at set) so each is sent once, even if two calls overlap. Called
+ * when the next draw happens on the wheel (before drawing, so the new winner
+ * isn't included) and when the officer closes the raffle view. A draw marked
+ * "not here" is skipped first, so it's never claimed. Send the result with
+ * sendRaffleWins, after the response: nothing waits on a timer.
+ */
+export async function claimRaffleWins(wheelId: string): Promise<RaffleWin[]> {
+  const db = createAdminClient();
+  if (!db || !vapid()) return [];
+  const { data, error } = await db
+    .from("raffle_draws")
+    .update({ notified_at: new Date().toISOString() })
+    .eq("wheel_id", wheelId)
+    .eq("status", "won")
+    .is("notified_at", null)
+    .select("id, winner_user_id, raffle_wheels(name, events(id, title))")
+    .returns<RaffleWin[]>();
+  if (error) {
+    console.error("Couldn't claim raffle wins", error.message);
+    return [];
+  }
+  return data ?? [];
+}
+
+/** "You won <wheel> at <event>!" to each winner's devices. */
+export async function sendRaffleWins(wins: RaffleWin[]): Promise<SendResult> {
+  const total = { sent: 0, removed: 0, failed: 0 };
+  const db = createAdminClient();
+  if (!db || !wins.length) return total;
+  const { data: rows, error } = await db
+    .from("push_subscriptions")
+    .select(COLUMNS)
+    .in("user_id", [...new Set(wins.map((w) => w.winner_user_id))]);
+  if (error) {
+    console.error("Couldn't read push devices", error.message);
+    return total;
+  }
+  for (const win of wins) {
+    const wheel = win.raffle_wheels;
+    if (!wheel?.events) continue;
+    const devices = ((rows ?? []) as Row[]).filter((r) => r.user_id === win.winner_user_id);
+    const r = await sendToDevices(devices, raffleWinMessage(wheel.events, wheel.name, win.id), { ttl: 60 * 60, urgency: "high" });
+    total.sent += r.sent;
+    total.removed += r.removed;
+    total.failed += r.failed;
+  }
+  return total;
 }
 
 const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: CLUB_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });

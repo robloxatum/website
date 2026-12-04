@@ -66,6 +66,12 @@
   to { transform: translateY(0); opacity: 1; }
 }
 
+/* Raffle name reel (more than 30 names): scrolls to --reel-to, slowing down. */
+@keyframes raffle-reel {
+  from { transform: translateY(0); }
+  to { transform: translateY(var(--reel-to)); }
+}
+
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;

@@ -9,6 +9,7 @@ Next.js 16 (App Router, Cache Components) + Supabase (Postgres, Google auth, Rea
 |---|---|
 | `src/app/(site)/` | Public pages, sign-in, `/checkin`, `/profile`, officer pages |
 | `src/app/(present)/officer/events/[id]/present` | Full-screen QR / code / live count |
+| `src/app/(present)/officer/events/[id]/raffle/[wheelId]` | Full-screen raffle wheel (officers; wheels are made on the event's officer page) |
 | `src/app/auth/callback` | Google OAuth callback (re-checks umich.edu) |
 | `src/lib/` | Supabase clients, auth helpers, time formatting, links config |
 | `/officer/content` | Officers edit the community links, Join page FAQ / “What we do” and the home Featured panel (stored in the database). Fixed links (email, calendar, mailing list) are in `src/lib/links.ts` |
@@ -24,6 +25,7 @@ Next.js 16 (App Router, Cache Components) + Supabase (Postgres, Google auth, Rea
 - **umich.edu only**, enforced in three places: the Supabase "Before User Created" hook (`public.hook_umich_only`), the OAuth callback, and the database functions/policies (JWT email check).
 - **Site content** (links, FAQ, Featured panel): anyone can read it, only officers change it, through `public.save_*` functions that replace a section in one transaction and refuse to overwrite a newer save. Who edited last is recorded by triggers and only officers can read it.
 - **The secret key is used in one file only**, `src/lib/push/send.ts`, to send push notifications (reading other members' devices, logging sent reminders). ESLint refuses any other import of `src/lib/supabase/admin.ts`. Everything else uses the publishable key and runs as the signed-in user under RLS.
+- **Raffle**: officers make wheels on an event and spin them on the projector. The database draws every winner (`public.draw_raffle_winner`, pgcrypto random bytes) and the page only animates to it. Who is entered (checked-in regular members, never officers or the owner) is one function, `private.raffle_eligible`. Officers read the raffle tables; nobody writes them directly; members get permission denied. The projector shows "First L." only; the full name is fetched for one draw on click.
 - **Push notifications** are opt-in per device. Devices are saved only through `public.save_push_subscription()`, only for known push services (Apple, Google, Mozilla, Microsoft), and the service worker's re-subscribe endpoint takes same-site JSON only. Notifications never contain the game link.
 
 ## Local development

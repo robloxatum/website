@@ -77,6 +77,19 @@ export function gameLinkMessage(event: { id: string; title: string }, label: str
 }
 
 /**
+ * "You won <wheel> at <event>!" to a raffle winner. Nothing private: no names,
+ * just the wheel and event, which the winner already knows.
+ */
+export function raffleWinMessage(event: { id: string; title: string }, wheelName: string, drawId: string): PushMessage {
+  return {
+    title: `You won ${wheelName} at ${event.title}!`,
+    body: "Congrats! Find an officer to claim your prize.",
+    url: `/events/${event.id}`,
+    tag: `raffle-${drawId}`,
+  };
+}
+
+/**
  * Events that get a reminder now: starting within the next 24 hours (the cron
  * runs daily), not yet started, and not reminded before.
  */

@@ -2072,6 +2072,390 @@ end $$;
 reset role;
 -- [/regression]
 
+-------------------------------------------------------------------------------
+-- Raffle: officers only; only checked-in regular members are ever entered;
+-- one win per member per wheel; skips stay in; excluded never win.
+-------------------------------------------------------------------------------
+
+-- Setup (as the test runner): r1 officer, r2 owner, r3–r5 members checked in
+-- to "Raffle night"; r6 checked in to another event only; r7 not checked in.
+-- "Staff only" has just the officer and the owner checked in.
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-0000000000f1', 'raffleofficer@umich.edu', '{"full_name":"Rae Officer"}'),
+  ('00000000-0000-0000-0000-0000000000f2', 'raffleowner@umich.edu',   '{"full_name":"Oscar Owner"}'),
+  ('00000000-0000-0000-0000-0000000000f3', 'rafflea@umich.edu',       '{"full_name":"Alexander Villagomez"}'),
+  ('00000000-0000-0000-0000-0000000000f4', 'raffleb@umich.edu',       '{"full_name":"  bea   de la cruz  "}'),
+  ('00000000-0000-0000-0000-0000000000f5', 'rafflec@umich.edu',       '{"full_name":"Cher"}'),
+  ('00000000-0000-0000-0000-0000000000f6', 'raffled@umich.edu',       '{"full_name":"Dana Elsewhere"}'),
+  ('00000000-0000-0000-0000-0000000000f7', 'rafflee@umich.edu',       '{"full_name":"Eli Absent"}');
+update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-0000000000f1';
+update public.profiles set is_officer = true, is_owner = true where id = '00000000-0000-0000-0000-0000000000f2';
+update public.profiles set roblox_username = 'Alex_Builds' where id = '00000000-0000-0000-0000-0000000000f3';
+
+do $$
+declare v_night uuid; v_other uuid; v_staff uuid;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Raffle night', now() - interval '1 hour', now() + interval '1 hour') returning id into v_night;
+  insert into public.events (title, starts_at, ends_at) values ('Other night', now() - interval '1 hour', now() + interval '1 hour') returning id into v_other;
+  insert into public.events (title, starts_at, ends_at) values ('Staff only', now() - interval '1 hour', now() + interval '1 hour') returning id into v_staff;
+  insert into public.attendance (event_id, user_id) values
+    (v_night, '00000000-0000-0000-0000-0000000000f1'),
+    (v_night, '00000000-0000-0000-0000-0000000000f2'),
+    (v_night, '00000000-0000-0000-0000-0000000000f3'),
+    (v_night, '00000000-0000-0000-0000-0000000000f4'),
+    (v_night, '00000000-0000-0000-0000-0000000000f5'),
+    (v_other, '00000000-0000-0000-0000-0000000000f6'),
+    (v_staff, '00000000-0000-0000-0000-0000000000f1'),
+    (v_staff, '00000000-0000-0000-0000-0000000000f2');
+  perform set_config('test.r_night', v_night::text, true);
+  perform set_config('test.r_staff', v_staff::text, true);
+
+  -- "First L." (same cases as tests/raffle.test.mjs).
+  assert private.raffle_short_name('Alexander Villagomez') = 'Alexander V.', 'raffle name: first name + last initial';
+  assert private.raffle_short_name('  bea   de la cruz  ') = 'bea C.', 'raffle name: extra spaces, last word''s initial, upper-cased';
+  assert private.raffle_short_name('Martin Luther King Jr.') = 'Martin K.', 'raffle name: Jr. is passed over';
+  assert private.raffle_short_name('Cher') = 'Cher', 'raffle name: one word';
+  assert private.raffle_short_name('   ') = 'Member', 'raffle name: blank';
+  assert private.raffle_short_name(null) = 'Member', 'raffle name: null';
+  assert private.raffle_short_name('Ann (Smith)') = 'Ann S.', 'raffle name: punctuation before the initial';
+
+  assert private.secure_random_below(1) = 0, 'secure_random_below(1) is 0';
+end $$;
+
+-- The draw uses pgcrypto's secure random bytes, never random(); spread is even.
+do $$
+declare v_counts int[] := array[0, 0, 0]; v int; i int;
+begin
+  assert pg_get_functiondef('private.secure_random_below(int)'::regprocedure) ~ 'extensions\.gen_random_bytes',
+    'raffle: secure_random_below uses pgcrypto';
+  assert pg_get_functiondef('public.draw_raffle_winner(uuid, uuid[])'::regprocedure) !~* '[^_]random\(',
+    'raffle: draw_raffle_winner never calls random()';
+  assert pg_get_functiondef('public.draw_raffle_winner(uuid, uuid[])'::regprocedure) ~ 'private\.secure_random_below',
+    'raffle: draw_raffle_winner picks with secure_random_below';
+  for i in 1..3000 loop
+    v := private.secure_random_below(3);
+    assert v between 0 and 2, 'secure_random_below(3) is 0, 1 or 2';
+    v_counts[v + 1] := v_counts[v + 1] + 1;
+  end loop;
+  assert v_counts[1] between 850 and 1150 and v_counts[2] between 850 and 1150 and v_counts[3] between 850 and 1150,
+    format('secure_random_below(3) is roughly uniform: %s', v_counts);
+end $$;
+
+-- Officer: create wheels, see entrants, draw, skip, reveal.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000f1","email":"raffleofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_night uuid := current_setting('test.r_night')::uuid;
+  c_members constant uuid[] := array['00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000000f4', '00000000-0000-0000-0000-0000000000f5']::uuid[];
+  c_a constant uuid := '00000000-0000-0000-0000-0000000000f3';
+  c_b constant uuid := '00000000-0000-0000-0000-0000000000f4';
+  c_c constant uuid := '00000000-0000-0000-0000-0000000000f5';
+  v_w1 uuid; v_w2 uuid; v_w3 uuid;
+  v_draw record; v_winners uuid[] := '{}'; v_rows int; i int;
+begin
+  v_w1 := public.create_raffle_wheel(v_night, E'  Robux \t gift   card ');
+  assert (select name from public.raffle_wheels where id = v_w1) = 'Robux gift card', 'raffle: wheel name is tidied';
+  assert (select created_by from public.raffle_wheels where id = v_w1) = '00000000-0000-0000-0000-0000000000f1',
+    'raffle: created_by is the officer';
+  begin
+    perform public.create_raffle_wheel(v_night, '   ');
+    raise exception 'FAIL raffle: blank wheel name accepted';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.create_raffle_wheel(v_night, repeat('x', 61));
+    raise exception 'FAIL raffle: 61-character wheel name accepted';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.create_raffle_wheel(gen_random_uuid(), 'Nowhere');
+    raise exception 'FAIL raffle: wheel for a missing event';
+  exception when no_data_found then null; end;
+  begin
+    insert into public.raffle_wheels (event_id, name) values (v_night, 'Direct');
+    raise exception 'FAIL raffle: officer inserted a wheel directly';
+  exception when insufficient_privilege then null; end;
+
+  -- Only checked-in regular members: never officers, the owner, other events' or absent members.
+  assert (select array_agg(e.user_id order by e.user_id) from public.raffle_entrants(v_w1) e) = c_members,
+    'raffle: entrants are exactly the checked-in regular members';
+  assert (select array_agg(e.name order by e.name) from public.raffle_entrants(v_w1) e) = array['Alexander V.', 'Cher', 'bea C.'],
+    'raffle: entrants come back as "First L."';
+  assert not exists (select 1 from public.raffle_entrants(v_w1) e where e.name ilike '%alex_builds%' or e.name like '%@%'),
+    'raffle: never a Roblox username or email';
+
+  -- Three draws: three different members, all of them, then nobody is left.
+  for i in 1..3 loop
+    select * into v_draw from public.draw_raffle_winner(v_w1);
+    assert v_draw.user_id = any (c_members), 'raffle: winner is a checked-in member';
+    assert not (v_draw.user_id = any (v_winners)), 'raffle: nobody wins twice on one wheel';
+    assert v_draw.name = (select x.name from (values (c_a, 'Alexander V.'), (c_b, 'bea C.'), (c_c, 'Cher')) x (id, name) where x.id = v_draw.user_id),
+      'raffle: draw returns "First L."';
+    assert (select status from public.raffle_draws where id = v_draw.draw_id) = 'won', 'raffle: draw recorded as won';
+    assert (select drawn_by from public.raffle_draws where id = v_draw.draw_id) = '00000000-0000-0000-0000-0000000000f1',
+      'raffle: drawn_by is the officer';
+    v_winners := v_winners || v_draw.user_id;
+    assert (select count(*) from public.raffle_entrants(v_w1)) = 3 - i, 'raffle: winners leave the wheel';
+  end loop;
+  begin
+    perform public.draw_raffle_winner(v_w1);
+    raise exception 'FAIL raffle: drew from an empty wheel';
+  exception when raise_exception then
+    assert sqlerrm = 'Nobody left to draw on this wheel', 'raffle: clear error when nobody is left';
+  end;
+
+  -- A new wheel: everyone is back in.
+  v_w2 := public.create_raffle_wheel(v_night, 'Grand prize');
+  assert (select array_agg(e.user_id order by e.user_id) from public.raffle_entrants(v_w2) e) = c_members,
+    'raffle: a new wheel starts with everyone eligible';
+
+  -- Excluded members never win.
+  for i in 1..10 loop
+    select * into v_draw from public.draw_raffle_winner(v_w2, array[c_a, c_b]);
+    assert v_draw.user_id = c_c, 'raffle: excluded members never win';
+    perform public.skip_raffle_draw(v_draw.draw_id);
+  end loop;
+  begin
+    perform public.draw_raffle_winner(v_w2, c_members);
+    raise exception 'FAIL raffle: drew with everyone excluded';
+  exception when raise_exception then null; end;
+  select * into v_draw from public.draw_raffle_winner(v_w2, array[c_a, null]);
+  assert v_draw.user_id <> c_a, 'raffle: a null in the exclude list is ignored';
+  perform public.skip_raffle_draw(v_draw.draw_id);
+
+  -- Skipped: not a win. c was skipped 11 times on w2 and is still in.
+  assert (select count(*) from public.raffle_draws where wheel_id = v_w2 and status = 'skipped') = 11, 'raffle: skips are recorded';
+  assert (select count(*) from public.raffle_entrants(v_w2)) = 3, 'raffle: skipped members stay eligible';
+  select * into v_draw from public.draw_raffle_winner(v_w2, array[c_a, c_b]);
+  assert v_draw.user_id = c_c, 'raffle: a skipped member can still win';
+  begin
+    perform public.skip_raffle_draw((select id from public.raffle_draws where wheel_id = v_w2 and status = 'skipped' limit 1));
+    raise exception 'FAIL raffle: skipped a draw twice';
+  exception when no_data_found then null; end;
+  begin
+    perform public.skip_raffle_draw(gen_random_uuid());
+    raise exception 'FAIL raffle: skipped a missing draw';
+  exception when no_data_found then null; end;
+
+  assert public.raffle_winner_full_name(v_draw.draw_id) = 'Cher', 'raffle: full name for click-to-reveal';
+  assert public.raffle_winner_full_name((select id from public.raffle_draws where wheel_id = v_w1 and winner_user_id = c_b)) = 'bea   de la cruz',
+    'raffle: full name is the profile name';
+
+  -- Officers read the tables but can't write them directly.
+  assert (select count(*) from public.raffle_wheels where event_id = v_night) = 2, 'raffle: officers read wheels';
+  assert (select count(*) from public.raffle_draws d join public.raffle_wheels w on w.id = d.wheel_id where w.event_id = v_night) = 15,
+    'raffle: officers read draws';
+  begin
+    update public.raffle_draws set status = 'won' where wheel_id = v_w2;
+    raise exception 'FAIL raffle: officer updated a draw directly';
+  exception when insufficient_privilege then null; end;
+  begin
+    insert into public.raffle_draws (wheel_id, winner_user_id) values (v_w2, c_a);
+    raise exception 'FAIL raffle: officer inserted a draw directly';
+  exception when insufficient_privilege then null; end;
+  begin
+    delete from public.raffle_draws where wheel_id = v_w2;
+    raise exception 'FAIL raffle: officer deleted draws directly';
+  exception when insufficient_privilege then null; end;
+
+  -- Officers and the owner are never entered, even when nobody else is there.
+  v_w3 := public.create_raffle_wheel(current_setting('test.r_staff')::uuid, 'Staff wheel');
+  assert not exists (select 1 from public.raffle_entrants(v_w3)), 'raffle: officers and the owner are never entrants';
+  begin
+    perform public.draw_raffle_winner(v_w3);
+    raise exception 'FAIL raffle: drew an officer or the owner';
+  exception when raise_exception then null; end;
+
+  perform set_config('test.r_w1', v_w1::text, true);
+  perform set_config('test.r_draw', v_draw.draw_id::text, true);
+end $$;
+reset role;
+
+-- Officer: rename any wheel; delete one only while nobody has won it.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000f1","email":"raffleofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_night uuid := current_setting('test.r_night')::uuid;
+  v_w1 uuid := current_setting('test.r_w1')::uuid;
+  v_tmp uuid; v_skip uuid; v_draw record;
+begin
+  perform public.rename_raffle_wheel(v_w1, E'  Robux   gift card \t(big) ');
+  assert (select name from public.raffle_wheels where id = v_w1) = 'Robux gift card (big)', 'raffle: officers rename a wheel (name tidied)';
+  begin
+    perform public.rename_raffle_wheel(v_w1, '  ');
+    raise exception 'FAIL raffle: renamed to a blank name';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.rename_raffle_wheel(v_w1, repeat('x', 61));
+    raise exception 'FAIL raffle: renamed to 61 characters';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.rename_raffle_wheel(gen_random_uuid(), 'Nowhere');
+    raise exception 'FAIL raffle: renamed a missing wheel';
+  exception when no_data_found then null; end;
+  begin
+    update public.raffle_wheels set name = 'Direct' where id = v_w1;
+    raise exception 'FAIL raffle: officer renamed a wheel directly';
+  exception when insufficient_privilege then null; end;
+
+  -- No draws: deleted.
+  v_tmp := public.create_raffle_wheel(v_night, 'Typo wheeel');
+  perform public.delete_raffle_wheel(v_tmp);
+  assert not exists (select 1 from public.raffle_wheels where id = v_tmp), 'raffle: a wheel with no draws can be deleted';
+
+  -- Only skipped draws: deleted, with its draws.
+  v_skip := public.create_raffle_wheel(v_night, 'Skipped only');
+  select * into v_draw from public.draw_raffle_winner(v_skip);
+  perform public.skip_raffle_draw(v_draw.draw_id);
+  perform public.delete_raffle_wheel(v_skip);
+  assert not exists (select 1 from public.raffle_wheels where id = v_skip), 'raffle: a wheel with only skipped draws can be deleted';
+  assert not exists (select 1 from public.raffle_draws where wheel_id = v_skip), 'raffle: its skipped draws go with it';
+
+  -- Winners: refused, with a clear message; the wheel and its draws stay.
+  begin
+    perform public.delete_raffle_wheel(v_w1);
+    raise exception 'FAIL raffle: deleted a wheel that has winners';
+  exception when raise_exception then
+    assert sqlerrm = 'This wheel has winners, so it can''t be deleted', 'raffle: clear message when a wheel has winners';
+  end;
+  assert exists (select 1 from public.raffle_wheels where id = v_w1), 'raffle: the wheel with winners is still there';
+  assert (select count(*) from public.raffle_draws where wheel_id = v_w1 and status = 'won') = 3, 'raffle: its wins are still there';
+
+  begin
+    perform public.delete_raffle_wheel(gen_random_uuid());
+    raise exception 'FAIL raffle: deleted a missing wheel';
+  exception when no_data_found then null; end;
+  begin
+    delete from public.raffle_wheels where id = v_w1;
+    raise exception 'FAIL raffle: officer deleted a wheel directly';
+  exception when insufficient_privilege then null; end;
+
+  -- A wheel for the member and anon checks below.
+  perform set_config('test.r_empty', public.create_raffle_wheel(v_night, 'Empty wheel')::text, true);
+end $$;
+reset role;
+
+-- The database itself refuses a second win on a wheel.
+do $$ begin
+  begin
+    insert into public.raffle_draws (wheel_id, winner_user_id)
+    select wheel_id, winner_user_id from public.raffle_draws
+     where wheel_id = current_setting('test.r_w1')::uuid and status = 'won' limit 1;
+    raise exception 'FAIL raffle: second win on one wheel stored';
+  exception when unique_violation then null; end;
+end $$;
+
+-- The owner runs raffles too.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000f2","email":"raffleowner@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert (select count(*) from public.raffle_entrants(current_setting('test.r_w1')::uuid)) = 0, 'raffle: the owner can read entrants';
+end $$;
+reset role;
+
+-- Members (even ones checked in and drawn): no functions, no rows.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000f3","email":"rafflea@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_w1 uuid := current_setting('test.r_w1')::uuid; v_draw uuid := current_setting('test.r_draw')::uuid;
+begin
+  assert not exists (select 1 from public.raffle_wheels), 'raffle: members read no wheels';
+  assert not exists (select 1 from public.raffle_draws), 'raffle: members read no draws (not even their own)';
+  begin
+    perform public.create_raffle_wheel(current_setting('test.r_night')::uuid, 'Mine');
+    raise exception 'FAIL raffle: member created a wheel';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.raffle_entrants(v_w1);
+    raise exception 'FAIL raffle: member read entrants';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.draw_raffle_winner(v_w1);
+    raise exception 'FAIL raffle: member drew a winner';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.skip_raffle_draw(v_draw);
+    raise exception 'FAIL raffle: member skipped a draw';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.raffle_winner_full_name(v_draw);
+    raise exception 'FAIL raffle: member read a winner''s full name';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.rename_raffle_wheel(v_w1, 'Mine now');
+    raise exception 'FAIL raffle: member renamed a wheel';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.delete_raffle_wheel(current_setting('test.r_empty')::uuid);
+    raise exception 'FAIL raffle: member deleted a wheel';
+  exception when insufficient_privilege then null; end;
+  begin
+    insert into public.raffle_wheels (event_id, name) values (current_setting('test.r_night')::uuid, 'Mine');
+    raise exception 'FAIL raffle: member inserted a wheel';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform private.raffle_eligible(current_setting('test.r_night')::uuid);
+    raise exception 'FAIL raffle: member called the eligibility rule';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+-- Signed out: nothing at all.
+select set_config('request.jwt.claims', '', true);
+set local role anon;
+do $$
+declare v_w1 uuid := current_setting('test.r_w1')::uuid; v_draw uuid := current_setting('test.r_draw')::uuid;
+begin
+  begin
+    perform 1 from public.raffle_wheels;
+    raise exception 'FAIL raffle: anon read wheels';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform 1 from public.raffle_draws;
+    raise exception 'FAIL raffle: anon read draws';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.create_raffle_wheel(current_setting('test.r_night')::uuid, 'Anon');
+    raise exception 'FAIL raffle: anon created a wheel';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.raffle_entrants(v_w1);
+    raise exception 'FAIL raffle: anon read entrants';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.draw_raffle_winner(v_w1);
+    raise exception 'FAIL raffle: anon drew a winner';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.skip_raffle_draw(v_draw);
+    raise exception 'FAIL raffle: anon skipped a draw';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.raffle_winner_full_name(v_draw);
+    raise exception 'FAIL raffle: anon read a full name';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.rename_raffle_wheel(v_w1, 'Anon');
+    raise exception 'FAIL raffle: anon renamed a wheel';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.delete_raffle_wheel(current_setting('test.r_empty')::uuid);
+    raise exception 'FAIL raffle: anon deleted a wheel';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+do $$ begin
+  assert exists (select 1 from public.raffle_wheels where id = current_setting('test.r_empty')::uuid),
+    'raffle: members and anon did not delete the wheel';
+  assert (select name from public.raffle_wheels where id = current_setting('test.r_w1')::uuid) = 'Robux gift card (big)',
+    'raffle: members and anon did not rename the wheel';
+end $$;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

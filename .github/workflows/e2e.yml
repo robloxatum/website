@@ -32,6 +32,9 @@ jobs:
       - run: node scripts/check-prod-auth.mjs
       # Unit tests first: they're fast.
       - run: npm test
+      # Database security tests: every migration, then supabase/tests/security_test.sql,
+      # in PGlite (in-process Postgres). No Docker, no network.
+      - run: npm run test:db
       # Local Supabase in Docker (the runner has Docker). The script refuses to run
       # against anything but this machine, and no production secrets exist here.
       - run: npm run test:e2e
