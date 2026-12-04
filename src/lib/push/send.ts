@@ -4,7 +4,7 @@ import { e2eEnabled } from "@/lib/e2e";
 import { siteUrl } from "@/lib/metadata";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CLUB_TIME_ZONE, formatTime } from "@/lib/time";
-import { dueForReminder, gameLinkMessage, isPushEndpoint, reminderMessage, type PushMessage } from "./subscription";
+import { dueForReminder, gameLinkMessage, isPushEndpoint, raffleWinMessage, reminderMessage, type PushMessage } from "./subscription";
 
 // Sending push notifications (Web Push with VAPID). Needs, on the server:
 //   NEXT_PUBLIC_VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY   (npx web-push generate-vapid-keys)
@@ -111,6 +111,39 @@ export async function notifyGameLinkLive(eventId: string, label: string | null, 
     return { sent: 0, removed: 0, failed: 0 };
   }
   return sendToDevices((rows ?? []) as Row[], gameLinkMessage(event, label, replaced), { ttl: 60 * 60, urgency: "high" });
+}
+
+/** How long a raffle win waits before it's sent, so "Not here? Draw again" can still take it back (E2E builds: 3 s). */
+export const RAFFLE_PUSH_DELAY_MS = 30_000;
+
+/**
+ * "You won <wheel> at <event>!" to the winner's devices. Waits `delayMs` first
+ * and sends only if the draw is still a win: someone the officer marked
+ * "not here" right away never gets told they won.
+ */
+export async function notifyRaffleWinner(drawId: string, delayMs = e2eEnabled() ? 3_000 : RAFFLE_PUSH_DELAY_MS): Promise<SendResult> {
+  const none = { sent: 0, removed: 0, failed: 0 };
+  const db = createAdminClient();
+  if (!db || !vapid()) return none;
+  if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+  const { data: draw } = await db
+    .from("raffle_draws")
+    .select("id, status, winner_user_id, raffle_wheels(name, events(id, title))")
+    .eq("id", drawId)
+    .maybeSingle<{
+      id: string;
+      status: string;
+      winner_user_id: string;
+      raffle_wheels: { name: string; events: { id: string; title: string } | null } | null;
+    }>();
+  const wheel = draw?.raffle_wheels;
+  if (!draw || draw.status !== "won" || !wheel?.events) return none;
+  const { data: rows, error } = await db.from("push_subscriptions").select(COLUMNS).eq("user_id", draw.winner_user_id);
+  if (error) {
+    console.error("Couldn't read push devices", error.message);
+    return none;
+  }
+  return sendToDevices((rows ?? []) as Row[], raffleWinMessage(wheel.events, wheel.name, draw.id), { ttl: 60 * 60, urgency: "high" });
 }
 
 const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: CLUB_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });

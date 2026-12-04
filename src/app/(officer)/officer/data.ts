@@ -97,3 +97,47 @@ export async function getRsvps(eventId: string) {
   if (error) console.error("Failed to load RSVPs", error.message);
   return data ?? [];
 }
+
+type DrawProfile = { full_name: string; nickname: string | null; uniqname: string } | null;
+
+export type RaffleDrawRow = {
+  id: string;
+  status: "won" | "skipped";
+  drawn_at: string;
+  winner: DrawProfile;
+  drawer: DrawProfile;
+};
+
+export type RaffleWheelRow = {
+  id: string;
+  name: string;
+  created_at: string;
+  raffle_draws: RaffleDrawRow[];
+  /** How many are on the wheel now (eligible, not yet won it). */
+  entrants: number;
+};
+
+/** The event's raffle wheels, oldest first, each with its draws (newest first). Officers only (RLS). */
+export async function getRaffleWheels(eventId: string): Promise<RaffleWheelRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("raffle_wheels")
+    .select(
+      "id, name, created_at, raffle_draws(id, status, drawn_at, " +
+        "winner:profiles!raffle_draws_winner_user_id_fkey(full_name, nickname, uniqname), " +
+        "drawer:profiles!raffle_draws_drawn_by_fkey(full_name, nickname, uniqname))",
+    )
+    .eq("event_id", eventId)
+    .order("created_at", { ascending: true })
+    .order("drawn_at", { referencedTable: "raffle_draws", ascending: false })
+    .returns<Omit<RaffleWheelRow, "entrants">[]>();
+  if (error) console.error("Failed to load raffle wheels", error.message);
+  const wheels = data ?? [];
+  const counts = await Promise.all(
+    wheels.map(async (w) => {
+      const { data: entrants } = await supabase.rpc("raffle_entrants", { p_wheel_id: w.id });
+      return Array.isArray(entrants) ? entrants.length : 0;
+    }),
+  );
+  return wheels.map((w, i) => ({ ...w, entrants: counts[i] }));
+}

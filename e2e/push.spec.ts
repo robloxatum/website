@@ -281,3 +281,37 @@ test("saving devices: only your own, only from this site, only real push service
   expect(await rowFor(old)).toBeNull();
   expect(await rowFor(mine)).toEqual({ user_id: member.id, event_reminders: false, game_links: true });
 });
+
+test("raffle: the winner gets “You won …”; a draw marked “not here” sends nothing", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "projector screen: desktop");
+  const event = await createEvent({ open: true, title: "Push Raffle Night" });
+  const [pia, quinn] = await Promise.all([createUser({ fullName: "Pia Pushkin" }), createUser({ fullName: "Quinn Pushkin" })]);
+  for (const u of [pia, quinn]) expect(await checkInAs(u, event.code)).toBe("ok");
+  const d = { pia: device(), quinn: device() };
+  await register(pia, d.pia);
+  await register(quinn, d.quinn);
+  const officer = await clientAs(await userByUniqname(SEEDED.officer));
+  const { data: wheelId } = await officer.rpc("create_raffle_wheel", { p_event_id: event.id, p_name: "Robux gift card" });
+
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/raffle/${wheelId}`);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("button", { name: "Spin", exact: true }).click();
+  const winner = page.getByRole("button", { name: /^(Pia P\.|Quinn P\.)$/ });
+  await expect(winner).toBeVisible();
+  const first = (await winner.textContent())!;
+  // Straight away (E2E builds wait 3 s before sending; production 30 s).
+  await page.getByRole("button", { name: "Not here? Draw again" }).click();
+  await expect(winner).not.toHaveText(first);
+  const [skipped, won] = first === "Pia P." ? [d.pia, d.quinn] : [d.quinn, d.pia];
+
+  await expect.poll(async () => (await to(won)).length, { timeout: 15_000 }).toBe(1);
+  const msg = open(won, (await to(won))[0]);
+  expect(msg).toEqual({
+    title: "You won Robux gift card at Push Raffle Night!",
+    body: "Congrats! Find an officer to claim your prize.",
+    url: `/events/${event.id}`,
+    tag: expect.stringMatching(/^raffle-[0-9a-f-]{36}$/),
+  });
+  expect(JSON.stringify(msg)).not.toMatch(/Pushkin|Pia|Quinn|umich/);
+  expect(await to(skipped)).toEqual([]);
+});

@@ -1,0 +1,102 @@
+import { MonitorPlay, Ticket } from "lucide-react";
+import Link from "next/link";
+import { EmptyState } from "@/components/ui/Blocks";
+import { button, card } from "@/components/ui/styles";
+import { officerName } from "@/lib/names";
+import { formatTime } from "@/lib/time";
+import type { RaffleWheelRow } from "../data";
+import { RaffleCreateForm } from "./RaffleCreateForm";
+
+const th = "px-4 py-3 text-xs font-semibold tracking-wider text-fg-3 uppercase";
+
+/**
+ * The event's raffle wheels: make one, open it on the projector, and see every
+ * draw (full name, won or skipped, who drew it, when). Only officers see this.
+ */
+export function RaffleSection({ eventId, wheels }: { eventId: string; wheels: RaffleWheelRow[] }) {
+  return (
+    <section aria-labelledby="raffle-title">
+      <h2 id="raffle-title" className="flex items-center gap-2.5 text-xl text-fg">
+        <Ticket aria-hidden="true" className="size-6 text-maize" />
+        Raffle
+      </h2>
+      <p className="mt-1 mb-4 text-sm text-fg-2">
+        Make a wheel for each prize and spin it on the projector. Members checked in to this event are entered (officers
+        never are). A member can win each wheel once; a new wheel puts everyone back in.
+      </p>
+      <div className="space-y-4">
+        <div className={`${card} p-5`}>
+          <RaffleCreateForm eventId={eventId} />
+        </div>
+        {wheels.length === 0 ? (
+          <div className={card}>
+            <EmptyState title="No wheels yet">Name a prize above, like “Robux gift card”, to make one.</EmptyState>
+          </div>
+        ) : (
+          wheels.map((w) => <WheelCard key={w.id} eventId={eventId} wheel={w} />)
+        )}
+      </div>
+    </section>
+  );
+}
+
+function WheelCard({ eventId, wheel }: { eventId: string; wheel: RaffleWheelRow }) {
+  const won = wheel.raffle_draws.filter((d) => d.status === "won").length;
+  return (
+    <article className={`${card} overflow-hidden`} aria-labelledby={`wheel-${wheel.id}`}>
+      <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+        <div className="min-w-0">
+          <h3 id={`wheel-${wheel.id}`} className="text-lg break-words text-fg">
+            {wheel.name}
+          </h3>
+          <p className="text-sm text-fg-2">
+            {wheel.entrants} in the draw · {won} {won === 1 ? "winner" : "winners"}
+          </p>
+        </div>
+        <Link
+          href={`/officer/events/${eventId}/raffle/${wheel.id}`}
+          className={button({ size: "sm" })}
+          aria-label={`Open the ${wheel.name} wheel on the projector`}
+        >
+          <MonitorPlay aria-hidden="true" />
+          Open wheel
+        </Link>
+      </div>
+      {wheel.raffle_draws.length === 0 ? (
+        <p className="border-t border-line/50 px-5 py-4 text-sm text-fg-3">No draws yet.</p>
+      ) : (
+        <div className="relative overflow-x-auto border-t border-line/50">
+          <table className="w-full text-left text-sm">
+            <caption className="sr-only">Draws on the {wheel.name} wheel</caption>
+            <thead className="bg-bg-2/60">
+              <tr>
+                <th scope="col" className={th}>Winner</th>
+                <th scope="col" className={th}>Result</th>
+                <th scope="col" className={`${th} hidden sm:table-cell`}>Drawn by</th>
+                <th scope="col" className={th}>Time</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line/40">
+              {wheel.raffle_draws.map((d) => (
+                <tr key={d.id}>
+                  <td className="px-4 py-3 font-semibold text-fg">
+                    {d.winner?.full_name.trim() || d.winner?.uniqname || "—"}
+                  </td>
+                  <td className="px-4 py-3">
+                    {d.status === "won" ? (
+                      <span className="font-semibold text-ok">Won</span>
+                    ) : (
+                      <span className="text-fg-3">Skipped (not here)</span>
+                    )}
+                  </td>
+                  <td className="hidden px-4 py-3 text-fg-2 sm:table-cell">{d.drawer ? officerName(d.drawer) : "—"}</td>
+                  <td className="px-4 py-3 whitespace-nowrap text-fg-2">{formatTime(d.drawn_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </article>
+  );
+}

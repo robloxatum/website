@@ -17,8 +17,9 @@ import { ActionButton } from "./ActionButton";
 import { CheckinToggle } from "./CheckinControls";
 import { EventForm } from "./EventForm";
 import { CapacityMeter } from "./OfficerEventCards";
-import type { AttendeeRow, RsvpRow } from "../data";
+import type { AttendeeRow, RaffleWheelRow, RsvpRow } from "../data";
 import { GameServersControl } from "./GameServersControl";
+import { RaffleSection } from "./RaffleSection";
 
 const th = "px-4 py-3 text-xs font-semibold tracking-wider text-fg-3 uppercase";
 
@@ -28,6 +29,7 @@ export function ManageEventView({
   attendees,
   gameServers,
   rsvps,
+  raffleWheels,
   saved,
 }: {
   event: OfficerEvent;
@@ -35,6 +37,7 @@ export function ManageEventView({
   attendees: (AttendeeRow & { avatar?: string | null })[];
   gameServers: GameServer[];
   rsvps: (RsvpRow & { avatar?: string | null })[];
+  raffleWheels: RaffleWheelRow[];
   saved: boolean;
 }) {
   const checkedIn = new Set(attendees.map((a) => a.user_id));
@@ -157,6 +160,9 @@ export function ManageEventView({
           </div>
         )}
       </section>
+
+      {/* Raffle wheels: spun on the projector; draws listed here */}
+      <RaffleSection eventId={event.id} wheels={raffleWheels} />
 
       {/* RSVPs (officers only; never shown publicly) */}
       <section>

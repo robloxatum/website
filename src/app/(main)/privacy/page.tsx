@@ -51,6 +51,10 @@ export default function PrivacyPage() {
             <li>Which club events you checked in to, and when</li>
             <li>Which events you tapped &ldquo;I&rsquo;m going&rdquo; for (RSVPs)</li>
             <li>
+              If you&apos;re drawn in a raffle at an event: which prize, when, and whether you won it or weren&apos;t
+              there. The raffle screen shows only your first name and last initial.
+            </li>
+            <li>
               The times of wrong check-in codes, to stop code guessing. Times older than a day are deleted the next time
               you check in.
             </li>
@@ -60,7 +64,10 @@ export default function PrivacyPage() {
               on that device deletes it.
             </li>
           </ul>
-          <p>For officers, we also record which officer created an event or last edited site content.</p>
+          <p>
+            For officers, we also record which officer created an event or a raffle wheel, drew each raffle winner, or
+            last edited site content.
+          </p>
           <p>
             If you filled in our &ldquo;Get event updates&rdquo; Google Form, your answer is kept in the club&apos;s Google
             account, not on this site. Email us to have it removed.
@@ -85,7 +92,7 @@ export default function PrivacyPage() {
             </li>
             <li>
               <span className="font-semibold text-fg">Club officers</span> can see members&apos; names, nicknames,
-              uniqnames and emails, Roblox usernames and avatars, who checked in to each event, and who RSVP&apos;d. They
+              uniqnames and emails, Roblox usernames and avatars, who checked in to each event, who RSVP&apos;d, and raffle winners. They
               can export attendance lists and a full backup (CSV files) for club records.
             </li>
             <li>
