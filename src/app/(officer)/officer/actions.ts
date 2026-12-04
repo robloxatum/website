@@ -510,6 +510,20 @@ export async function closeQuestion(questionId: string): Promise<{ error?: strin
   return {};
 }
 
+/**
+ * Delete a question and all its answers, for good. An open question is closed
+ * by this: the members' popup and the projector update live.
+ */
+export async function deleteQuestion(questionId: string): Promise<{ error?: string }> {
+  await requireOfficerAction();
+  if (!isUuid(questionId)) return { error: "Unknown question." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("delete_event_question", { p_question_id: questionId });
+  if (error) return { error: "Couldn't delete the question. It may already be gone; refresh the page." };
+  refresh();
+  return {};
+}
+
 /** Show an answer on the projector, or hide it. */
 export async function setAnswerShown(answerId: string, show: boolean): Promise<{ error?: string }> {
   await requireOfficerAction();

@@ -2,7 +2,7 @@
 //     right away and sends one anonymous answer; the officer sees it live; Show
 //     puts it on the projector view; a second answer is refused; Close removes
 //     the popup for everyone, live.
-import { checkInAs, clientAs, createEvent, createUser, SEEDED } from "./support/db";
+import { admin, checkInAs, clientAs, createEvent, createUser, SEEDED } from "./support/db";
 import { expect, signIn, test } from "./support/fixtures";
 
 test("officer asks → member answers in the popup → officer sees it live → Show → projector; Close removes the popup", async ({ page, browser }) => {
@@ -25,7 +25,7 @@ test("officer asks → member answers in the popup → officer sees it live → 
   const officer = await browser.newPage();
   await signIn(officer, SEEDED.officer, `/officer/events/${event.id}`);
   const panel = officer.getByRole("region", { name: "Live questions" });
-  await panel.getByLabel("Question").fill("  What should   we build next? ");
+  await panel.getByLabel("Question", { exact: true }).fill("  What should   we build next? ");
   await expect(panel.getByText("31 / 140")).toBeVisible();
   await panel.getByRole("button", { name: "Ask" }).click();
   await expect(panel.getByText(/^Open · asked/)).toBeVisible();
@@ -100,14 +100,83 @@ test("officer asks → member answers in the popup → officer sees it live → 
   await panel.getByRole("button", { name: "Close" }).click();
   await expect(popup).toHaveCount(0);
   await expect(panel.getByText(/^Open · asked/)).toHaveCount(0);
-  await expect(panel.getByLabel("Question")).toBeVisible(); // ready for the next one
-  const past = panel.locator("details").filter({ hasText: "What should we build next?" });
+  await expect(panel.getByLabel("Question", { exact: true })).toBeVisible(); // ready for the next one
+  const past = panel.getByRole("article", { name: "What should we build next?" });
   await expect(past).toContainText("2 answers");
-  await past.locator("summary").click();
+  await past.getByText("Show answers").click();
   await expect(past.getByText("Racing", { exact: true })).toBeVisible();
   expect((await clientAs(late).then((c) => c.rpc("answer_event_question", { p_question_id: questionId, p_text: "Late" }))).error?.message).toBe(
     "This question is closed",
   );
+
+  await projector.close();
+  await officer.close();
+});
+
+test("officer deletes a question: confirm step, answers gone, the popup and projector clear live", async ({ page, browser }) => {
+  const event = await createEvent({ open: true, title: "Delete Night" });
+  const mia = await createUser({ fullName: "Mia Popup" });
+  const ben = await createUser({ fullName: "Ben Answers" });
+  for (const u of [mia, ben]) expect(await checkInAs(u, event.code)).toBe("ok");
+
+  // The member is on the Check In tab.
+  await signIn(page, mia, "/checkin");
+  await expect(page.getByRole("heading", { name: /Event Check-In/ })).toBeVisible();
+  const popup = page.getByRole("dialog", { name: "Which game should we play?" });
+
+  // The officer asks; Ben answers; the answer goes on the projector.
+  const officer = await browser.newPage();
+  await signIn(officer, SEEDED.officer, `/officer/events/${event.id}`);
+  const panel = officer.getByRole("region", { name: "Live questions" });
+  await panel.getByLabel("Question", { exact: true }).fill("Which game should we play?");
+  await panel.getByRole("button", { name: "Ask" }).click();
+  await expect(popup).toBeVisible();
+  const benClient = await clientAs(ben);
+  const questionId = ((await benClient.rpc("my_open_questions")).data as { question_id: string }[])[0].question_id;
+  expect((await benClient.rpc("answer_event_question", { p_question_id: questionId, p_text: "Tower defense" })).error).toBeNull();
+  const answers = panel.getByRole("list", { name: "Answers, newest first" });
+  await answers.getByRole("listitem").filter({ hasText: "Tower defense" }).getByRole("button", { name: "Show" }).click();
+  const projector = await browser.newPage();
+  await signIn(projector, SEEDED.officer, `/officer/events/${event.id}/answers`);
+  await expect(projector.getByRole("heading", { level: 1, name: "Which game should we play?" })).toBeVisible();
+  await expect(projector.getByRole("list", { name: "Answers on screen" })).toContainText("Tower defense");
+
+  // Delete → a confirm step; Cancel keeps it.
+  const del = panel.getByRole("button", { name: "Delete the question: Which game should we play?" });
+  await del.click();
+  const confirm = officer.getByRole("dialog", { name: "Delete this question and its 1 answer?" });
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText("This can't be undone.");
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(panel.getByRole("heading", { name: "Which game should we play?" })).toBeVisible();
+  await expect(popup).toBeVisible();
+
+  // Delete for real: gone from the officer page, the member's popup and the projector, live.
+  await del.click();
+  await confirm.getByRole("button", { name: "Delete" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(panel.getByRole("heading", { name: "Which game should we play?" })).toHaveCount(0);
+  await expect(panel.getByLabel("Question", { exact: true })).toBeVisible(); // ready for the next one
+  await expect(popup).toHaveCount(0);
+  await expect(projector.getByRole("heading", { level: 1, name: "No question yet" })).toBeVisible();
+  await expect(projector.getByText("Tower defense")).toHaveCount(0);
+  expect((await admin.from("event_questions").select("id").eq("id", questionId)).data).toEqual([]);
+  expect((await admin.from("question_answers").select("id").eq("question_id", questionId)).data).toEqual([]);
+  expect((await benClient.rpc("delete_event_question", { p_question_id: questionId })).error).not.toBeNull(); // members can't
+
+  // A past question can be deleted too.
+  await panel.getByLabel("Question", { exact: true }).fill("Pizza or tacos?");
+  await panel.getByRole("button", { name: "Ask" }).click();
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  // Wait until it's closed: the open card has the same name until then.
+  await expect(panel.getByText(/^Open · asked/)).toHaveCount(0);
+  const past = panel.getByRole("article", { name: "Pizza or tacos?" });
+  await expect(past).toContainText("0 answers");
+  await past.getByRole("button", { name: "Delete the question: Pizza or tacos?" }).click();
+  await officer.getByRole("dialog", { name: "Delete this question and its 0 answers?" }).getByRole("button", { name: "Delete" }).click();
+  await expect(past).toHaveCount(0);
+  expect((await admin.from("event_questions").select("id").eq("event_id", event.id)).data).toEqual([]);
 
   await projector.close();
   await officer.close();

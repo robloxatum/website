@@ -2798,6 +2798,106 @@ do $$ begin
     'questions: answers stay (anonymous) when a member is deleted';
 end $$;
 
+-- Deleting questions: officers only; the answers go with it; an open question
+-- disappears for members (with a live "changed").
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000d2","email":"answera@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  begin
+    perform public.delete_event_question(current_setting('test.q2')::uuid);
+    raise exception 'FAIL questions: member deleted a question';
+  exception when insufficient_privilege then null; end;
+  begin
+    delete from public.event_questions where id = current_setting('test.q2')::uuid;
+    raise exception 'FAIL questions: member deleted a question directly';
+  exception when insufficient_privilege then null; end;
+  assert (select count(*) from public.my_open_questions()) = 1, 'questions: still open after a member tried to delete it';
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', '', true);
+set local role anon;
+do $$ begin
+  begin
+    perform public.delete_event_question(current_setting('test.q2')::uuid);
+    raise exception 'FAIL questions: anon deleted a question';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+do $$ begin
+  assert (select count(*) from public.question_answers where question_id = current_setting('test.q2')::uuid) = 1,
+    'questions: setup: the open question has an answer';
+  assert (select count(*) from public.question_answers where question_id = current_setting('test.q1')::uuid) = 2,
+    'questions: setup: the closed question has two answers';
+end $$;
+
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000d1","email":"askofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_e uuid := current_setting('test.q_event')::uuid;
+  v_q_before int; v_a_before int;
+begin
+  begin
+    delete from public.event_questions where id = current_setting('test.q2')::uuid;
+    raise exception 'FAIL questions: officer deleted a question directly';
+  exception when insufficient_privilege then null; end;
+
+  perform set_config('realtime.topic', 'question:' || v_e, true);
+  v_q_before := (select count(*) from realtime.messages where topic = realtime.topic());
+  perform set_config('realtime.topic', 'answers:' || v_e, true);
+  v_a_before := (select count(*) from realtime.messages where topic = realtime.topic());
+
+  -- The open question: deleted (so closed), with a live update for the popup and screens.
+  perform public.delete_event_question(current_setting('test.q2')::uuid);
+  assert not exists (select 1 from public.event_questions where id = current_setting('test.q2')::uuid), 'questions: officer deletes the open question';
+  perform set_config('realtime.topic', 'question:' || v_e, true);
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) > v_q_before,
+    'questions: deleting sends a question change (the popup disappears)';
+  perform set_config('realtime.topic', 'answers:' || v_e, true);
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) > v_a_before,
+    'questions: deleting sends an answers change (officer screens and the projector)';
+
+  -- A past question.
+  perform public.delete_event_question(current_setting('test.q1')::uuid);
+  assert not exists (select 1 from public.event_questions where event_id = v_e), 'questions: officer deletes a past question';
+  assert not exists (select 1 from public.list_question_answers(current_setting('test.q1')::uuid)), 'questions: no answers listed afterwards';
+  begin
+    perform public.delete_event_question(current_setting('test.q1')::uuid);
+    raise exception 'FAIL questions: deleted a question twice';
+  exception when no_data_found then null; end;
+  begin
+    perform public.delete_event_question(gen_random_uuid());
+    raise exception 'FAIL questions: deleted a missing question';
+  exception when no_data_found then null; end;
+  assert not exists (
+    select 1 from realtime.messages
+     where (topic like 'question:%' or topic like 'answers:%') and (payload - 'id') <> '{}'::jsonb
+  ), 'questions: delete broadcasts are empty too';
+end $$;
+reset role;
+
+-- The answers are gone for good, and the popup is gone for the member.
+do $$ begin
+  assert not exists (select 1 from public.question_answers
+                      where question_id in (current_setting('test.q1')::uuid, current_setting('test.q2')::uuid)),
+    'questions: deleting a question deletes all its answers';
+end $$;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000d2","email":"answera@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert not exists (select 1 from public.my_open_questions()), 'questions: a deleted question is gone from the popup';
+  begin
+    perform public.answer_event_question(current_setting('test.q2')::uuid, 'Too late');
+    raise exception 'FAIL questions: answered a deleted question';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;
