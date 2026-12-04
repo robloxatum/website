@@ -6,7 +6,7 @@ import { button, field } from "@/components/ui/styles";
 import { answerQuestion } from "@/app/(main)/checkin/actions";
 import { ANSWER_MAX, counter, type OpenQuestion } from "@/lib/live-questions";
 import { loadClient } from "@/lib/supabase/client-lazy";
-import { useLiveTopics } from "@/lib/use-live-topics";
+import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
 
 /**
  * The live-question popup on the Check In / Play tab. Open questions at events
@@ -25,11 +25,13 @@ export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
   const [sentId, setSentId] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
 
+  const begin = useNewestOnly();
   const reload = useCallback(async () => {
+    const isNewest = begin();
     const supabase = await loadClient();
     const { data, error } = await supabase.rpc("my_open_questions");
-    if (!error && Array.isArray(data)) setQuestions(data as OpenQuestion[]);
-  }, []);
+    if (!error && Array.isArray(data) && isNewest()) setQuestions(data as OpenQuestion[]);
+  }, [begin]);
 
   const topics = [...eventIds, ...questions.map((q) => q.event_id)].map((id) => `question:${id}`);
   useLiveTopics(topics, () => void reload(), 30_000, true);

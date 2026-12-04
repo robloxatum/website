@@ -1,20 +1,21 @@
 "use client";
 
-import { Eye, EyeOff, MessageCircleQuestion, MonitorPlay, Send, Square } from "lucide-react";
+import { Eye, EyeOff, MessageCircleQuestion, MonitorPlay, Send, Square, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useCallback, useId, useState, useTransition } from "react";
+import { useActionState, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { button, card, field, label } from "@/components/ui/styles";
 import { counter, QUESTION_MAX, type Answer } from "@/lib/live-questions";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { formatTime } from "@/lib/time";
-import { useLiveTopics } from "@/lib/use-live-topics";
-import { askQuestion, closeQuestion, setAnswerShown, type AskFormState } from "../actions";
+import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
+import { askQuestion, closeQuestion, deleteQuestion, setAnswerShown, type AskFormState } from "../actions";
 import type { EventQuestionRow } from "../data";
 
 /**
  * Live questions on the officer event page: ask one, watch the answers come
  * in live (newest first), Show an answer on the projector or Hide it, Close
- * the question. Past questions stay listed with their answers.
+ * the question. Past questions stay listed with their answers. Any question
+ * can be deleted, with its answers, after a confirm step.
  *
  * Answers are anonymous: nothing here has (or could get) who sent one.
  * Everything is rendered as plain text.
@@ -22,7 +23,9 @@ import type { EventQuestionRow } from "../data";
 export function LiveQuestionsPanel({ eventId, initial }: { eventId: string; initial: EventQuestionRow[] }) {
   const [questions, setQuestions] = useState(initial);
 
+  const begin = useNewestOnly();
   const reload = useCallback(async () => {
+    const isNewest = begin();
     const supabase = await loadClient();
     const { data } = await supabase
       .from("event_questions")
@@ -36,8 +39,8 @@ export function LiveQuestionsPanel({ eventId, initial }: { eventId: string; init
         return { ...(q as Omit<EventQuestionRow, "answers">), answers: Array.isArray(rows) ? (rows as Answer[]) : [] };
       }),
     );
-    setQuestions(withAnswers);
-  }, [eventId]);
+    if (isNewest()) setQuestions(withAnswers);
+  }, [eventId, begin]);
 
   useLiveTopics([`answers:${eventId}`, `question:${eventId}`], () => void reload());
 
@@ -74,17 +77,28 @@ export function LiveQuestionsPanel({ eventId, initial }: { eventId: string; init
           <div className="space-y-3">
             <h3 className="text-base font-bold text-fg-2">Past questions</h3>
             {past.map((q) => (
-              <details key={q.id} className={`${card} group`}>
-                <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-5 py-3">
-                  <span className="min-w-0 font-semibold break-words text-fg">{q.text}</span>
-                  <span className="shrink-0 text-sm text-fg-3">
-                    {q.answers.length} {q.answers.length === 1 ? "answer" : "answers"} · {formatTime(q.created_at)}
-                  </span>
-                </summary>
-                <div className="border-t border-line/50">
-                  <AnswerList answers={q.answers} onChanged={reload} />
+              <article key={q.id} className={card} aria-labelledby={`q-${q.id}`}>
+                <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-4 pb-2">
+                  <div className="min-w-0">
+                    <h4 id={`q-${q.id}`} className="font-semibold break-words text-fg">
+                      {q.text}
+                    </h4>
+                    <p className="text-sm text-fg-3">
+                      {answerCount(q.answers.length)} · {formatTime(q.created_at)}
+                    </p>
+                  </div>
+                  <DeleteQuestion question={q} onDeleted={reload} />
                 </div>
-              </details>
+                <details className="group border-t border-line/50">
+                  <summary className="flex min-h-11 cursor-pointer items-center px-5 text-sm font-semibold text-fg-2">
+                    <span className="group-open:hidden">Show answers</span>
+                    <span className="hidden group-open:inline">Hide answers</span>
+                  </summary>
+                  <div className="border-t border-line/50">
+                    <AnswerList answers={q.answers} onChanged={reload} />
+                  </div>
+                </details>
+              </article>
             ))}
           </div>
         )}
@@ -151,26 +165,29 @@ function OpenQuestion({ question, onChanged }: { question: EventQuestionRow; onC
             {question.text}
           </h3>
           <p className="text-sm text-fg-2" aria-live="polite">
-            {question.answers.length} {question.answers.length === 1 ? "answer" : "answers"}
+            {answerCount(question.answers.length)}
           </p>
         </div>
         <span className="inline-flex flex-col items-end gap-1">
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => {
-              setError(null);
-              start(async () => {
-                const res = await closeQuestion(question.id);
-                if (res.error) setError(res.error);
-                else await onChanged();
-              });
-            }}
-            className={button({ variant: "danger", size: "sm" })}
-          >
-            <Square aria-hidden="true" />
-            {pending ? "Closing…" : "Close"}
-          </button>
+          <span className="flex flex-wrap justify-end gap-2">
+            <DeleteQuestion question={question} onDeleted={onChanged} />
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                setError(null);
+                start(async () => {
+                  const res = await closeQuestion(question.id);
+                  if (res.error) setError(res.error);
+                  else await onChanged();
+                });
+              }}
+              className={button({ variant: "danger", size: "sm" })}
+            >
+              <Square aria-hidden="true" />
+              {pending ? "Closing…" : "Close"}
+            </button>
+          </span>
           {error && (
             <span role="alert" className="text-xs font-semibold text-bad">
               {error}
@@ -238,5 +255,105 @@ function AnswerRow({ answer, onChanged }: { answer: Answer; onChanged: () => Pro
         )}
       </span>
     </li>
+  );
+}
+
+function answerCount(n: number) {
+  return `${n} ${n === 1 ? "answer" : "answers"}`;
+}
+
+/**
+ * Delete (trash) → a confirm step naming how many answers go with it. The
+ * question and its answers are deleted for good; an open one disappears from
+ * members' popups and the projector, live.
+ */
+function DeleteQuestion({ question, onDeleted }: { question: EventQuestionRow; onDeleted: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const id = useId();
+
+  useEffect(() => {
+    const d = dialog.current;
+    if (!d) return;
+    if (confirming && !d.open) d.showModal();
+    if (!confirming && d.open) d.close();
+  }, [confirming]);
+  // Next keeps visited pages mounted but hidden: never leave a hidden modal open.
+  useLayoutEffect(() => {
+    const d = dialog.current;
+    return () => d?.close();
+  }, []);
+
+  const cancel = () => {
+    if (!pending) setConfirming(false);
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setError(null);
+          setConfirming(true);
+        }}
+        className={button({ variant: "secondary", size: "sm" })}
+        aria-label={`Delete the question: ${question.text}`}
+      >
+        <Trash2 aria-hidden="true" />
+        Delete
+      </button>
+      <dialog
+        ref={dialog}
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-body`}
+        onCancel={(e) => {
+          e.preventDefault(); // Esc: Cancel, handled here so React state stays in step
+          cancel();
+        }}
+        className="m-auto w-[min(92vw,28rem)] rounded-2xl border border-line bg-surface p-5 text-fg shadow-lift backdrop:bg-black/70 sm:p-6"
+      >
+        {/* Only while open: a closed dialog leaves no hidden text behind. */}
+        {confirming && (
+          <>
+            <h3 id={`${id}-title`} className="text-lg text-fg">
+              Delete this question and its {answerCount(question.answers.length)}?
+            </h3>
+            <p id={`${id}-body`} className="mt-1 text-sm text-fg-2">
+              This can&apos;t be undone.
+            </p>
+            <p className="mt-3 rounded-xl border border-line/60 bg-bg-2 px-3 py-2 text-sm break-words text-fg">{question.text}</p>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={cancel} disabled={pending} className={button({ variant: "secondary" })}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => {
+                  setError(null);
+                  start(async () => {
+                    const res = await deleteQuestion(question.id);
+                    if (res.error) return setError(res.error);
+                    setConfirming(false);
+                    await onDeleted();
+                  });
+                }}
+                className={button({ variant: "danger" })}
+              >
+                <Trash2 aria-hidden="true" />
+                {pending ? "Deleting…" : "Delete"}
+              </button>
+            </div>
+            {error && (
+              <p role="alert" className="mt-3 text-sm font-semibold text-bad">
+                {error}
+              </p>
+            )}
+          </>
+        )}
+      </dialog>
+    </>
   );
 }

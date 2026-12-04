@@ -4,7 +4,7 @@ import { MessageCircleQuestion } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { loadClient } from "@/lib/supabase/client-lazy";
-import { useLiveTopics } from "@/lib/use-live-topics";
+import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
 
 export type ProjectorQuestion = { id: string; text: string; is_open: boolean; answers: { id: string; text: string }[] };
 
@@ -16,7 +16,9 @@ export type ProjectorQuestion = { id: string; text: string; is_open: boolean; an
 export function AnswersClient({ eventId, eventTitle, initial }: { eventId: string; eventTitle: string; initial: ProjectorQuestion | null }) {
   const [question, setQuestion] = useState(initial);
 
+  const begin = useNewestOnly();
   const reload = useCallback(async () => {
+    const isNewest = begin();
     const supabase = await loadClient();
     const { data: q } = await supabase
       .from("event_questions")
@@ -26,12 +28,13 @@ export function AnswersClient({ eventId, eventTitle, initial }: { eventId: strin
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle<{ id: string; text: string; is_open: boolean }>();
+    if (!isNewest()) return;
     if (!q) return setQuestion(null);
     const { data } = await supabase.rpc("list_question_answers", { p_question_id: q.id });
-    if (!Array.isArray(data)) return;
+    if (!Array.isArray(data) || !isNewest()) return;
     const shown = (data as { id: string; text: string; shown: boolean }[]).filter((a) => a.shown);
     setQuestion({ ...q, answers: shown.map(({ id, text }) => ({ id, text })) });
-  }, [eventId]);
+  }, [eventId, begin]);
 
   useLiveTopics([`answers:${eventId}`], () => void reload(), 10_000);
 
