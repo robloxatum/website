@@ -23,7 +23,8 @@ export function RaffleSection({ eventId, wheels }: { eventId: string; wheels: Ra
       </h2>
       <p className="mt-1 mb-4 text-sm text-fg-2">
         Make a wheel for each prize and spin it on the projector. Members checked in to this event are entered (officers
-        never are). A member can win each wheel once; a new wheel puts everyone back in.
+        never are). A member can win each wheel once, and anyone marked &ldquo;not here&rdquo; is out for that wheel; a new wheel
+        puts everyone back in.
       </p>
       <div className="space-y-4">
         <div className={`${card} p-5`}>
