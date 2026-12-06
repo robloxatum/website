@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Gamepad2, Home, Link2, QrCode, UserPlus, UserRound } from "lucide-react";
+import { CalendarDays, Gamepad2, Home, Info, Link2, QrCode, UserPlus, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useEffectEvent, useState } from "react";
@@ -206,8 +206,10 @@ export const SignedOutActions = withPathname(function SignedOutActionsInner({ pa
  * last, so for members it drops off without moving the rest.
  * ------------------------------------------------------------------------- */
 
+// Tighter padding between md and lg so all five fit at 768px with room to spare
+// (CI's fonts render wider than macOS's). Same text size everywhere.
 const navLink = (active: boolean) =>
-  `group relative flex items-center px-2.5 lg:px-3 text-[15px] font-semibold transition-colors duration-150 ${
+  `group relative flex items-center px-2 lg:px-3 text-[15px] font-semibold transition-colors duration-150 ${
     active ? "text-fg" : "text-fg-2 hover:text-fg"
   }`;
 
@@ -221,11 +223,12 @@ export const DesktopNav = withPathnameProps(function DesktopNavInner({
   const items = [
     { href: "/", label: "Home" },
     { href: "/events", label: "Events" },
+    { href: "/about", label: "About" },
     { href: "/links", label: "Links" },
     ...(member ? [] : [{ href: "/join", label: "Join" }]),
   ];
   return (
-    <nav aria-label="Main" className="hidden h-full items-stretch gap-1 md:flex">
+    <nav aria-label="Main" className="hidden h-full items-stretch gap-0.5 md:flex lg:gap-1">
       {items.map((item) => {
         const active = isActive(pathname, item.href);
         return (
@@ -233,7 +236,7 @@ export const DesktopNav = withPathnameProps(function DesktopNavInner({
             {item.label}
             <span
               aria-hidden="true"
-              className={`absolute inset-x-2.5 lg:inset-x-3 bottom-0 h-[3px] origin-center rounded-full bg-maize transition-transform duration-200 ease-out ${
+              className={`absolute inset-x-2 lg:inset-x-3 bottom-0 h-[3px] origin-center rounded-full bg-maize transition-transform duration-200 ease-out ${
                 active ? "scale-x-100" : "scale-x-0 group-hover:scale-x-50"
               }`}
             />
@@ -246,8 +249,8 @@ export const DesktopNav = withPathnameProps(function DesktopNavInner({
 
 /* ---------------------------------------------------------------------------
  * Phone bottom tab bar (hidden from md up). Renders as signed out (SIGNED_OUT)
- * until the session is known. Slot 3: Check In / Play. Slot 4: Join (signed
- * out) / Links (members).
+ * until the session is known. Slot 3: Check In / Play. Slot 4: About. Slot 5:
+ * Join (signed out) / Links (members).
  * ------------------------------------------------------------------------- */
 
 /** What the nav shows before (or without) a session. */
@@ -327,7 +330,7 @@ export const MobileTabBar = withPathnameProps(function MobileTabBarInner({
       aria-label="Main"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-line/70 bg-bg-2/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
     >
-      <ul className="mx-auto grid max-w-lg grid-cols-5">
+      <ul className="mx-auto grid max-w-lg grid-cols-6">
         <li><Tab href="/" label="Home" icon={Home} pathname={pathname} /></li>
         <li><Tab href="/events" label="Events" icon={CalendarDays} pathname={pathname} /></li>
         <li>
@@ -343,6 +346,7 @@ export const MobileTabBar = withPathnameProps(function MobileTabBarInner({
             }
           />
         </li>
+        <li><Tab href="/about" label="About" icon={Info} pathname={pathname} /></li>
         <li>
           {nav.member ? (
             <Tab href="/links" label="Links" icon={Link2} pathname={pathname} />

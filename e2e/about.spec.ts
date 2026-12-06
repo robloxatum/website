@@ -1,6 +1,7 @@
 // 14. The About page (/about): story and milestones (edited on /officer/content)
 //     and the founders (in code, src/content/founders.ts) with full-body Roblox
-//     avatars looked up server-side; linked from the footer, /join and home.
+//     avatars looked up server-side; linked from the header, the footer, /join and home
+//     (home's "Our story" section shows the founders too).
 import type { Browser, Page } from "@playwright/test";
 import { admin, SEEDED } from "./support/db";
 import { expect, expectAccessible, expectLayoutOk, signIn, test } from "./support/fixtures";
@@ -80,10 +81,17 @@ test("visitor: story, the founding milestone and the founders; reached from home
   await expect(section.getByText("Saved. It's live on the site now.")).toBeVisible();
   await officer.close();
 
+  // Home: "Our story" with the About page's opening line, the four founders and a link to /about.
   await page.goto("/");
-  await page.getByRole("link", { name: "Meet the team" }).click();
-  await expect(page).toHaveURL(/\/about#team$/);
-  await expect(page.getByRole("heading", { name: "Founders" })).toBeInViewport();
+  const homeStory = page.getByRole("region", { name: "Our story" });
+  await expect(homeStory).toContainText("Roblox at UM started in October 2025, when a few students who loved playing and building on Roblox decided U-M needed a place to do it together.");
+  await expect(homeStory.locator("li h3")).toHaveText(FOUNDERS);
+  for (let i = 0; i < 4; i++) await expect(homeStory.locator("li").nth(i)).toContainText("Cofounder");
+  await expect(homeStory.getByRole("link", { name: /on LinkedIn$/ })).toHaveCount(4);
+  const homeHtml = (await (await page.request.get("/")).text()).toLowerCase();
+  for (const u of USERNAMES) expect(homeHtml, `${u} in the home HTML`).not.toContain(u.toLowerCase());
+  await homeStory.getByRole("link", { name: "Read our story" }).click();
+  await expect(page).toHaveURL(/\/about$/);
   await expect(page.getByRole("heading", { name: "Our story", level: 1 })).toBeVisible();
   await expect(page.getByText(story)).toBeVisible();
   await expect(page.getByRole("heading", { name: "How we got here" })).toBeVisible();
@@ -91,6 +99,15 @@ test("visitor: story, the founding milestone and the founders; reached from home
   await expect(page.getByRole("heading", { name: "Roblox at UM founded" })).toBeVisible();
   await expect(founderCards(page).locator("h3")).toHaveText(FOUNDERS);
 
+  // Desktop header: About between Events and Links. Phone tab bar: About before Join (Links for members).
+  // Current on /about either way.
+  const nav = page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
+  if (test.info().project.name === "desktop") {
+    await expect(nav.getByRole("link")).toHaveText(["Home", "Events", "About", "Links", "Join"]);
+  } else {
+    await expect(nav.getByRole("link")).toHaveText(["Home", "Events", "Check In", "About", "Join", "Account"]);
+  }
+  await expect(nav.getByRole("link", { name: "About" })).toHaveAttribute("aria-current", "page");
   await expect(page.locator("footer").getByRole("link", { name: "About" })).toHaveAttribute("href", "/about");
   await page.goto("/join");
   await page.getByRole("link", { name: "Meet the founders" }).click();
