@@ -33,15 +33,25 @@ export function Timeline({ items }: { items: Milestone[] }) {
 
 export type FounderCardData = { name: string; role: string; blurb: string; avatar: string | null; linkedin: string | null };
 
-/** Founders: full-body Roblox avatar (or initials), name, role, LinkedIn (if any) and one-liner. */
-export function FoundersGrid({ people }: { people: FounderCardData[] }) {
+/**
+ * Founders: full-body Roblox avatar (or initials), name, role, LinkedIn (if any) and one-liner.
+ * `compact` (home page): 2×2 on phones and 4 in a row from sm, smaller names, LinkedIn
+ * icons lined up at the bottom when a name wraps.
+ */
+export function FoundersGrid({ people, compact = false }: { people: FounderCardData[]; compact?: boolean }) {
   return (
-    <ul className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
+    <ul
+      className={
+        compact
+          ? "grid grid-cols-2 gap-3 sm:grid-cols-4"
+          : "mt-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4"
+      }
+    >
       {people.map((p, i) => (
         <li key={`${i}-${p.name}`} className={`${card} flex flex-col overflow-hidden`}>
           <FounderAvatar name={p.name} src={p.avatar} />
-          <div className="flex flex-1 flex-col p-3 sm:p-4">
-            <h3 className="text-base break-words text-fg sm:text-lg">{p.name}</h3>
+          <div className={`flex flex-1 flex-col ${compact ? "p-3" : "p-3 sm:p-4"}`}>
+            <h3 className={`break-words text-fg ${compact ? "text-base" : "text-base sm:text-lg"}`}>{p.name}</h3>
             <p className="mt-0.5 text-sm font-semibold text-maize">{p.role}</p>
             {p.linkedin && (
               // 44px tap target; pulled left so the icon lines up with the text above.
@@ -51,7 +61,9 @@ export function FoundersGrid({ people }: { people: FounderCardData[] }) {
                 rel="noopener noreferrer"
                 aria-label={`${p.name} on LinkedIn`}
                 title={`${p.name} on LinkedIn`}
-                className="-ml-3 grid size-11 shrink-0 place-items-center self-start rounded-lg text-fg-2 transition-colors duration-150 hover:bg-white/[0.06] hover:text-maize"
+                className={`-ml-3 grid size-11 shrink-0 place-items-center self-start rounded-lg text-fg-2 transition-colors duration-150 hover:bg-white/[0.06] hover:text-maize ${
+                  compact ? "mt-auto" : ""
+                }`}
               >
                 <LinkedInIcon className="size-5" />
               </a>

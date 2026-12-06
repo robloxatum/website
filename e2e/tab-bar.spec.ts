@@ -1,4 +1,5 @@
-// 15. Nothing ends up under the phone tab bar. In the installed iPhone app the
+// 15. Nothing ends up under the phone tab bar (and it marks the right page; see
+//     the last test). In the installed iPhone app the
 //     bar sits above the home indicator (env(safe-area-inset-bottom)), so the
 //     page needs that much more room at the bottom: the footer's last line
 //     ("…not officially affiliated…") used to be covered by the Check In button.
@@ -128,4 +129,20 @@ test("desktop: no tab bar and no extra gap at the bottom", async ({ page }, test
   }
   await signIn(page, SEEDED.officer, "/officer");
   expect(await page.locator("main").evaluate((m) => getComputedStyle(m).paddingBottom), "/officer").toBe("64px");
+});
+
+// Regression: the phone tab bar streams in late (it waits for the session and
+// the event list). A tap right after the page loads could move to the next page
+// before it hydrated, and hydrating kept the old page's tab marked current
+// (React keeps server attributes). Wrong about one time in five, so tried 8 times.
+test("phone: tapping straight away, the tab bar marks the page you land on", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "phone tab bar");
+  const tabBar = page.locator("nav.fixed");
+  for (let i = 0; i < 8; i++) {
+    const [link, url, tab] = i % 2 ? ["View all", /\/events$/, "Events"] : ["Read our story", /\/about$/, "About"];
+    await page.goto("/");
+    await page.getByRole("link", { name: link }).first().click();
+    await expect(page).toHaveURL(url);
+    await expect(tabBar.locator("a[aria-current=page]")).toHaveText([tab]);
+  }
 });

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { HeroScene, Mascot } from "@/components/art/Art";
 import { CubeCluster } from "@/components/art/Cubes";
+import { FoundersWithAvatars } from "@/components/content/Founders";
 import { FeaturedPanel, HomeWhatWeDo } from "@/components/content/SiteContent";
 import { TaglineWordmark } from "@/components/Logo";
 import { EmptyState, Panel } from "@/components/ui/Blocks";
@@ -87,13 +88,27 @@ export default function HomePage() {
           <WhatWeDo />
         </section>
 
-        {/* Our story teaser */}
-        <p className="text-center text-sm text-fg-2">
-          Founded Oct 2025 <span aria-hidden="true" className="text-maize">·</span>{" "}
-          <Link href="/about#team" className="inline-flex min-h-11 items-center gap-1 font-semibold text-maize hover:underline">
-            Meet the team <ArrowRight aria-hidden="true" className="size-4" />
-          </Link>
-        </p>
+        {/* Our story: the About page's opening line and the founders */}
+        <section aria-labelledby="our-story" className={`${card} p-6 sm:p-8`}>
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:items-center lg:gap-10">
+            <div>
+              <h2 id="our-story" className="text-2xl text-fg sm:text-3xl">
+                Our story
+              </h2>
+              <p className="mt-3 leading-relaxed text-fg-2">
+                Roblox at UM started in October 2025, when a few students who loved playing and building on Roblox
+                decided U-M needed a place to do it together.
+              </p>
+              <Link
+                href="/about"
+                className="mt-2 inline-flex min-h-11 items-center gap-1 font-semibold text-maize hover:underline"
+              >
+                Read our story <ArrowRight aria-hidden="true" className="size-4" />
+              </Link>
+            </div>
+            <FoundersWithAvatars compact />
+          </div>
+        </section>
       </div>
     </>
   );
