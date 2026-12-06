@@ -436,7 +436,11 @@ export async function skipAndRedraw(wheelId: string, drawId: string): Promise<Dr
   if (!isUuid(wheelId) || !isUuid(drawId)) return { error: "Unknown draw." };
   const supabase = await createClient();
   const { error } = await supabase.rpc("skip_raffle_draw", { p_draw_id: drawId });
-  if (error) return { error: "Couldn't mark that draw as skipped. Please try again." };
+  if (error) {
+    // The database refuses once the "You won" notification has gone out.
+    if (/already notified/i.test(error.message)) return { error: "This winner was already notified, so they can't be skipped." };
+    return { error: "Couldn't mark that draw as skipped. Please try again." };
+  }
   return drawFrom(supabase, wheelId, true);
 }
 

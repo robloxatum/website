@@ -14,8 +14,11 @@ export const ANSWER_MAX = 50;
 /** An open question for the signed-in member (public.my_open_questions()). */
 export type OpenQuestion = { question_id: string; event_id: string; event_title: string; text: string; answered: boolean };
 
-/** An answer as officers see it (public.list_question_answers()): never the sender. */
-export type Answer = { id: string; text: string; shown: boolean; hidden: boolean; created_at: string };
+/**
+ * An answer as officers see it (public.list_question_answers()), newest first:
+ * never the sender, and no time (an exact time could point to who sent it).
+ */
+export type Answer = { id: string; text: string; shown: boolean; hidden: boolean };
 
 /** Trims and collapses spaces (the database does the same). */
 export function cleanText(raw: unknown): string {

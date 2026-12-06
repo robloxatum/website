@@ -41,7 +41,9 @@ export async function createUser(
     `create ${email}`,
   );
   const id = created.user!.id;
-  const patch: Record<string, unknown> = {};
+  // The database takes full_name only from a Google identity (these test users
+  // have an email one), so set it directly; the service role may.
+  const patch: Record<string, unknown> = { full_name: fullName };
   if (opts.onboarded !== false) patch.onboarded_at = new Date().toISOString();
   if (opts.nickname) patch.nickname = opts.nickname;
   if (opts.officer || opts.owner) patch.is_officer = true;

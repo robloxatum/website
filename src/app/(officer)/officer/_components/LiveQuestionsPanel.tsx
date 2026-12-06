@@ -229,11 +229,12 @@ function AnswerRow({ answer, onChanged }: { answer: Answer; onChanged: () => Pro
       <div className="min-w-0">
         {/* Plain text: React escapes it; never rendered as HTML. */}
         <p className={`break-words ${answer.hidden ? "text-fg-3 line-through" : "font-semibold text-fg"}`}>{answer.text}</p>
-        <p className="text-xs text-fg-3">
-          {formatTime(answer.created_at)}
-          {answer.shown && <span className="ml-2 font-semibold text-ok">On the projector</span>}
-          {answer.hidden && <span className="ml-2 font-semibold">Hidden</span>}
-        </p>
+        {(answer.shown || answer.hidden) && (
+          <p className="text-xs text-fg-3">
+            {answer.shown && <span className="font-semibold text-ok">On the projector</span>}
+            {answer.hidden && <span className="font-semibold">Hidden</span>}
+          </p>
+        )}
       </div>
       <span className="flex items-center gap-2">
         {!answer.shown && (

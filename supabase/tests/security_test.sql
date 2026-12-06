@@ -15,6 +15,11 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-0000-0000-00000000000b', 'member@umich.edu',  '{"full_name":"Max Member"}'),
   ('00000000-0000-0000-0000-00000000000c', 'newbie@umich.edu',  '{"name":"Nora Newbie"}'),
   ('00000000-0000-0000-0000-00000000000d', 'outsider@gmail.com', '{}');
+-- They signed up with Google: Supabase Auth adds a Google identity right after
+-- the user, and the name comes from it.
+insert into auth.identities (user_id, provider, provider_id, identity_data)
+select u.id, 'google', u.id::text, u.raw_user_meta_data || jsonb_build_object('email', u.email)
+  from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
 
 do $$ begin
   assert (select count(*) from public.profiles where id::text like '00000000-0000-0000-0000-00000000000%') = 3,
@@ -261,6 +266,9 @@ begin
   select ('00000000-0000-0000-0000-0000000010' || lpad(i::text, 2, '0'))::uuid,
          'count' || i || '@umich.edu', '{"full_name":"Count Tester"}'
     from generate_series(1, 10) i;
+  insert into auth.identities (user_id, provider, provider_id, identity_data)
+  select u.id, 'google', u.id::text, u.raw_user_meta_data || jsonb_build_object('email', u.email)
+    from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
   insert into public.attendance (event_id, user_id)
   select v_id, ('00000000-0000-0000-0000-0000000010' || lpad(i::text, 2, '0'))::uuid
     from generate_series(1, 10) i;
@@ -1350,17 +1358,57 @@ begin
 end $$;
 reset role;
 
--- Name syncs from Google on sign-in (non-empty names only).
-update auth.users set raw_user_meta_data = '{"full_name":"Nora Newbie-Google"}'
+-- [regression:name-from-google] L4: the name comes only from the Google identity.
+-- Member c rewrites their own user metadata, as supabase.auth.updateUser({ data })
+-- does (Supabase Auth runs it as supabase_auth_admin): the name doesn't change.
+set local role supabase_auth_admin;
+update auth.users set raw_user_meta_data = raw_user_meta_data || '{"full_name":"Olivia Officer","name":"Olivia Officer"}'
  where id = '00000000-0000-0000-0000-00000000000c';
-update auth.users set raw_user_meta_data = '{"full_name":""}'
+reset role;
+update auth.users set raw_user_meta_data = '{"full_name":"Spoofed Name"}'
  where id = '00000000-0000-0000-0000-00000000000b';
+do $$ begin
+  assert (select full_name from public.profiles where id = '00000000-0000-0000-0000-00000000000c') = 'Nora Newbie',
+    'updateUser-style metadata changes don''t change the name';
+  assert (select full_name from public.profiles where id = '00000000-0000-0000-0000-00000000000b') = 'Max Member',
+    'no change to user metadata changes the name';
+end $$;
+
+-- A new account takes its name from the Google identity, not from the metadata
+-- it was created with.
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-0000000000c1', 'spoofer@umich.edu', '{"full_name":"Olivia Officer"}');
+do $$ begin
+  assert (select full_name from public.profiles where id = '00000000-0000-0000-0000-0000000000c1') = '',
+    'a new profile has no name until its Google identity arrives';
+end $$;
+insert into auth.identities (user_id, provider, provider_id, identity_data) values
+  ('00000000-0000-0000-0000-0000000000c1', 'google', 'g-c1', '{"email":"Spoofer@umich.edu","full_name":"Sam Spoofer"}');
+-- Another sign-in method, or a Google account of another email, never sets it.
+insert into auth.identities (user_id, provider, provider_id, identity_data) values
+  ('00000000-0000-0000-0000-0000000000c1', 'email', 'e-c1', '{"email":"spoofer@umich.edu","full_name":"Olivia Officer"}'),
+  ('00000000-0000-0000-0000-0000000000c1', 'google', 'g-c1-other', '{"email":"someone@gmail.com","full_name":"Olivia Officer"}');
+do $$ begin
+  assert (select full_name from public.profiles where id = '00000000-0000-0000-0000-0000000000c1') = 'Sam Spoofer',
+    'the name comes from the Google identity of the account''s own email only';
+end $$;
+delete from auth.users where id = '00000000-0000-0000-0000-0000000000c1';
+
+-- Name syncs from Google on sign-in (Supabase Auth rewrites identity_data);
+-- non-empty names only.
+update auth.identities set identity_data = identity_data || '{"full_name":"Nora Newbie-Google"}'
+ where user_id = '00000000-0000-0000-0000-00000000000c' and provider = 'google';
+update auth.identities set identity_data = identity_data || '{"full_name":"","name":""}'
+ where user_id = '00000000-0000-0000-0000-00000000000b' and provider = 'google';
 do $$ begin
   assert (select full_name from public.profiles where id = '00000000-0000-0000-0000-00000000000c') = 'Nora Newbie-Google',
     'name is refreshed from Google on sign-in';
   assert (select full_name from public.profiles where id = '00000000-0000-0000-0000-00000000000b') = 'Max Member',
     'an empty name from Google doesn''t wipe the saved name';
+  assert not exists (select 1 from pg_trigger t where t.tgrelid = 'auth.users'::regclass and t.tgname = 'on_auth_user_updated_sync_name'),
+    'nothing syncs the name from user metadata';
 end $$;
+-- [/regression]
 
 -- Officer a: reads nicknames (table and members view); clears one; can't set one.
 select set_config('request.jwt.claims',
@@ -1932,6 +1980,9 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-0000-0000-0000000000e2', 'looker@umich.edu', '{"full_name":"Lou Looker"}'),
   ('00000000-0000-0000-0000-0000000000e3', 'looker2@umich.edu', '{"full_name":"Lee Looker"}'),
   ('00000000-0000-0000-0000-0000000000e4', 'poster@umich.edu', '{"full_name":"Pia Poster"}');
+insert into auth.identities (user_id, provider, provider_id, identity_data)
+select u.id, 'google', u.id::text, u.raw_user_meta_data || jsonb_build_object('email', u.email)
+  from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
 update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-0000000000e4';
 
 -- [regression:push-cap] M1: at most 10 devices per member; the oldest go, never the one just saved.
@@ -2074,7 +2125,8 @@ reset role;
 
 -------------------------------------------------------------------------------
 -- Raffle: officers only; only checked-in regular members are ever entered;
--- one win per member per wheel; "not here" is out for that wheel; excluded never win.
+-- one win per member per wheel; "not here" is out for that wheel; the pool
+-- comes only from the server; no skip after the "You won" push is claimed.
 -------------------------------------------------------------------------------
 
 -- Setup (as the test runner): r1 officer, r2 owner, r3–r5 members checked in
@@ -2088,6 +2140,9 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-0000-0000-0000000000f5', 'rafflec@umich.edu',       '{"full_name":"Cher"}'),
   ('00000000-0000-0000-0000-0000000000f6', 'raffled@umich.edu',       '{"full_name":"Dana Elsewhere"}'),
   ('00000000-0000-0000-0000-0000000000f7', 'rafflee@umich.edu',       '{"full_name":"Eli Absent"}');
+insert into auth.identities (user_id, provider, provider_id, identity_data)
+select u.id, 'google', u.id::text, u.raw_user_meta_data || jsonb_build_object('email', u.email)
+  from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
 update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-0000000000f1';
 update public.profiles set is_officer = true, is_owner = true where id = '00000000-0000-0000-0000-0000000000f2';
 update public.profiles set roblox_username = 'Alex_Builds' where id = '00000000-0000-0000-0000-0000000000f3';
@@ -2128,9 +2183,9 @@ declare v_counts int[] := array[0, 0, 0]; v int; i int;
 begin
   assert pg_get_functiondef('private.secure_random_below(int)'::regprocedure) ~ 'extensions\.gen_random_bytes',
     'raffle: secure_random_below uses pgcrypto';
-  assert pg_get_functiondef('public.draw_raffle_winner(uuid, uuid[])'::regprocedure) !~* '[^_]random\(',
+  assert pg_get_functiondef('public.draw_raffle_winner(uuid)'::regprocedure) !~* '[^_]random\(',
     'raffle: draw_raffle_winner never calls random()';
-  assert pg_get_functiondef('public.draw_raffle_winner(uuid, uuid[])'::regprocedure) ~ 'private\.secure_random_below',
+  assert pg_get_functiondef('public.draw_raffle_winner(uuid)'::regprocedure) ~ 'private\.secure_random_below',
     'raffle: draw_raffle_winner picks with secure_random_below';
   for i in 1..3000 loop
     v := private.secure_random_below(3);
@@ -2209,25 +2264,32 @@ begin
   assert (select array_agg(e.user_id order by e.user_id) from public.raffle_entrants(v_w2) e) = c_members,
     'raffle: a new wheel starts with everyone eligible';
 
-  -- Excluded members never win; "not here" takes a member off this wheel.
-  select * into v_draw from public.draw_raffle_winner(v_w2, array[c_a, c_b]);
-  assert v_draw.user_id = c_c, 'raffle: excluded members never win';
+  -- [regression:raffle-no-exclude] M2: callers can't pass an exclude list; the server decides the pool.
+  assert not exists (select 1 from pg_proc p where p.oid = 'public.draw_raffle_winner'::regproc and p.pronargs <> 1),
+    'raffle: draw_raffle_winner takes only the wheel';
+  assert to_regprocedure('public.draw_raffle_winner(uuid, uuid[])') is null, 'raffle: the exclude-list version is gone';
+  -- [/regression]
+
+  -- "Not here" takes a member off this wheel, until everyone is won or skipped.
+  select * into v_draw from public.draw_raffle_winner(v_w2);
+  assert v_draw.user_id = any (c_members), 'raffle: second wheel draws a checked-in member';
   perform public.skip_raffle_draw(v_draw.draw_id);
   assert (select status from public.raffle_draws where id = v_draw.draw_id) = 'skipped', 'raffle: skip is recorded';
-  assert (select array_agg(e.user_id order by e.user_id) from public.raffle_entrants(v_w2) e) = array[c_a, c_b],
+  assert (select array_agg(e.user_id order by e.user_id) from public.raffle_entrants(v_w2) e) = array_remove(c_members, v_draw.user_id),
     'raffle: a member marked not here leaves that wheel';
-  assert public.raffle_winner_full_name(v_draw.draw_id) = 'Cher', 'raffle: full name for click-to-reveal';
-  select * into v_draw from public.draw_raffle_winner(v_w2, array[c_a, null]);
-  assert v_draw.user_id = c_b, 'raffle: a null in the exclude list is ignored (and the skipped member stays out)';
-  perform public.skip_raffle_draw(v_draw.draw_id);
-  begin
-    perform public.draw_raffle_winner(v_w2, array[c_a]);
-    raise exception 'FAIL raffle: drew with everyone excluded or skipped';
-  exception when raise_exception then null; end;
-  -- The server enforces it: with nothing excluded by the site, only a can come up.
-  assert (select array_agg(e.user_id) from public.raffle_entrants(v_w2) e) = array[c_a], 'raffle: skipped members are not on the wheel';
+  assert public.raffle_winner_full_name(v_draw.draw_id) =
+         (select x.name from (values (c_a, 'Alexander Villagomez'), (c_b, 'bea   de la cruz'), (c_c, 'Cher')) x (id, name) where x.id = v_draw.user_id),
+    'raffle: full name for click-to-reveal';
+  v_winners := array[v_draw.user_id];
   select * into v_draw from public.draw_raffle_winner(v_w2);
-  assert v_draw.user_id = c_a, 'raffle: skipped members are never drawn again on that wheel, whatever the site sends';
+  assert not (v_draw.user_id = any (v_winners)), 'raffle: the skipped member is never drawn again on that wheel';
+  perform public.skip_raffle_draw(v_draw.draw_id);
+  v_winners := v_winners || v_draw.user_id;
+  -- The server enforces it: only the one member left can come up.
+  assert (select array_agg(e.user_id) from public.raffle_entrants(v_w2) e) = array[(select m from unnest(c_members) m where not (m = any (v_winners)))],
+    'raffle: skipped members are not on the wheel';
+  select * into v_draw from public.draw_raffle_winner(v_w2);
+  assert not (v_draw.user_id = any (v_winners)), 'raffle: skipped members are never drawn again on that wheel';
   begin
     perform public.draw_raffle_winner(v_w2);
     raise exception 'FAIL raffle: drew again after everyone was won or skipped';
@@ -2248,14 +2310,18 @@ begin
   v_w4 := public.create_raffle_wheel(v_night, 'Second chance');
   assert (select array_agg(e.user_id order by e.user_id) from public.raffle_entrants(v_w4) e) = c_members,
     'raffle: a member skipped on one wheel is eligible on a new wheel';
-  select * into v_draw from public.draw_raffle_winner(v_w4, array[c_a, c_b]);
-  assert v_draw.user_id = c_c, 'raffle: a member skipped on one wheel can win a new wheel';
+  for i in 1..3 loop
+    select * into v_draw from public.draw_raffle_winner(v_w4);
+    exit when v_draw.user_id = any (v_winners);
+  end loop;
+  assert v_draw.user_id = any (v_winners), 'raffle: a member skipped on one wheel can win a new wheel';
   assert public.raffle_winner_full_name((select id from public.raffle_draws where wheel_id = v_w1 and winner_user_id = c_b)) = 'bea   de la cruz',
     'raffle: full name is the profile name';
 
   -- Officers read the tables but can't write them directly.
   assert (select count(*) from public.raffle_wheels where event_id = v_night) = 3, 'raffle: officers read wheels';
-  assert (select count(*) from public.raffle_draws d join public.raffle_wheels w on w.id = d.wheel_id where w.event_id = v_night) = 7,
+  assert (select count(*) from public.raffle_draws d join public.raffle_wheels w on w.id = d.wheel_id where w.event_id = v_night)
+       = 6 + (select count(*) from public.raffle_draws where wheel_id = v_w4),
     'raffle: officers read draws';
   begin
     update public.raffle_draws set status = 'won' where wheel_id = v_w2;
@@ -2348,6 +2414,44 @@ begin
   perform set_config('test.r_empty', public.create_raffle_wheel(v_night, 'Empty wheel')::text, true);
 end $$;
 reset role;
+
+-- [regression:skip-after-notify] L1: "not here" is refused once the win's
+-- "You won" push is claimed. The claim is lib/push/send.ts's update (service
+-- role; here the test runner) of won, unclaimed draws on the wheel.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000f1","email":"raffleofficer@umich.edu","role":"authenticated"}', true);
+do $$
+declare v_wheel uuid; v_told uuid; v_untold uuid; v_rows int;
+begin
+  set local role authenticated;
+  v_wheel := public.create_raffle_wheel(current_setting('test.r_night')::uuid, 'Notify race');
+  select d.draw_id into v_told from public.draw_raffle_winner(v_wheel) d;
+  reset role;
+  update public.raffle_draws set notified_at = now()
+   where wheel_id = v_wheel and status = 'won' and notified_at is null;
+  get diagnostics v_rows = row_count;
+  assert v_rows = 1, 'raffle: the push claim takes the won draw';
+  set local role authenticated;
+  select d.draw_id into v_untold from public.draw_raffle_winner(v_wheel) d;
+  begin
+    perform public.skip_raffle_draw(v_told);
+    raise exception 'FAIL raffle: skipped a draw whose push was already claimed';
+  exception when raise_exception then
+    assert sqlerrm = 'This winner was already notified', 'raffle: clear message when the winner was already notified';
+  end;
+  assert (select status from public.raffle_draws where id = v_told) = 'won', 'raffle: a notified win stays won';
+  -- Skip first: the claim then leaves it alone.
+  perform public.skip_raffle_draw(v_untold);
+  reset role;
+  update public.raffle_draws set notified_at = now()
+   where wheel_id = v_wheel and status = 'won' and notified_at is null;
+  get diagnostics v_rows = row_count;
+  assert v_rows = 0, 'raffle: a skipped draw is never claimed for a push';
+  assert (select notified_at from public.raffle_draws where id = v_untold) is null, 'raffle: the skipped draw is not marked sent';
+  assert pg_get_functiondef('public.skip_raffle_draw(uuid)'::regprocedure) ~ 'status = ''won'' and notified_at is null',
+    'raffle: skip checks notified_at in the same UPDATE (atomic with the claim)';
+end $$;
+-- [/regression]
 
 -- The database itself refuses a second win on a wheel.
 do $$ begin
@@ -2483,6 +2587,9 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-0000-0000-0000000000d4', 'answerc@umich.edu',    '{"full_name":"Cal Elsewhere"}'),
   ('00000000-0000-0000-0000-0000000000d5', 'answerd@umich.edu',    '{"full_name":"Dee Absent"}'),
   ('00000000-0000-0000-0000-0000000000d6', 'answere@umich.edu',    '{"full_name":"Eve Late"}');
+insert into auth.identities (user_id, provider, provider_id, identity_data)
+select u.id, 'google', u.id::text, u.raw_user_meta_data || jsonb_build_object('email', u.email)
+  from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
 update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-0000000000d1';
 do $$
 declare v_e uuid; v_f uuid;
@@ -2720,13 +2827,23 @@ end $$;
 -- Officer: list (no sender), show, hide, close.
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000000d1","email":"askofficer@umich.edu","role":"authenticated"}', true);
+-- [regression:answer-times] M1: newest first, but no exact time for officers.
+-- (Checked as the test runner, who can read the table to compare.)
+do $$
+declare v_q uuid := current_setting('test.q1')::uuid;
+begin
+  assert (select array_agg(l.id) from public.list_question_answers(v_q) l)
+       = (select array_agg(a.id order by a.created_at desc, a.id) from public.question_answers a where a.question_id = v_q),
+    'questions: answers come newest first';
+  assert pg_get_function_result('public.list_question_answers(uuid)'::regprocedure)
+       = 'TABLE(id uuid, text text, shown boolean, hidden boolean)',
+    'questions: officers get no answer times';
+end $$;
+-- [/regression]
 set local role authenticated;
 do $$
 declare v_q uuid := current_setting('test.q1')::uuid; v_e uuid := current_setting('test.q_event')::uuid; v_obby uuid; v_racing uuid;
 begin
-  assert (select array_agg(l.text order by l.created_at desc, l.id) from public.list_question_answers(v_q) l)
-       = (select array_agg(l.text) from public.list_question_answers(v_q) l),
-    'questions: answers come newest first';
   assert (select count(*) from public.list_question_answers(v_q)) = 2, 'questions: officers list every answer';
   assert exists (select 1 from public.list_question_answers(v_q) l where l.text = '<b>Racing</b> & stuff'),
     'questions: answers are stored as typed (shown as plain text by the site)';
@@ -2782,6 +2899,19 @@ do $$ begin
   end;
 end $$;
 reset role;
+
+-- [regression:answer-lock] L6: answering locks the question row (FOR SHARE)
+-- before it checks is_open, so Close (an UPDATE, FOR NO KEY UPDATE) waits for
+-- an answer in progress, and an answer waits for Close and then sees it
+-- closed. The insert's foreign key check alone (FOR KEY SHARE) doesn't
+-- conflict with Close. Concurrency can't run in this one-connection runner;
+-- security-audit/06-test-results.md records the two-connection check.
+do $$ begin
+  assert pg_get_functiondef('public.answer_event_question(uuid, text)'::regprocedure)
+       ~* 'from public\.event_questions where id = p_question_id for (share|update);',
+    'questions: answering locks the question row while it checks is_open';
+end $$;
+-- [/regression]
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000000d2","email":"answera@umich.edu","role":"authenticated"}', true);
 set local role authenticated;
