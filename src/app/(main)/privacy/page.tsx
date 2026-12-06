@@ -33,7 +33,7 @@ function Section({ icon: Icon, title, children }: { icon: LucideIcon; title: str
 export default function PrivacyPage() {
   return (
     <div className={`${container} max-w-3xl! pt-10`}>
-      <PageHeader title="Privacy" />
+      <PageHeader label="The boring but important part" title="Privacy" />
       <div className="space-y-4">
         <Section icon={Database} title="What we store">
           <p>When you sign in with your umich.edu Google account, we store:</p>
