@@ -1,8 +1,8 @@
 "use client";
 
-import { Lock, LockOpen } from "lucide-react";
+import { Eye, EyeOff, Lock, LockOpen } from "lucide-react";
 import QRCode from "qrcode";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { ProgressBar } from "@/components/ui/Primitives";
 import { button } from "@/components/ui/styles";
@@ -11,6 +11,38 @@ import { useGameServers } from "@/lib/use-game-servers";
 import { GameServersControl } from "@/app/(officer)/officer/_components/GameServersControl";
 import type { CheckinFlags } from "@/app/(officer)/officer/actions";
 import { statusText, useCheckinFlags } from "@/app/(officer)/officer/_components/CheckinControls";
+
+// Show/hide the "N checked in" count, remembered on this device. Kept in
+// memory too, so the toggle still works where storage is blocked.
+const HIDE_COUNT_KEY = "present:hide-count";
+const HIDE_COUNT_EVENT = "present-hide-count";
+let hideCountFallback = false;
+
+function readHideCount() {
+  try {
+    return localStorage.getItem(HIDE_COUNT_KEY) === "1";
+  } catch {
+    return hideCountFallback;
+  }
+}
+
+function writeHideCount(hidden: boolean) {
+  hideCountFallback = hidden;
+  try {
+    if (hidden) localStorage.setItem(HIDE_COUNT_KEY, "1");
+    else localStorage.removeItem(HIDE_COUNT_KEY);
+  } catch {}
+  window.dispatchEvent(new Event(HIDE_COUNT_EVENT));
+}
+
+function subscribeHideCount(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(HIDE_COUNT_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(HIDE_COUNT_EVENT, onChange);
+  };
+}
 
 export function PresentClient({
   eventId,
@@ -39,6 +71,21 @@ export function PresentClient({
   // Only HOW MANY game servers are up: this screen is projected, so the links
   // themselves are never loaded or shown here.
   const game = useGameServers(eventId, startsAt, flags.ends_at, false);
+  // Server/hydration snapshot: hidden, so a hidden count never flashes on screen.
+  const countHidden = useSyncExternalStore(subscribeHideCount, readHideCount, () => true);
+
+  // H toggles the count (not while typing, e.g. in the game-server form).
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key.toLowerCase() !== "h" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select"))) return;
+      e.preventDefault();
+      writeHideCount(!readHideCount());
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   // QR code that opens /checkin?code=XXXXX on the public site.
   useEffect(() => {
@@ -113,7 +160,22 @@ export function PresentClient({
   const host = checkinUrl.replace(/^https?:\/\//, "").replace(/\?code=.*$/, "");
 
   return (
-    <ProjectorShell exitHref={`/officer/events/${eventId}`}>
+    <ProjectorShell
+      exitHref={`/officer/events/${eventId}`}
+      actions={
+        // Phones: icon only (the label stays for screen readers).
+        <button
+          type="button"
+          onClick={() => writeHideCount(!countHidden)}
+          aria-keyshortcuts="h"
+          title={`${countHidden ? "Show" : "Hide"} count (H)`}
+          className={button({ variant: "secondary", size: "sm", className: "max-sm:w-11 max-sm:px-0" })}
+        >
+          {countHidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+          <span className="max-sm:sr-only">{countHidden ? "Show count" : "Hide count"}</span>
+        </button>
+      }
+    >
       <h1 className="mt-2 shrink-0 text-center text-2xl leading-tight text-fg sm:mt-4 sm:text-5xl">{title}</h1>
 
       {/* The QR takes whatever is left (phones: above the code and count;
@@ -157,21 +219,24 @@ export function PresentClient({
             ))}
           </div>
 
-          <div className="w-full max-w-md">
-            <div className="flex items-baseline justify-center gap-2 sm:block">
-              <p key={bump} className="animate-pop font-display text-5xl leading-none font-extrabold text-maize sm:text-9xl lg:text-[min(8rem,15cqh)]" aria-live="polite">
-                {count}
-              </p>
-              <p className="text-base font-semibold tracking-[0.15em] text-fg uppercase sm:mt-1 sm:text-2xl lg:text-[min(1.5rem,3.5cqh)]">
-                {capacity ? `of ${capacity} checked in` : "checked in"}
-              </p>
-            </div>
-            {capacity ? (
-              <div className="mt-2 sm:mt-4">
-                <ProgressBar value={Math.min(count, capacity)} max={capacity} label={`${count} of ${capacity} checked in`} />
+          {/* Hidden: gone from the page (the column re-centers), not just invisible. */}
+          {!countHidden && (
+            <div className="w-full max-w-md">
+              <div className="flex items-baseline justify-center gap-2 sm:block">
+                <p key={bump} className="animate-pop font-display text-5xl leading-none font-extrabold text-maize sm:text-9xl lg:text-[min(8rem,15cqh)]" aria-live="polite">
+                  {count}
+                </p>
+                <p className="text-base font-semibold tracking-[0.15em] text-fg uppercase sm:mt-1 sm:text-2xl lg:text-[min(1.5rem,3.5cqh)]">
+                  {capacity ? `of ${capacity} checked in` : "checked in"}
+                </p>
               </div>
-            ) : null}
-          </div>
+              {capacity ? (
+                <div className="mt-2 sm:mt-4">
+                  <ProgressBar value={Math.min(count, capacity)} max={capacity} label={`${count} of ${capacity} checked in`} />
+                </div>
+              ) : null}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-center gap-2 sm:flex-col">
             <p

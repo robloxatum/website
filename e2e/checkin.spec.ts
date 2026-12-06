@@ -1,5 +1,6 @@
 // 2. Check-in: officer opens it; members check in by code and by QR URL; wrong-code
-//    rate limit; closed and ended events refuse; the Present page count is live.
+//    rate limit; closed and ended events refuse; the Present page count is live,
+//    and can be hidden (remembered on the device; H toggles it too).
 import { attendanceCount, checkInAs, clientAs, createEvent, createUser, SEEDED } from "./support/db";
 import { expect, signIn, test } from "./support/fixtures";
 
@@ -98,4 +99,56 @@ test("the Present page count updates live as members check in", async ({ page })
   await expect(count).toHaveText("1", { timeout: 8_000 });
   expect(await checkInAs(await createUser(), event.code)).toBe("ok");
   await expect(count).toHaveText("2", { timeout: 8_000 });
+});
+
+test("the Present page count can be hidden and shown; the choice survives a reload", async ({ page }) => {
+  const event = await createEvent({ open: true, capacity: 30 });
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/present`);
+  const main = page.getByRole("main");
+  const number = main.locator("p[aria-live=polite]");
+  const label = main.getByText("of 30 checked in", { exact: true });
+  const bar = main.getByRole("progressbar");
+  // The QR is drawn after hydration: from then on the saved choice is applied.
+  const loaded = () => expect(main.getByRole("img", { name: /^QR code for / })).toBeVisible();
+  const expectShown = async () => {
+    await expect(number).toHaveText("0");
+    await expect(label).toBeVisible();
+    await expect(bar).toBeVisible();
+    await expect(main.getByRole("button", { name: "Hide count" })).toBeVisible();
+  };
+  // Gone from the page, not just invisible.
+  const expectHidden = async () => {
+    await expect(main.getByRole("button", { name: "Show count" })).toBeVisible();
+    await expect(number).toHaveCount(0);
+    await expect(label).toHaveCount(0);
+    await expect(bar).toHaveCount(0);
+  };
+
+  await loaded();
+  await expectShown(); // the default
+  await main.getByRole("button", { name: "Hide count" }).click();
+  await expectHidden();
+
+  await page.reload();
+  await loaded();
+  await expectHidden();
+
+  await main.getByRole("button", { name: "Show count" }).click();
+  await expectShown();
+  await page.reload();
+  await loaded();
+  await expectShown();
+
+  // H toggles it, but not while typing in a field.
+  await page.keyboard.press("h");
+  await expectHidden();
+  await page.keyboard.press("H");
+  await expectShown();
+  await page.evaluate(() => {
+    const input = document.createElement("input");
+    input.id = "typing";
+    document.querySelector("main")!.append(input);
+  });
+  await page.locator("#typing").press("h");
+  await expectShown();
 });

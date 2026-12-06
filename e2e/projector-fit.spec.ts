@@ -175,7 +175,7 @@ test("live-question answers view fits one screen; Exit stays on screen with many
   for (const side of ["top", "right", "bottom", "left"]) expect(shell).toContain(`env(safe-area-inset-${side})`);
 });
 
-test("check-in Present page fits one screen: QR, code, count and the check-in button, open and closed", async ({ page }, testInfo) => {
+test("check-in Present page fits one screen: QR, code, count and the check-in button, open, closed and with the count hidden", async ({ page }, testInfo) => {
   const event = await createEvent({ open: true, title: "Game Night at the Union" });
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}/present`);
   const main = page.getByRole("main");
@@ -185,9 +185,9 @@ test("check-in Present page fits one screen: QR, code, count and the check-in bu
     qr: main.getByRole("img", { name: /^QR code for / }),
     "scan, or go to": main.getByText("Scan, or go to"),
     code: main.getByLabel(/^Code /),
-    count: main.getByText("checked in", { exact: true }),
     "on your laptop": main.getByText(/^On your laptop:/),
   });
+  const count = main.getByText("checked in", { exact: true });
   await expect(main.getByRole("img", { name: /^QR code for / })).toBeVisible();
 
   for (const state of ["open", "closed"] as const) {
@@ -196,12 +196,32 @@ test("check-in Present page fits one screen: QR, code, count and the check-in bu
     for (const size of SIZES) {
       await resize(page, size);
       const label = `${size.width}×${size.height} ${state}`;
-      await fitsOneScreen(page, label, { ...parts(), toggle });
+      await fitsOneScreen(page, label, { ...parts(), count, toggle, "hide count": main.getByRole("button", { name: "Hide count" }) });
       await page.screenshot({ path: testInfo.outputPath(`present-${state}-${size.width}×${size.height}.png`) });
     }
     if (state === "open") await toggle.click();
   }
   await expect(main.getByText("Check-in closed", { exact: true })).toBeVisible();
+
+  // Count hidden: gone from the page, and the column re-centers with no gap.
+  await main.getByRole("button", { name: "Hide count" }).click();
+  await expect(count).toHaveCount(0);
+  const column = main.getByLabel(/^Code /).locator("..");
+  for (const size of SIZES) {
+    await resize(page, size);
+    const label = `${size.width}×${size.height} count hidden`;
+    await fitsOneScreen(page, label, {
+      ...parts(),
+      toggle: main.getByRole("button", { name: "Open check-in" }),
+      "show count": main.getByRole("button", { name: "Show count" }),
+    });
+    if (size.width >= 1024) {
+      // Beside the QR (lg+): the column sits in the middle of its row.
+      const [col, row] = await Promise.all([column.boundingBox(), column.locator("..").boundingBox()]);
+      expect(Math.abs(col!.y + col!.height / 2 - (row!.y + row!.height / 2)), `${label}: column centered`).toBeLessThanOrEqual(2);
+    }
+    await page.screenshot({ path: testInfo.outputPath(`present-count-hidden-${size.width}×${size.height}.png`) });
+  }
 
   const shell = await main.locator("> div").first().getAttribute("class");
   for (const side of ["top", "right", "bottom", "left"]) expect(shell).toContain(`env(safe-area-inset-${side})`);
