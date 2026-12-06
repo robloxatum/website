@@ -99,13 +99,13 @@ test("visitor: story, the founding milestone and the founders; reached from home
   await expect(page.getByRole("heading", { name: "Roblox at UM founded" })).toBeVisible();
   await expect(founderCards(page).locator("h3")).toHaveText(FOUNDERS);
 
-  // Desktop header: About between Events and Links. Phone tab bar: About before Join (Links for members).
+  // Desktop header: About between Events and Links. Phone tab bar (signed out): About before Join.
   // Current on /about either way.
   const nav = page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
   if (test.info().project.name === "desktop") {
     await expect(nav.getByRole("link")).toHaveText(["Home", "Events", "About", "Links", "Join"]);
   } else {
-    await expect(nav.getByRole("link")).toHaveText(["Home", "Events", "Check In", "About", "Join", "Account"]);
+    await expect(nav.getByRole("link")).toHaveText(["Home", "Events", "Check In", "About", "Join"]);
   }
   await expect(nav.getByRole("link", { name: "About" })).toHaveAttribute("aria-current", "page");
   await expect(page.locator("footer").getByRole("link", { name: "About" })).toHaveAttribute("href", "/about");

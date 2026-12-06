@@ -3,7 +3,7 @@
 import { CalendarDays, Gamepad2, Home, Info, Link2, QrCode, UserPlus, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense, useEffect, useEffectEvent, useState } from "react";
+import { Suspense, useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { button } from "@/components/ui/styles";
 import { CHECK_IN_LEAD_MS, isCheckInTime } from "@/lib/event-day";
 import type { CheckedInEvent, MemberNav } from "@/lib/member-nav";
@@ -22,11 +22,27 @@ export function withPathname(Nav: (props: { pathname: string | null }) => React.
   return withPathnameProps<{ pathname: string | null }>(Nav);
 }
 
+const noSubscribe = () => () => {};
+
+/**
+ * False while React hydrates server HTML, true from then on (and on any later
+ * client-only render).
+ */
+function useHydrated() {
+  return useSyncExternalStore(noSubscribe, () => true, () => false);
+}
+
 /** Same, for navs that take other props too. */
 function withPathnameProps<P extends { pathname: string | null }>(Nav: (props: P) => React.ReactNode) {
   type Props = Omit<P, "pathname">;
   function Live(props: Props) {
-    return <Nav {...(props as P)} pathname={usePathname()} />;
+    // A nav that streams in late (the phone tab bar waits for the session and
+    // the event list) can hydrate after a tap has already moved to another
+    // page. React keeps the server HTML's attributes when it hydrates, so the
+    // old page's tab would stay marked current. Mounting a fresh copy right
+    // after hydration redraws it for the page that's actually showing.
+    const hydrated = useHydrated();
+    return <Nav key={hydrated ? "client" : "server"} {...(props as P)} pathname={usePathname()} />;
   }
   return function NavWithPathname(props: Props) {
     return (
@@ -249,8 +265,9 @@ export const DesktopNav = withPathnameProps(function DesktopNavInner({
 
 /* ---------------------------------------------------------------------------
  * Phone bottom tab bar (hidden from md up). Renders as signed out (SIGNED_OUT)
- * until the session is known. Slot 3: Check In / Play. Slot 4: About. Slot 5:
- * Join (signed out) / Links (members).
+ * until the session is known. Five tabs, Check In / Play in the middle.
+ * Signed out: Home, Events, Check In, About, Join (Sign in / Sign up are in the
+ * header). Members: Home, Events, Check In, Links, Account.
  * ------------------------------------------------------------------------- */
 
 /** What the nav shows before (or without) a session. */
@@ -330,7 +347,7 @@ export const MobileTabBar = withPathnameProps(function MobileTabBarInner({
       aria-label="Main"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-line/70 bg-bg-2/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
     >
-      <ul className="mx-auto grid max-w-lg grid-cols-6">
+      <ul className="mx-auto grid max-w-lg grid-cols-5">
         <li><Tab href="/" label="Home" icon={Home} pathname={pathname} /></li>
         <li><Tab href="/events" label="Events" icon={CalendarDays} pathname={pathname} /></li>
         <li>
@@ -346,15 +363,18 @@ export const MobileTabBar = withPathnameProps(function MobileTabBarInner({
             }
           />
         </li>
-        <li><Tab href="/about" label="About" icon={Info} pathname={pathname} /></li>
-        <li>
-          {nav.member ? (
-            <Tab href="/links" label="Links" icon={Link2} pathname={pathname} />
-          ) : (
-            <Tab href="/join" label="Join" icon={UserPlus} pathname={pathname} />
-          )}
-        </li>
-        <li><Tab href="/profile" label="Account" icon={UserRound} pathname={pathname} /></li>
+        {nav.member ? (
+          <>
+            <li><Tab href="/links" label="Links" icon={Link2} pathname={pathname} /></li>
+            <li><Tab href="/profile" label="Account" icon={UserRound} pathname={pathname} /></li>
+          </>
+        ) : (
+          // Signed out: Sign in / Sign up are in the header, so no Account tab.
+          <>
+            <li><Tab href="/about" label="About" icon={Info} pathname={pathname} /></li>
+            <li><Tab href="/join" label="Join" icon={UserPlus} pathname={pathname} /></li>
+          </>
+        )}
       </ul>
     </nav>
   );
