@@ -66,7 +66,7 @@ Each writes JSON to `security-audit/evidence/`. Re-run them after a Next.js majo
 
 ## 7. Independent review (2026-12-06)
 Fixed in `20261218000000_security_review_4.sql` (DB tests: `[regression:raffle-no-exclude]`, `[regression:skip-after-notify]`, `[regression:answer-lock]`, `[regression:name-from-google]`, `[regression:answer-times]`):
-- M1: officers no longer see each answer's exact time (RPC and officer page); privacy page says a very small group may still guess who answered.
+- M1: officers no longer see each answer's exact time (RPC and officer page); privacy page said a very small group may still guess who answered (the page no longer lists live-question answers, notification addresses or security records: owner's choice, 2026-12-06).
 - M2: `draw_raffle_winner` has no caller-supplied exclude list; the pool comes only from `private.raffle_pool`.
 - L1: `skip_raffle_draw` refuses a draw whose `notified_at` is set, in the same UPDATE as the status check.
 - L4: `profiles.full_name` syncs only from the Google identity (`auth.identities`), not from user metadata members can change with `updateUser`.

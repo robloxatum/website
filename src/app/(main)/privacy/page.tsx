@@ -44,12 +44,6 @@ export default function PrivacyPage() {
             </li>
             <li>Which events you RSVP&apos;d to and checked in to</li>
             <li>Raffle draws you&apos;re part of. The raffle screen shows only your first name and last initial.</li>
-            <li>
-              Your answers to live questions. Officers and other members can&apos;t see who sent an answer, though in a
-              very small group people may guess. We store who sent it only so each person can answer once.
-            </li>
-            <li>Your device&apos;s notification address, if you turn on notifications</li>
-            <li>Short-term security records, like wrong check-in codes, to stop abuse</li>
           </ul>
         </Section>
 
@@ -61,9 +55,6 @@ export default function PrivacyPage() {
             <li>
               <span className="font-semibold text-fg">Officers:</span> members&apos; names, emails, uniqnames, Roblox
               usernames, check-ins, RSVPs and raffle winners. They can export these for club records.
-            </li>
-            <li>
-              <span className="font-semibold text-fg">Other members:</span> nothing about you.
             </li>
             <li>
               <span className="font-semibold text-fg">Everyone:</span> event details, and how many people came (only
@@ -90,8 +81,7 @@ export default function PrivacyPage() {
             <Link href="/profile" className={linkClass}>
               profile
             </Link>{" "}
-            at any time. To delete your account and history, including any answer to our &ldquo;Get event
-            updates&rdquo; form, or for any questions, email{" "}
+            at any time. To delete your account, email{" "}
             <a href={`mailto:${CONTACT_EMAIL}`} className={linkClass}>
               {CONTACT_EMAIL}
             </a>{" "}
