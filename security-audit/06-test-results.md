@@ -88,3 +88,13 @@ Side effect: about six `GET /auth/v1/authorize?provider=google` requests (not fo
 | Production build check | no test sign-in |
 
 `app-local.mjs` now expects 400 for both `rbxcdn` optimizer URLs; it wasn't re-run in round 2.
+
+## 7. Independent review fixes (2026-12-06)
+| Check | Result |
+|---|---|
+| `npm run test:db` (PGlite) with `20261218000000_security_review_4.sql` | all pass, incl. `[regression:raffle-no-exclude]`, `[regression:skip-after-notify]`, `[regression:answer-lock]`, `[regression:name-from-google]`, `[regression:answer-times]` |
+| `attacks/race-checks.sh` (two connections, local Docker DB), old / new functions | L6 Close-then-answer: late answer **stored** / refused ("This question is closed"), 0 stored. L1 claim-then-skip: draw **skipped and notified** / skip refused ("This winner was already notified"), stays won. The reverse orders were safe in both (the second waits ~1.9 s, then sees the first) |
+| `npm test` | 250/250 |
+| tsc, eslint | clean |
+| e2e: raffle, live-questions, checkin specs | 21 passed |
+| Production, read-only counts before applying | `postgres` can create triggers on `auth.identities`; 9/9 profiles have a Google identity name; the name backfill would change 0 profiles |

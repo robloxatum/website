@@ -63,3 +63,19 @@ Each writes JSON to `security-audit/evidence/`. Re-run them after a Next.js majo
 - [ ] **RSVP rate limit** (found 2026-11-27): RSVPs are written straight from the browser to `event_rsvps` with no limit. Add a BEFORE INSERT OR DELETE trigger with a per-member advisory lock that logs changes in a private table and refuses with `rate_limited` past ~20 changes per 10 minutes; show "Too many changes. Try again in a few minutes." in `RsvpToggle.tsx`. Migration shown first; DB test (21st change refused, other members unaffected) and e2e.
 - [ ] **Google `hd` check** (optional hardening, found 2026-11-27): the hook and `is_umich()` trust the email suffix. Also require Google's hosted-domain claim (`hd = umich.edu`, in the user's provider metadata) in `public.hook_umich_only`, so only U-M Google Workspace accounts get in, not a personal Google account registered with a umich address. Check what the hook's `event.user` actually contains first; migration shown first; DB test.
 - [ ] Dashboard items in 08 not done before launch.
+
+## 7. Independent review (2026-12-06)
+Fixed in `20261218000000_security_review_4.sql` (DB tests: `[regression:raffle-no-exclude]`, `[regression:skip-after-notify]`, `[regression:answer-lock]`, `[regression:name-from-google]`, `[regression:answer-times]`):
+- M1: officers no longer see each answer's exact time (RPC and officer page); privacy page says a very small group may still guess who answered.
+- M2: `draw_raffle_winner` has no caller-supplied exclude list; the pool comes only from `private.raffle_pool`.
+- L1: `skip_raffle_draw` refuses a draw whose `notified_at` is set, in the same UPDATE as the status check.
+- L4: `profiles.full_name` syncs only from the Google identity (`auth.identities`), not from user metadata members can change with `updateUser`.
+- L6: `answer_event_question` locks the question row `FOR SHARE` while it checks `is_open` and inserts.
+
+Accepted for now (revisit if the situation changes):
+
+| ID | Risk | Why it's accepted |
+|---|---|---|
+| L2 | The check-in link (`/checkin?code=…`) submits by itself, so anyone who gets the link can check in without being in the room. | The code is shown only in the room and rotated (§1, "After each event"). The main reason to cheat is the raffle, and officers mark anyone not there "not here", which takes them off that wheel (server-enforced). |
+| L3 | Realtime authorization is checked when a channel is joined, so someone removed as an officer, or whose check-in is removed, keeps receiving that channel's messages until their session reauthorizes (token refresh or reconnect). | Every broadcast payload is empty (`{}`): it only says "something changed", and re-reading goes through RLS and the functions, which check access on every call. |
+| L5 | Push subscriptions are keyed by endpoint, so whoever has a device's push endpoint URL could take over that row for their own account. | The endpoint URL is a long, unguessable value known only to that browser and its push service; it is never shown by the site. Taking one over only redirects notifications. |

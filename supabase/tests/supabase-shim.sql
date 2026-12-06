@@ -22,6 +22,23 @@ create table auth.users (
   created_at timestamptz default now()
 );
 
+-- One row per sign-in method. Supabase Auth inserts the Google one right after
+-- the user, and rewrites identity_data from Google on every sign-in.
+create table auth.identities (
+  id uuid primary key default gen_random_uuid(),
+  provider_id text not null,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  identity_data jsonb not null,
+  provider text not null,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now(),
+  unique (provider_id, provider)
+);
+
+-- Supabase Auth (GoTrue) connects as supabase_auth_admin, which owns these.
+grant usage on schema auth to supabase_auth_admin;
+grant all on auth.users, auth.identities to supabase_auth_admin;
+
 create function auth.jwt() returns jsonb language sql stable as $$
   select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb
 $$;
