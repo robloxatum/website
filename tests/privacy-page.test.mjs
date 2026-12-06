@@ -27,19 +27,21 @@ function tables() {
 
 /** Table → phrases the privacy page must contain, or null for "no personal data". */
 const COVERED = {
-  "public.profiles": ["umich.edu email address and uniqname", "A nickname", "Your Roblox username", "Roblox user ID"],
-  "public.attendance": ["Which club events you checked in to, and when"],
-  "public.event_rsvps": ["RSVPs"],
-  "public.raffle_draws": ["drawn in a raffle at an event", "drew each raffle winner", "only your first name and last initial"],
-  "public.raffle_wheels": ["created an event or a raffle wheel"],
-  "public.event_questions": ["asked each live question"],
-  "public.question_answers": ["answer a live question", "don't show who sent them", "can't see your name", "may still be able to guess who answered", "only so each person can answer once"],
-  "public.push_subscriptions": ["push service", "Turning them off or signing out on that device deletes it"],
-  "private.checkin_failures": ["wrong check-in codes", "Times older than a day are deleted the next time you check in"],
-  "private.roblox_lookups": ["changed your Roblox username", "Times older than a minute are deleted"],
-  "public.events": ["which officer created an event"],
-  "public.site_content_edits": ["last edited site content"],
-  "public.event_game_servers": null, // game links; updated_by is an officer (covered by the line above)
+  "public.profiles": ["Your name, umich.edu email and uniqname (from Google)", "Your nickname and Roblox username", "Roblox user ID"],
+  "public.attendance": ["checked in to"],
+  "public.event_rsvps": ["Which events you RSVP'd to"],
+  "public.raffle_draws": ["Raffle draws you're part of", "only your first name and last initial"],
+  "public.question_answers": ["Your answers to live questions", "can't see who sent an answer", "in a very small group people may guess", "only so each person can answer once"],
+  "public.push_subscriptions": ["Your device's notification address, if you turn on notifications"],
+  "private.checkin_failures": ["Short-term security records, like wrong check-in codes"],
+  "private.roblox_lookups": ["Short-term security records"],
+  // Only which officer made or changed something (created_by / updated_by), not
+  // member data. The short page (2026-12-06) doesn't list officer records.
+  "public.events": null,
+  "public.raffle_wheels": null,
+  "public.event_questions": null,
+  "public.site_content_edits": null,
+  "public.event_game_servers": null,
   "public.event_codes": null,
   "public.event_reminders_sent": null,
   "public.announcements": null,
@@ -61,15 +63,17 @@ describe("privacy page", () => {
 
   it("states sharing with Roblox, cookies, retention and data outside the site", () => {
     for (const phrase of [
-      "our server sends the Roblox username you entered to Roblox",
-      "which see your device's IP address",
-      "one short-lived cookie finishes signing you in",
-      'whether you closed the "install" bar',
-      "How long we keep it",
-      "while the club needs them for its records. You can ask us to delete them at any time.",
-      '"Get event updates" Google Form',
+      "we send your Roblox username to Roblox to find your avatar",
+      "avatars load from Roblox's servers",
+      "We don't sell it, show ads or share it",
+      "Supabase (database and sign-in) and Vercel",
+      "Our cookies only keep you signed in",
+      "while the club needs it for its records",
+      'including any answer to our "Get event updates" form',
       "only when 10 or more did",
-      "We'll reply as soon as we can.",
+      "Other members:</span> nothing about you",
+      "mailto:${CONTACT_EMAIL}",
+      "from your umich.edu address",
     ]) {
       assert.ok(page.includes(phrase), phrase);
     }
