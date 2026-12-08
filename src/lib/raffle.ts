@@ -287,17 +287,24 @@ export function epicTicker(offset: number, maxPerS = EPIC_TICKS_PER_S) {
 }
 
 /**
+ * Which of the four wheel colors (navy, maize, blue, light maize: 0 to 3)
+ * slice `i` of `count` gets. In order around the wheel; where the circle
+ * closes (a count that isn't a multiple of 4), never the same color twice
+ * in a row.
+ */
+export function wheelColorIndex(i: number, count: number): number {
+  // Last slice would match the first (navy): maize instead (it follows light maize).
+  if (count > 1 && i === count - 1 && i % 4 === 0) return 1;
+  return i % 4;
+}
+
+/**
  * How much of the motion-blur layer covers a wheel of `count` slices turning
- * at `degPerS` (0 to about 1). A big wheel's thin slices would strobe at
- * speed (the wheel moves a slice or more each frame), so it blurs in sooner
- * and fully: as a real spinning wheel looks, one even color.
+ * at `degPerS` (0 to 0.97). At speed the wheel fades to one even color, as a
+ * real spinning wheel looks, before its slices could strobe: from a fifth of
+ * a slice a frame (at 60 fps) to fully blurred by four fifths.
  */
 export function wheelBlur(degPerS: number, count: number): number {
-  const v = Math.abs(degPerS);
-  const clamp01 = (x: number, max: number) => Math.max(0, Math.min(max, x));
-  if (count <= WHEEL_MAX_SLICES) return clamp01((v - 200) / 900, 0.94);
-  const slice = 360 / count;
-  // From a fifth of a slice a frame (at 60 fps) to fully blurred by about
-  // four fifths: past that the slices would seem to stand still or flicker.
-  return clamp01((v - 12 * slice) / (36 * slice), 0.97);
+  const slice = 360 / Math.max(count, 1);
+  return Math.max(0, Math.min(0.97, (Math.abs(degPerS) - 12 * slice) / (36 * slice)));
 }

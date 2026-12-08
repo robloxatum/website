@@ -18,6 +18,8 @@ import {
   epicWheelTo,
   pickEpicEnding,
   sliceAtPointer,
+  wheelBlur,
+  wheelColorIndex,
   wheelNameError,
   wheelTarget,
   WHEEL_NAME_MAX,
@@ -283,6 +285,32 @@ describe("the Epic ticks come from the rotation", () => {
         // The fake-out's press is found on the frame it turns back: within a frame.
         a.forEach((t, i) => assert.ok(Math.abs(t - b[i]) < (ending === "fakeout" && i === a.length - 1 ? 34 : 3), `${ending} ${c.count}: ${t} vs ${b[i]}`));
       }
+    }
+  });
+});
+
+describe("wheel colors and blur", () => {
+  it("four colors in order; two slices of the same color never touch, the last and first included", () => {
+    for (let n = 2; n <= 400; n++) {
+      const c = Array.from({ length: n }, (_, i) => wheelColorIndex(i, n));
+      for (let i = 0; i < n; i++) {
+        assert.ok(c[i] >= 0 && c[i] <= 3);
+        assert.notEqual(c[i], c[(i + 1) % n], `${n} slices: ${i} and ${(i + 1) % n}`);
+      }
+      // In order, except (at most) the last slice.
+      for (let i = 0; i < n - 1; i++) assert.equal(c[i], i % 4);
+    }
+  });
+
+  it("the wheel fades to one color before its slices could strobe", () => {
+    for (const n of [2, 3, 8, 12, 30, 31, 60, 150, 400]) {
+      const slice = 360 / n;
+      const perFrame = (slices) => slices * slice * 60; // degrees a second, at 60 fps
+      assert.equal(wheelBlur(perFrame(0.15), n), 0, `${n}: sharp when slow`);
+      assert.ok(wheelBlur(perFrame(0.5), n) >= 0.45, `${n}: mostly blurred at half a slice a frame`);
+      assert.equal(wheelBlur(perFrame(0.8), n), 0.97, `${n}: fully blurred by four fifths of a slice a frame`);
+      assert.equal(wheelBlur(-perFrame(3), n), 0.97, `${n}: either way round`);
+      for (let v = 0; v < perFrame(2); v += slice) assert.ok(wheelBlur(v + slice, n) >= wheelBlur(v, n), "never less blur when faster");
     }
   });
 });

@@ -146,7 +146,7 @@ test("officer runs a raffle: spin, reveal the full name, not here → draw again
   expect((await admin.from("raffle_wheels").select("name").eq("event_id", event.id)).data).toEqual([{ name: "Robux gift card" }]);
 });
 
-test("over 30 entrants: calm plain slices, a name ticker above the wheel that follows the pointer and becomes the winner", async ({ page }) => {
+test("over 30 entrants: unlabeled maize-and-blue slices, a name ticker above the wheel that follows the pointer and becomes the winner", async ({ page }) => {
   const event = await createEvent({ title: "Big Raffle Night" });
   const users = await Promise.all(Array.from({ length: 32 }, (_, i) => createUser({ fullName: `Big${i} Person${i}` })));
   const { error } = await admin.from("attendance").insert(users.map((u) => ({ event_id: event.id, user_id: u.id })));

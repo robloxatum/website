@@ -10,6 +10,7 @@ import {
   pickEpicEnding,
   sliceAtPointer,
   wheelBlur,
+  wheelColorIndex,
   wheelTarget,
   WHEEL_MAX_SLICES,
   type DrawResult,
@@ -251,7 +252,6 @@ export function RaffleClient({
       animate={!reduced && !epicPlan}
       spinning={phase === "spinning"}
       manual={manual}
-      epic={epicOn}
       onAngle={showAngle}
       onDone={() => finish(spinKey)}
     />
@@ -498,41 +498,31 @@ export function RaffleClient({
   );
 }
 
+/** Maize and blue, in this order around every wheel (see wheelColorIndex). */
 const SLICE_COLORS = [
-  { fill: "#f0c413", text: "#081f40" },
-  { fill: "#163956", text: "#f5f7fa" },
-  { fill: "#2b6a9e", text: "#f5f7fa" },
-  { fill: "#0b2a4a", text: "#f0c413" },
+  { fill: "#0b2a4a", text: "#ffffff" }, // navy
+  { fill: "#f2c40f", text: "#081f40" }, // maize
+  { fill: "#1e4f8a", text: "#ffffff" }, // blue
+  { fill: "#f7dc6f", text: "#081f40" }, // light maize
 ];
 
-/**
- * Too many to label: calm club colors (navy, steel blue, slate, teal, now and
- * then gold), darker and lighter in turn, so neighbors differ without the
- * hard maize/navy stripes that strobe when it spins.
- */
-const BIG_COLORS = ["#1d3d60", "#4673a0", "#34465c", "#2f807c", "#24496d", "#c9a43a", "#1f4a55", "#66788e"];
-
-function bigColor(i: number, count: number) {
-  // Where the circle closes, never the same color as the first slice.
-  if (count > 1 && i === count - 1 && i % BIG_COLORS.length === 0) return BIG_COLORS[3];
-  return BIG_COLORS[i % BIG_COLORS.length];
+function sliceColor(i: number, count: number) {
+  return SLICE_COLORS[wheelColorIndex(i, count)];
 }
 
-/** The average of the slices' colors: how a big wheel looks spinning fast. */
+/**
+ * How the wheel looks spinning fast: its colors averaged (as light mixes,
+ * in linear light), weighted by how many slices have each.
+ */
 function blurColor(count: number) {
+  const lin = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const srgb = (c: number) => 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
   const sum = [0, 0, 0];
   for (let i = 0; i < count; i++) {
-    const hex = bigColor(i, count);
-    for (let k = 0; k < 3; k++) sum[k] += parseInt(hex.slice(1 + 2 * k, 3 + 2 * k), 16);
+    const hex = sliceColor(i, count).fill;
+    for (let k = 0; k < 3; k++) sum[k] += lin(parseInt(hex.slice(1 + 2 * k, 3 + 2 * k), 16));
   }
-  return `rgb(${sum.map((v) => Math.round(v / Math.max(count, 1))).join(" ")})`;
-}
-
-function sliceColor(i: number, count: number) {
-  if (count > WHEEL_MAX_SLICES) return { fill: bigColor(i, count), text: "#f5f7fa" };
-  // Never the same color next to itself where the circle closes.
-  if (count > 1 && i === count - 1 && i % SLICE_COLORS.length === 0) return SLICE_COLORS[2];
-  return SLICE_COLORS[i % SLICE_COLORS.length];
+  return `rgb(${sum.map((v) => Math.round(srgb(v / Math.max(count, 1)))).join(" ")})`;
 }
 
 function short(name: string, max: number) {
@@ -557,7 +547,6 @@ function Wheel({
   animate,
   spinning,
   manual = false,
-  epic = false,
   onAngle,
   onDone,
 }: {
@@ -566,10 +555,8 @@ function Wheel({
   animate: boolean;
   /** A draw is being animated. */
   spinning: boolean;
-  /** An Epic spin is turning it (and filling the name box): leave both alone. */
+  /** An Epic spin is turning it (and filling the name ticker): leave both alone. */
   manual?: boolean;
-  /** Epic mode: the motion-blur layer for full speed. */
-  epic?: boolean;
   /** Big wheels: where the wheel is, as drawn (every frame while it spins). */
   onAngle?: (deg: number) => void;
   onDone: () => void;
@@ -578,31 +565,33 @@ function Wheel({
   const big = n > WHEEL_MAX_SLICES;
   const R = 100;
   const slice = 360 / Math.max(n, 1);
-  const fontSize = n <= 6 ? 11 : n <= 12 ? 9 : n <= 20 ? 7 : 5.5;
+  const fontSize = n <= 6 ? 12 : n <= 12 ? 10 : n <= 20 ? 7.5 : 6;
   const rad = (deg: number) => (deg * Math.PI) / 180;
   const point = (deg: number) => `${(R * Math.cos(rad(deg))).toFixed(3)} ${(R * Math.sin(rad(deg))).toFixed(3)}`;
   const spinRef = useRef<SVGGElement>(null);
   const blurRef = useRef<HTMLDivElement>(null);
 
-  // Where a big wheel is, for the name ticker. Not through React state, so it
-  // can change every frame, and so the winner can't show the moment a spin
-  // starts (the rotation already points at them then).
+  // Where the wheel is, as drawn: a big wheel's name ticker shows the slice
+  // at the pointer (not through React state, so it can change every frame,
+  // and so the winner can't show the moment a spin starts: the rotation
+  // already points at them then), and the wheel blurs at speed.
   useLayoutEffect(() => {
     const blur = blurRef.current;
-    if (!big || manual || !onAngle) return;
+    const tick = big ? onAngle : undefined;
+    if (manual) return;
     if (!spinning || !animate) {
-      onAngle(rotation);
+      tick?.(rotation);
       return;
     }
     // The usual spin is a CSS transition: follow the wheel as it's drawn,
-    // blurring it at speed (its thin slices would strobe).
+    // blurring it at speed (its slices would strobe).
     let raf = 0;
     let last: { t: number; deg: number } | null = null;
     const follow = () => {
       if (spinRef.current) {
         const deg = angleOf(getComputedStyle(spinRef.current).transform);
         const t = performance.now();
-        onAngle(deg);
+        tick?.(deg);
         if (blur && last && t > last.t) {
           const turned = ((deg - last.deg + 540) % 360) - 180;
           blur.style.opacity = String(wheelBlur((turned * 1000) / (t - last.t), n));
@@ -666,8 +655,10 @@ function Wheel({
                   <path
                     d={`M0 0 L${point(a0)} A${R} ${R} 0 ${slice > 180 ? 1 : 0} 1 ${point(a1)} Z`}
                     fill={c.fill}
-                    // Big wheels: a thin dark line between slices.
-                    {...(big && { stroke: "#0a1d33", strokeWidth: 0.45, strokeLinejoin: "round" as const })}
+                    // A thin dark line between slices.
+                    stroke="#061a30"
+                    strokeWidth={big ? 0.45 : 0.7}
+                    strokeLinejoin="round"
                   />
                   {!big && (
                     <text
@@ -675,8 +666,9 @@ function Wheel({
                       x={R - 7}
                       textAnchor="end"
                       dominantBaseline="middle"
-                      fontSize={fontSize}
-                      fontWeight="700"
+                      // As big as fits between the rim and the hub (about 0.62em a letter).
+                      fontSize={Math.min(fontSize, 74 / (short(e.name, 18).length * 0.62)).toFixed(2)}
+                      fontWeight="800"
                       fill={c.text}
                     >
                       {short(e.name, 18)}
@@ -689,22 +681,19 @@ function Wheel({
         <circle r="13" fill="#081f40" stroke="#f0c413" strokeWidth="3" />
         <circle r="4" fill="#f0c413" />
       </svg>
-      {(epic || big) && n > 1 && (
-        // At full speed the slices blur: this layer fades in over the wheel
-        // (only its opacity changes, so it's cheap to draw). Up to 30 names,
-        // rings of their colors; more, one even color, as a fast wheel of
-        // thin slices really looks (and so it can't strobe).
+      {n > 1 && (
+        // At speed the slices blur: this layer fades in over the wheel (only
+        // its opacity changes, so it's cheap to draw), one even color, as a
+        // fast wheel really looks, so its high-contrast slices can't strobe.
+        // The hub shows through.
         <div
           ref={blurRef}
           aria-hidden="true"
           data-epic-blur
           className="pointer-events-none absolute inset-[1.92%] rounded-full opacity-0"
           style={{
-            background: big
-              ? `radial-gradient(circle, transparent 0 14.5%, ${blurColor(n)} 14.5%, color-mix(in srgb, ${blurColor(n)}, #081f40 30%) 100%)`
-              : `radial-gradient(circle, #081f40 0 12%, transparent 13%), conic-gradient(${entrants
-                  .map((_, i) => `${sliceColor(i, n).fill} ${((i + 0.5) * slice).toFixed(2)}deg`)
-                  .join(", ")}, ${sliceColor(0, n).fill} 360deg)`,
+            // closest-side: the stops are shares of the wheel's radius (the hub ends at 14.5%).
+            background: `radial-gradient(circle closest-side, transparent 0 14.5%, ${blurColor(n)} 14.5%, color-mix(in srgb, ${blurColor(n)}, #081f40 30%) 100%)`,
           }}
         />
       )}
