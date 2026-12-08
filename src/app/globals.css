@@ -66,12 +66,6 @@
   to { transform: translateY(0); opacity: 1; }
 }
 
-/* Raffle name reel (more than 30 names): scrolls to --reel-to, slowing down. */
-@keyframes raffle-reel {
-  from { transform: translateY(0); }
-  to { transform: translateY(var(--reel-to)); }
-}
-
 /* Raffle "Epic" mode: the countdown numbers, the reveal and its glow. Reduced
    motion turns all of these off (the rule at the end of this file); the page
    uses a calm fade there instead. */

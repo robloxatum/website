@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { EPIC_SPIN, EPIC_SPIN_MS, epicSpinAt, epicTicker } from "@/lib/raffle";
+import { EPIC_SPIN, EPIC_SPIN_MS, epicSpinCurve, epicTicker, sliceAtPointer, type EpicEnding } from "@/lib/raffle";
 import { EpicParticles } from "./epicParticles";
 import { bigHit, boom, drumrollTo, silence, startDrumroll, stopDrumroll, tick, winSting } from "./epicSound";
 
@@ -16,10 +16,15 @@ export type EpicPlan = {
   key: number;
   reduced: boolean;
   winner: string;
-} & (
-  | { kind: "wheel"; from: number; to: number; slice: number }
-  | { kind: "reel"; distance: number }
-);
+  /** The wheel's rotation before and after (degrees), and one slice's angle. */
+  from: number;
+  to: number;
+  slice: number;
+  /** How it ends (only the animation: it always stops on `to`). */
+  ending: EpicEnding;
+  /** Every slice's name, for the name box of a wheel too big to label. */
+  names: string[];
+};
 
 type Step = "dim" | "count" | "spin" | "reveal" | "settling" | "settled";
 type Spot = { x: number; y: number; rx: number; ry: number };
@@ -38,7 +43,7 @@ const CALM_REVEAL_MS = 3200;
 const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
 /**
- * The Epic show. `stageRef`: the box the wheel or reel is in. `shakeRef`: what
+ * The Epic show. `stageRef`: the box the wheel is in. `shakeRef`: what
  * shakes on each countdown number. `onLand(key)` is called when the winner is
  * on screen. Returns the overlay to render, `play(plan)`, `end()` (stop it now, sound included), and whether a show
  * is running (the Epic switch is locked then).
@@ -122,24 +127,28 @@ export function useEpicShow({
       const spinEl = stage?.querySelector<HTMLElement | SVGElement>("[data-epic-spin]") ?? null;
       const blurEl = stage?.querySelector<HTMLElement>("[data-epic-blur]") ?? null;
       const pointer = stage?.querySelector<HTMLElement | SVGElement>("[data-epic-pointer]") ?? null;
+      const nameBox = stage?.querySelector<HTMLElement>("[data-wheel-name]") ?? null;
+      let shownName = -1;
       const target = stage?.querySelector("[data-epic-target]")?.getBoundingClientRect() ?? null;
       const later = (ms: number, f: () => void) => timers.current.push(setTimeout(f, ms));
 
-      // Where the wheel/reel is: `pos` slots from the start, or (`end`) exactly
-      // where the server's winner is.
+      // Where the wheel is: `pos` slices from the start, or (`end`) exactly
+      // where the server's winner is. The name box (a wheel too big to label)
+      // shows the slice at the pointer in this same frame.
       const place = (pos: number, speed: number, end = false) => {
         if (!spinEl) return;
-        if (plan.kind === "wheel") {
-          const deg = end ? plan.to : plan.from + pos * plan.slice;
-          spinEl.style.transform = `rotate(${deg}deg)`;
-          if (blurEl) {
-            blurEl.style.transform = `rotate(${deg}deg)`;
-            blurEl.style.opacity = String(clamp((speed * plan.slice - 200) / 900, 0, 0.94));
+        const deg = end ? plan.to : plan.from + pos * plan.slice;
+        spinEl.style.transform = `rotate(${deg}deg)`;
+        if (blurEl) {
+          blurEl.style.transform = `rotate(${deg}deg)`;
+          blurEl.style.opacity = String(clamp((Math.abs(speed) * plan.slice - 200) / 900, 0, 0.94));
+        }
+        if (nameBox && plan.names.length) {
+          const i = sliceAtPointer(deg, plan.names.length);
+          if (i !== shownName) {
+            shownName = i;
+            nameBox.textContent = plan.names[i];
           }
-        } else {
-          const rows = end ? plan.distance : pos;
-          spinEl.style.transform = `translateY(calc(var(--row) * ${-rows}))`;
-          spinEl.style.filter = speed > 4 ? `blur(${Math.min(5, (speed - 4) / 4).toFixed(1)}px)` : "";
         }
       };
       place(0, 0);
@@ -212,53 +221,43 @@ export function useEpicShow({
       later(COUNT_MS, () => {
         setShow((s) => s && { ...s, step: "spin", count: null });
         const t0 = performance.now();
-        // Tick on each slice edge reaching the pointer (wheel), or each name
-        // reaching the middle of the marker (reel).
-        const ticker = epicTicker(plan.kind === "wheel" ? plan.from / plan.slice : 0);
+        // A tick each time a slice edge passes the pointer (either way).
+        const ticker = epicTicker(plan.from / plan.slice);
         const flick = () =>
-          pointer?.animate(
-            plan.kind === "wheel"
-              ? [{ rotate: "0deg" }, { rotate: "-16deg" }, { rotate: "0deg" }]
-              : [{ filter: "brightness(1)" }, { filter: "brightness(2.2)" }, { filter: "brightness(1)" }],
-            { duration: 160, easing: "ease-out" },
-          );
+          pointer?.animate([{ rotate: "0deg" }, { rotate: "-16deg" }, { rotate: "0deg" }], { duration: 160, easing: "ease-out" });
         const ticks = (times: number[], speed: number) => {
           if (!times.length) return;
           const now = performance.now();
           // Louder as the wheel slows down.
-          for (const at of times) tick(1 - clamp(speed / 20), TICK_LAG_S - (now - (t0 + at)) / 1000);
-          if (speed < 12) flick();
+          for (const at of times) tick(1 - clamp(Math.abs(speed) / 20), TICK_LAG_S - (now - (t0 + at)) / 1000);
+          if (Math.abs(speed) < 12) flick();
         };
         // The drumroll steps back under the ticks, then builds through the crawl.
         drumrollTo(0.45, 0.3);
         later(EPIC_SPIN.fastMs, () => drumrollTo(0.6, EPIC_SPIN.crawlMs / 1000));
-        const distance = plan.kind === "wheel" ? (plan.to - plan.from) / plan.slice : plan.distance;
-        const into = plan.kind === "wheel" ? plan.to / plan.slice - Math.floor(plan.to / plan.slice) : 0.5;
+        const distance = (plan.to - plan.from) / plan.slice;
+        const into = plan.to / plan.slice - Math.floor(plan.to / plan.slice);
         // The crawl: the last few names, but never more than about half a turn.
-        const crawl = plan.kind === "wheel" ? Math.min(4, 160 / plan.slice) : 4;
+        const curve = epicSpinCurve(distance, into, Math.min(4, 160 / plan.slice), plan.ending);
         const rim = stage?.querySelector("[data-epic-target]")?.getBoundingClientRect() ?? null;
         const step = (now: number) => {
           const t = now - t0;
           if (t >= EPIC_SPIN_MS) return;
-          const { pos, speed } = epicSpinAt(t, distance, into, crawl);
+          const { pos, speed } = curve(t);
           place(pos, speed);
           // The ticks come from the same position that was just drawn.
           ticks(ticker(t, pos), speed);
           if (rim && fx.current) {
-            const strength = plan.kind === "wheel" ? clamp((speed * plan.slice - 250) / 1200) : clamp((speed - 3) / 18);
-            if (strength > 0) {
-              if (plan.kind === "wheel") fx.current.sparks(rim.left + rim.width / 2, rim.top + rim.height / 2, (rim.width / 2) * 0.97, strength);
-              else fx.current.sideSparks(rim, strength);
-            }
+            const strength = clamp((speed * plan.slice - 250) / 1200);
+            if (strength > 0) fx.current.sparks(rim.left + rim.width / 2, rim.top + rim.height / 2, (rim.width / 2) * 0.97, strength);
           }
           frame.current = requestAnimationFrame(step);
         };
         frame.current = requestAnimationFrame(step);
 
         // 3. It stops on the winner (a timer, not the last frame, so a hidden
-        // tab still lands). For the reel, the last tick is now: the winner's
-        // name reaching the marker. The drumroll cuts out, a beat of silence,
-        // then the reveal.
+        // tab still lands). The drumroll cuts out, a beat of silence, then the
+        // reveal.
         later(EPIC_SPIN_MS, () => {
           placeEnd();
           ticks(ticker(performance.now() - t0, distance), 0);

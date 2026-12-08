@@ -100,31 +100,6 @@ export class EpicParticles {
     }
   }
 
-  /** Sparks off both sides of a box (the name reel). */
-  sideSparks(rect: DOMRect, strength: number) {
-    const n = Math.round(strength * 4 + Math.random());
-    for (let i = 0; i < n; i++) {
-      const left = Math.random() < 0.5;
-      this.add({
-        kind: "spark",
-        x: left ? rect.left : rect.right,
-        y: rect.top + rect.height * rand(0.35, 0.65),
-        vx: (left ? -1 : 1) * rand(200, 600) * (0.4 + strength),
-        vy: rand(-350, 100),
-        life: rand(0.25, 0.55),
-        size: rand(1.5, 3),
-        color: pick(SPARK),
-        shade: "",
-        rot: 0,
-        spin: 0,
-        flip: 0,
-        flipSpeed: 0,
-        drag: 2,
-        gravity: 700,
-      });
-    }
-  }
-
   private confetti(x: number, y: number, vx: number, vy: number) {
     const [color, shade] = pick(CONFETTI);
     const s = Math.min(this.w, this.h);

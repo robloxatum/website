@@ -69,7 +69,7 @@ async function fitsOneScreen(page: Page, label: string, parts: Record<string, Lo
   }
 }
 
-test("raffle wheel and reel fit one screen on phones and laptops, idle and with a winner", async ({ page }, testInfo) => {
+test("raffle wheel fits one screen on phones and laptops, idle and with a winner, with up to 30 names and more", async ({ page }, testInfo) => {
   const event = await createEvent({ open: true, title: "Raffle Night at the Union" });
   for (let i = 0; i < 8; i++) {
     const u = await createUser({ fullName: `Member Number${i}` });
@@ -110,23 +110,36 @@ test("raffle wheel and reel fit one screen on phones and laptops, idle and with 
     await page.screenshot({ path: testInfo.outputPath(`raffle-winner-${label}.png`) });
   }
 
-  // Over 30 entrants: the name reel fits too.
+  // Over 30 entrants: plain slices and the name box, idle and with a winner.
   for (let i = 8; i < 32; i++) {
-    const u = await createUser({ fullName: `Reel Person${i}` });
+    const u = await createUser({ fullName: `Christopher Number${i}` });
     expect(await checkInAs(u, event.code)).toBe("ok");
   }
   await page.reload();
-  await expect(page.getByTestId("raffle-reel")).toBeVisible();
+  await expect(page.getByTestId("entrant-count")).toHaveText("31");
+  await expect(page.getByTestId("wheel-name")).toBeVisible();
+  const big = () => ({ ...parts(), "name box": page.getByTestId("wheel-name") });
   for (const size of SIZES) {
     await resize(page, size);
     const label = `${size.width}×${size.height}`;
-    await fitsOneScreen(page, `${label} reel`, {
-      exit: main.getByRole("link", { name: "Exit" }),
-      title: main.getByRole("heading", { level: 1, name: "Robux gift card" }),
-      reel: page.getByTestId("raffle-reel"),
-      spin: main.getByRole("button", { name: "Spin" }),
+    await fitsOneScreen(page, `${label} 31 names`, { ...big(), spin: main.getByRole("button", { name: "Spin" }) });
+    await page.screenshot({ path: testInfo.outputPath(`raffle-big-idle-${label}.png`) });
+  }
+  await main.getByRole("button", { name: "Spin" }).click();
+  await expect(main.getByText("Winner")).toBeVisible();
+  for (const size of SIZES) {
+    await resize(page, size);
+    const label = `${size.width}×${size.height}`;
+    await fitsOneScreen(page, `${label} 31 names winner`, {
+      ...big(),
+      winner: main.locator(`button[aria-describedby="reveal-hint"]`),
+      "spin again": main.getByRole("button", { name: "Spin again" }),
+      "draw again": main.getByRole("button", { name: "Not here? Draw again" }),
     });
-    await page.screenshot({ path: testInfo.outputPath(`raffle-reel-${label}.png`) });
+    // The box shows the winner, in full ("Christopher N." isn't cut short).
+    await expect(page.getByTestId("wheel-name")).toHaveText(await main.locator(`button[aria-describedby="reveal-hint"]`).innerText());
+    expect(await page.getByTestId("wheel-name").evaluate((el) => el.scrollWidth <= el.clientWidth), `${label}: the name fits its box`).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`raffle-big-winner-${label}.png`) });
   }
 
   // Safe areas (notch, home bar), including the installed app.

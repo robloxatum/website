@@ -4,7 +4,16 @@ import { Flame, RotateCw, Sparkles, UserX, Users, Volume2, VolumeX } from "lucid
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { button } from "@/components/ui/styles";
-import { reelStrip, wheelTarget, WHEEL_MAX_SLICES, type DrawResult, type Entrant } from "@/lib/raffle";
+import {
+  epicEndingInto,
+  epicWheelTo,
+  pickEpicEnding,
+  sliceAtPointer,
+  wheelTarget,
+  WHEEL_MAX_SLICES,
+  type DrawResult,
+  type Entrant,
+} from "@/lib/raffle";
 import { createClient } from "@/lib/supabase/client";
 import { drawRaffleWinner, revealRaffleWinner, skipAndRedraw, type DrawResponse } from "@/app/(officer)/officer/actions";
 import { useEpicShow, type EpicPlan } from "./EpicShow";
@@ -12,13 +21,14 @@ import { EPIC_KEY, SOUND_KEY, useDevicePref } from "./epicPrefs";
 import { setSoundEnabled, unlockSound } from "./epicSound";
 
 const SPIN_MS = 6000;
-const REEL_MS = 5000;
 const POLL_MS = 10_000;
-// Epic mode: more turns, and a longer reel, for a faster start.
+// Epic mode: more turns, for a faster start.
 const EPIC_TURNS = 10;
-const EPIC_REEL_LENGTH = 70;
 
 type Phase = "idle" | "spinning" | "result";
+
+/** Before the first spin: the pointer in the middle of the first slice, not on an edge. */
+const startRotation = (count: number) => -180 / Math.max(count, 1);
 
 /** prefers-reduced-motion, kept up to date. */
 function useReducedMotion() {
@@ -61,7 +71,6 @@ export function RaffleClient({
   const [fullName, setFullName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rotation, setRotation] = useState(0);
-  const [strip, setStrip] = useState<{ items: string[]; winnerAt: number } | null>(null);
   const [spinKey, setSpinKey] = useState(0);
   const finished = useRef(0);
   const [pending, start] = useTransition();
@@ -134,7 +143,7 @@ export function RaffleClient({
   );
 
   const epic = useEpicShow({ stageRef, shakeRef, onLand: finish });
-  // Start the show once the wheel (or the new reel) is on the page, before
+  // Start the show once the wheel is on the page, before
   // it's painted. Once per draw: coming Back to this page (Next shows it again
   // from an <Activity>) re-runs this, and must not replay it.
   const played = useRef(0);
@@ -146,8 +155,7 @@ export function RaffleClient({
   }, [epicPlan]);
 
   const shown = phase === "idle" ? entrants : pool;
-  const asReel = shown.length > WHEEL_MAX_SLICES;
-  // During an Epic spin the show moves the wheel/reel, not React.
+  // During an Epic spin the show moves the wheel, not React.
   const manual = !!epicPlan && phase === "spinning";
 
   function run(action: () => Promise<DrawResponse>, isRedraw: boolean) {
@@ -175,36 +183,29 @@ export function RaffleClient({
       setDraw(won);
       setFullName(null);
       setSpinKey(key);
+      const n = drawn.length;
+      // Where the wheel is now (as drawn).
+      const from = spinKey === 0 ? startRotation(n) : rotationRef.current;
       if (epicNow) {
         // Epic: the show lands on the same server winner, then calls finish.
-        let plan: EpicPlan;
-        if (drawn.length > WHEEL_MAX_SLICES) {
-          const s = reelStrip(drawn.map((e) => e.name), won.name, EPIC_REEL_LENGTH);
-          setStrip(s);
-          plan = { kind: "reel", distance: s.winnerAt - 2, key, reduced, winner: won.name };
-        } else {
-          const from = rotationRef.current;
-          const to = wheelTarget(from, index, drawn.length, reduced ? 0 : EPIC_TURNS, jitter);
-          rotationRef.current = to;
-          setRotation(to);
-          plan = { kind: "wheel", from, to, slice: 360 / drawn.length, key, reduced, winner: won.name };
-        }
-        setEpicPlan(plan);
+        // How it ends is random (only the animation): it always stops on `to`.
+        const ending = pickEpicEnding();
+        const to = reduced ? wheelTarget(from, index, n, 0, jitter) : epicWheelTo(from, index, n, EPIC_TURNS, epicEndingInto(ending, n));
+        rotationRef.current = to;
+        setRotation(to);
+        const names = n > WHEEL_MAX_SLICES ? drawn.map((e) => e.name) : [];
+        setEpicPlan({ key, reduced, winner: won.name, from, to, slice: 360 / n, ending, names });
         setPhase("spinning");
         return;
       }
       setEpicPlan(null);
-      if (drawn.length > WHEEL_MAX_SLICES) {
-        setStrip(reelStrip(drawn.map((e) => e.name), won.name));
-      } else {
-        setRotation((r) => wheelTarget(r, index, drawn.length, reduced ? 0 : 6, jitter));
-      }
+      setRotation(wheelTarget(from, index, n, reduced ? 0 : 6, jitter));
       if (reduced) {
         finish(key);
       } else {
         setPhase("spinning");
         // In case the animation's end event never comes (e.g. a hidden tab).
-        setTimeout(() => finish(key), (drawn.length > WHEEL_MAX_SLICES ? REEL_MS : SPIN_MS) + 600);
+        setTimeout(() => finish(key), SPIN_MS + 600);
       }
     });
   }
@@ -287,25 +288,15 @@ export function RaffleClient({
             buttons; wide screens: beside them), sized to the smaller side. */}
         <div className="mt-3 flex min-h-0 flex-1 flex-col items-center gap-3 sm:mt-6 sm:gap-6 lg:flex-row lg:gap-12">
           <div ref={stageRef} className="flex min-h-32 w-full flex-1 items-center justify-center pt-3 [container-type:size] lg:h-full">
-            {asReel ? (
-              <Reel
-                key={spinKey}
-                names={shown.map((e) => e.name)}
-                strip={phase === "idle" ? null : strip}
-                animate={phase === "spinning" && !reduced && !manual}
-                manual={manual}
-                onDone={() => finish(spinKey)}
-              />
-            ) : (
-              <Wheel
-                entrants={shown}
-                rotation={rotation}
-                animate={!reduced && !epicPlan}
-                manual={manual}
-                epic={epicOn}
-                onDone={() => finish(spinKey)}
-              />
-            )}
+            <Wheel
+              entrants={shown}
+              rotation={spinKey === 0 ? startRotation(shown.length) : rotation}
+              animate={!reduced && !epicPlan}
+              spinning={phase === "spinning"}
+              manual={manual}
+              epic={epicOn}
+              onDone={() => finish(spinKey)}
+            />
           </div>
 
           <div className="flex w-full max-w-xl shrink-0 flex-col items-center gap-3 text-center sm:gap-5 lg:self-center">
@@ -400,6 +391,9 @@ const SLICE_COLORS = [
 ];
 
 function sliceColor(i: number, count: number) {
+  // Too many to label: the club colors, alternating (and, where the circle
+  // closes on an odd count, a third so neighbors still differ).
+  if (count > WHEEL_MAX_SLICES) return count % 2 === 1 && i === count - 1 ? SLICE_COLORS[2] : SLICE_COLORS[i % 2];
   // Never the same color next to itself where the circle closes.
   if (count > 1 && i === count - 1 && i % SLICE_COLORS.length === 0) return SLICE_COLORS[2];
   return SLICE_COLORS[i % SLICE_COLORS.length];
@@ -409,11 +403,23 @@ function short(name: string, max: number) {
   return name.length > max ? `${name.slice(0, max - 1)}…` : name;
 }
 
-/** Up to WHEEL_MAX_SLICES names on a wheel, turned to `rotation` degrees (clockwise). */
+/** The angle (degrees) of a computed CSS transform (a rotation). */
+function angleOf(transform: string) {
+  const m = transform.match(/^matrix\(([^,]+),\s*([^,]+)/);
+  return m ? (Math.atan2(Number(m[2]), Number(m[1])) * 180) / Math.PI : 0;
+}
+
+/**
+ * The wheel, turned to `rotation` degrees (clockwise). Up to WHEEL_MAX_SLICES
+ * names are written on their slices; more than that, the slices are plain
+ * alternating colors and a big name box under the pointer shows the name of
+ * the slice at the pointer, as the wheel turns.
+ */
 function Wheel({
   entrants,
   rotation,
   animate,
+  spinning,
   manual = false,
   epic = false,
   onDone,
@@ -421,18 +427,47 @@ function Wheel({
   entrants: Entrant[];
   rotation: number;
   animate: boolean;
-  /** An Epic spin is turning it: leave the rotation alone. */
+  /** A draw is being animated. */
+  spinning: boolean;
+  /** An Epic spin is turning it (and filling the name box): leave both alone. */
   manual?: boolean;
   /** Epic mode: the motion-blur layer for full speed. */
   epic?: boolean;
   onDone: () => void;
 }) {
   const n = entrants.length;
+  const big = n > WHEEL_MAX_SLICES;
   const R = 100;
   const slice = 360 / Math.max(n, 1);
   const fontSize = n <= 6 ? 11 : n <= 12 ? 9 : n <= 20 ? 7 : 5.5;
   const rad = (deg: number) => (deg * Math.PI) / 180;
   const point = (deg: number) => `${(R * Math.cos(rad(deg))).toFixed(3)} ${(R * Math.sin(rad(deg))).toFixed(3)}`;
+  const spinRef = useRef<SVGGElement>(null);
+  const nameRef = useRef<HTMLSpanElement>(null);
+
+  // The name box. Written here, not by React, so it can change every frame;
+  // React never renders a name into it, so it can't give away the winner the
+  // moment a spin starts (the rotation already points at them then).
+  useLayoutEffect(() => {
+    const box = nameRef.current;
+    if (!big || !box || manual) return;
+    const show = (deg: number) => {
+      const name = entrants[sliceAtPointer(deg, n)]?.name ?? "";
+      if (box.textContent !== name) box.textContent = name;
+    };
+    if (!spinning || !animate) {
+      show(rotation);
+      return;
+    }
+    // The usual spin is a CSS transition: follow the wheel as it's drawn.
+    let raf = 0;
+    const follow = () => {
+      if (spinRef.current) show(angleOf(getComputedStyle(spinRef.current).transform));
+      raf = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => cancelAnimationFrame(raf);
+  }, [big, manual, spinning, animate, rotation, entrants, n]);
 
   return (
     <div className="relative size-[min(100cqw,calc(100cqh-0.75rem),720px)]">
@@ -441,7 +476,7 @@ function Wheel({
         aria-hidden="true"
         viewBox="0 0 40 40"
         data-epic-pointer
-        className="absolute -top-3 left-1/2 z-10 size-[clamp(2rem,12cqmin,4rem)] origin-[50%_15%] -translate-x-1/2 drop-shadow-lg"
+        className="absolute -top-3 left-1/2 z-20 size-[clamp(2rem,12cqmin,4rem)] origin-[50%_15%] -translate-x-1/2 drop-shadow-lg"
       >
         <path d="M4 4 H36 L20 36 Z" fill="#f0c413" stroke="#081f40" strokeWidth="3" strokeLinejoin="round" />
       </svg>
@@ -454,6 +489,7 @@ function Wheel({
       >
         <circle r="103" fill="#081f40" stroke="#f0c413" strokeWidth="2" />
         <g
+          ref={spinRef}
           data-epic-spin
           style={{
             transform: manual ? undefined : `rotate(${rotation}deg)`,
@@ -477,19 +513,21 @@ function Wheel({
               const mid = a0 + slice / 2;
               const c = sliceColor(i, n);
               return (
-                <g key={e.user_id}>
+                <g key={e.user_id} data-name={e.name}>
                   <path d={`M0 0 L${point(a0)} A${R} ${R} 0 ${slice > 180 ? 1 : 0} 1 ${point(a1)} Z`} fill={c.fill} />
-                  <text
-                    transform={`rotate(${mid})`}
-                    x={R - 7}
-                    textAnchor="end"
-                    dominantBaseline="middle"
-                    fontSize={fontSize}
-                    fontWeight="700"
-                    fill={c.text}
-                  >
-                    {short(e.name, 18)}
-                  </text>
+                  {!big && (
+                    <text
+                      transform={`rotate(${mid})`}
+                      x={R - 7}
+                      textAnchor="end"
+                      dominantBaseline="middle"
+                      fontSize={fontSize}
+                      fontWeight="700"
+                      fill={c.text}
+                    >
+                      {short(e.name, 18)}
+                    </text>
+                  )}
                 </g>
               );
             })}
@@ -511,63 +549,20 @@ function Wheel({
           }}
         />
       )}
+      {big && (
+        // Sized to the wheel (a container of its own).
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 [container-type:size]">
+          <div className="absolute top-[15cqw] left-1/2 flex max-w-[84cqw] -translate-x-1/2 justify-center rounded-[3cqw] border-[0.7cqw] border-maize bg-navy/92 px-[4cqw] py-[1.2cqw] shadow-[0_10px_30px_rgb(0_0_0/0.55)]">
+            <span
+              ref={nameRef}
+              data-wheel-name
+              data-testid="wheel-name"
+              className="truncate font-display text-[clamp(1.25rem,8.5cqw,4rem)] leading-tight font-extrabold text-maize"
+            />
+          </div>
+        </div>
+      )}
       <p className="sr-only">{n === 0 ? "The wheel is empty." : `${n} names on the wheel.`}</p>
-    </div>
-  );
-}
-
-/**
- * More than WHEEL_MAX_SLICES names: a reel that scrolls fast and slows to stop
- * with the winner in the middle row. Idle, it shows the first few names.
- */
-function Reel({
-  names,
-  strip,
-  animate,
-  manual = false,
-  onDone,
-}: {
-  names: string[];
-  strip: { items: string[]; winnerAt: number } | null;
-  animate: boolean;
-  /** An Epic spin is moving it: leave its position alone. */
-  manual?: boolean;
-  onDone: () => void;
-}) {
-  const items = strip?.items ?? names.slice(0, 5);
-  // Five rows show; the winner stops in the middle one (row 3).
-  const to = strip ? `calc(var(--row) * ${-(strip.winnerAt - 2)})` : "0px";
-  return (
-    <div
-      className="relative h-[calc(var(--row)*5)] w-[min(100cqw,640px)] overflow-hidden rounded-3xl border border-line bg-bg-2 [--row:min(4.5rem,calc((100cqh-0.75rem)/5))] sm:[--row:min(6rem,calc((100cqh-0.75rem)/5))]"
-      data-testid="raffle-reel"
-      data-epic-target
-    >
-      <div
-        aria-hidden="true"
-        data-epic-pointer
-        className="pointer-events-none absolute inset-x-0 top-[calc(var(--row)*2)] z-10 h-(--row) border-y-4 border-maize bg-maize/10"
-      />
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(to_bottom,var(--color-bg-2)_0%,transparent_30%,transparent_70%,var(--color-bg-2)_100%)]" />
-      <ul
-        aria-hidden="true"
-        data-epic-spin
-        style={
-          {
-            "--reel-to": to,
-            transform: animate || manual ? undefined : `translateY(${to})`,
-            animation: animate ? `raffle-reel ${REEL_MS}ms cubic-bezier(0.15, 0.75, 0.1, 1) forwards` : undefined,
-          } as React.CSSProperties
-        }
-        onAnimationEnd={onDone}
-      >
-        {items.map((name, i) => (
-          <li key={i} className="flex h-(--row) items-center justify-center px-4 font-display text-[calc(var(--row)*0.55)] font-extrabold text-fg">
-            <span className="truncate">{name}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="sr-only">{`${names.length} names in the reel.`}</p>
     </div>
   );
 }
