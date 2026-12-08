@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { EPIC_SPIN, EPIC_SPIN_MS, epicSpinCurve, epicTicker, sliceAtPointer, type EpicEnding } from "@/lib/raffle";
+import { EPIC_SPIN, EPIC_SPIN_MS, epicSpinCurve, epicTicker, sliceAtPointer, wheelBlur, type EpicEnding } from "@/lib/raffle";
 import { EpicParticles } from "./epicParticles";
 import { bigHit, boom, drumrollTo, silence, startDrumroll, stopDrumroll, tick, winSting } from "./epicSound";
 
@@ -27,7 +27,8 @@ export type EpicPlan = {
 };
 
 type Step = "dim" | "count" | "spin" | "reveal" | "settling" | "settled";
-type Spot = { x: number; y: number; rx: number; ry: number };
+/** A lit oval; fully lit out to `clear` (a share of its radius), then fading. */
+type Spot = { x: number; y: number; rx: number; ry: number; clear?: number };
 
 const COUNT_STEP_MS = 800;
 const DIM_MS = 600; // lights down before the "3"
@@ -57,7 +58,7 @@ export function useEpicShow({
   shakeRef: React.RefObject<HTMLElement | null>;
   onLand: (key: number) => void;
 }) {
-  const [show, setShow] = useState<{ key: number; step: Step; count: number | null; winner: string; reduced: boolean; spot: Spot | null } | null>(null);
+  const [show, setShow] = useState<{ key: number; step: Step; count: number | null; winner: string; reduced: boolean; spot: Spot | null; lit: Spot[] } | null>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const frame = useRef(0);
   const fx = useRef<EpicParticles | null>(null);
@@ -141,7 +142,7 @@ export function useEpicShow({
         spinEl.style.transform = `rotate(${deg}deg)`;
         if (blurEl) {
           blurEl.style.transform = `rotate(${deg}deg)`;
-          blurEl.style.opacity = String(clamp((Math.abs(speed) * plan.slice - 200) / 900, 0, 0.94));
+          blurEl.style.opacity = String(wheelBlur(speed * plan.slice, Math.round(360 / plan.slice)));
         }
         if (nameBox && plan.names.length) {
           const i = sliceAtPointer(deg, plan.names.length);
@@ -161,7 +162,12 @@ export function useEpicShow({
             ry: (target.height / 2) * 1.3,
           }
         : null;
-      const base = { key: plan.key, winner: plan.winner, reduced: plan.reduced, spot };
+      // The name ticker above a big wheel stays lit too.
+      const ticker = stage?.querySelector("[data-epic-ticker]")?.getBoundingClientRect() ?? null;
+      const lit: Spot[] = ticker
+        ? [{ x: ticker.left + ticker.width / 2, y: ticker.top + ticker.height / 2, rx: ticker.width * 0.72, ry: ticker.height * 1.3, clear: 0.82 }]
+        : [];
+      const base = { key: plan.key, winner: plan.winner, reduced: plan.reduced, spot, lit };
 
       const placeEnd = () => {
         cancelAnimationFrame(frame.current);
@@ -308,11 +314,11 @@ function EpicOverlay({
   onSettle,
   canvasRef,
 }: {
-  show: { key: number; step: Step; count: number | null; winner: string; reduced: boolean; spot: Spot | null };
+  show: { key: number; step: Step; count: number | null; winner: string; reduced: boolean; spot: Spot | null; lit: Spot[] };
   onSettle: () => void;
   canvasRef: (el: HTMLCanvasElement | null) => void;
 }) {
-  const { step, count, winner, reduced, spot } = show;
+  const { step, count, winner, reduced, spot, lit } = show;
   const lightsDown = step === "dim" || step === "count" || step === "spin";
   const revealing = step === "reveal" || step === "settling";
 
@@ -329,16 +335,22 @@ function EpicOverlay({
     };
   }, [step, onSettle]);
 
-  const spotlight = spot
-    ? `radial-gradient(${spot.rx}px ${spot.ry}px at ${spot.x}px ${spot.y}px, rgb(3 9 20 / 0) 0%, rgb(3 9 20 / 0) 70%, rgb(3 9 20 / ${reduced ? 0.7 : 0.93}) 100%)`
-    : `rgb(3 9 20 / ${reduced ? 0.6 : 0.85})`;
+  // Dark, with a soft lit oval on the wheel (and on the name ticker, if
+  // there is one): each oval is a hole in the mask, and the masks multiply.
+  const dark = `rgb(3 9 20 / ${spot ? (reduced ? 0.7 : 0.93) : reduced ? 0.6 : 0.85})`;
+  const holes = (spot ? [spot, ...lit] : [])
+    .map((s) => `radial-gradient(${s.rx}px ${s.ry}px at ${s.x}px ${s.y}px, transparent ${(s.clear ?? 0.7) * 100}%, black 100%)`)
+    .join(", ");
+  const lights: React.CSSProperties = holes
+    ? { background: dark, maskImage: holes, WebkitMaskImage: holes, maskComposite: "intersect", WebkitMaskComposite: "source-in" }
+    : { background: dark };
 
   return (
     <div aria-hidden="true" data-testid="epic-show" data-step={step} className="pointer-events-none fixed inset-0 z-[60]">
       {/* The lights: down for the countdown and spin, back up for the reveal. */}
       <div
         className="absolute inset-0 transition-opacity duration-[600ms] ease-out"
-        style={{ background: spotlight, opacity: lightsDown ? 1 : 0 }}
+        style={{ ...lights, opacity: lightsDown ? 1 : 0 }}
       />
 
       {count !== null && (

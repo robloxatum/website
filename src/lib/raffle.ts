@@ -285,3 +285,19 @@ export function epicTicker(offset: number, maxPerS = EPIC_TICKS_PER_S) {
     return out;
   };
 }
+
+/**
+ * How much of the motion-blur layer covers a wheel of `count` slices turning
+ * at `degPerS` (0 to about 1). A big wheel's thin slices would strobe at
+ * speed (the wheel moves a slice or more each frame), so it blurs in sooner
+ * and fully: as a real spinning wheel looks, one even color.
+ */
+export function wheelBlur(degPerS: number, count: number): number {
+  const v = Math.abs(degPerS);
+  const clamp01 = (x: number, max: number) => Math.max(0, Math.min(max, x));
+  if (count <= WHEEL_MAX_SLICES) return clamp01((v - 200) / 900, 0.94);
+  const slice = 360 / count;
+  // From a fifth of a slice a frame (at 60 fps) to fully blurred by about
+  // four fifths: past that the slices would seem to stand still or flicker.
+  return clamp01((v - 12 * slice) / (36 * slice), 0.97);
+}

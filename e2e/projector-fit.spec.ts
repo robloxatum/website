@@ -23,6 +23,20 @@ async function resize(page: Page, size: { width: number; height: number }) {
 }
 
 /** Nothing scrolls the page, and each locator is fully inside the screen. */
+/** Over 30 names: one centered column: the name ticker above the wheel (not on it), the controls under it. */
+async function bigWheelColumn(page: Page, label: string, under: Locator[]) {
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const center = page.viewportSize()!.width / 2;
+  const ticker = await box(page.locator("[data-epic-ticker]"));
+  const wheel = await box(page.getByTestId("raffle-wheel"));
+  expect(Math.abs(wheel.x + wheel.width / 2 - center), `${label}: the wheel is centered`).toBeLessThan(2);
+  expect(Math.abs(ticker.x + ticker.width / 2 - center), `${label}: the ticker is centered`).toBeLessThan(2);
+  expect(ticker.y + ticker.height, `${label}: the ticker is above the wheel, not on it`).toBeLessThanOrEqual(wheel.y + 1);
+  for (const l of under) expect((await box(l)).y, `${label}: the controls are under the wheel`).toBeGreaterThanOrEqual(wheel.y + wheel.height - 1);
+  // The winner shows once (in the ticker): no separate winner card.
+  await expect(page.getByRole("main").getByText("Winner", { exact: true })).toHaveCount(0);
+}
+
 async function fitsOneScreen(page: Page, label: string, parts: Record<string, Locator>) {
   const { width, height } = page.viewportSize()!;
   // One-off animations (the answers' pop overshoots to 104%) finish first:
@@ -123,10 +137,11 @@ test("raffle wheel fits one screen on phones and laptops, idle and with a winner
     await resize(page, size);
     const label = `${size.width}×${size.height}`;
     await fitsOneScreen(page, `${label} 31 names`, { ...big(), spin: main.getByRole("button", { name: "Spin" }) });
+    await bigWheelColumn(page, `${label} 31 names`, [main.getByRole("button", { name: "Spin" })]);
     await page.screenshot({ path: testInfo.outputPath(`raffle-big-idle-${label}.png`) });
   }
   await main.getByRole("button", { name: "Spin" }).click();
-  await expect(main.getByText("Winner")).toBeVisible();
+  await expect(main.locator(`button[aria-describedby="reveal-hint"]`)).toBeVisible();
   for (const size of SIZES) {
     await resize(page, size);
     const label = `${size.width}×${size.height}`;
@@ -136,9 +151,14 @@ test("raffle wheel fits one screen on phones and laptops, idle and with a winner
       "spin again": main.getByRole("button", { name: "Spin again" }),
       "draw again": main.getByRole("button", { name: "Not here? Draw again" }),
     });
-    // The box shows the winner, in full ("Christopher N." isn't cut short).
+    await bigWheelColumn(page, `${label} 31 names winner`, [
+      main.locator("#reveal-hint"),
+      main.getByRole("button", { name: "Spin again" }),
+      main.getByRole("button", { name: "Not here? Draw again" }),
+    ]);
+    // The ticker shows the winner, in full ("Christopher N." isn't cut short).
     await expect(page.getByTestId("wheel-name")).toHaveText(await main.locator(`button[aria-describedby="reveal-hint"]`).innerText());
-    expect(await page.getByTestId("wheel-name").evaluate((el) => el.scrollWidth <= el.clientWidth), `${label}: the name fits its box`).toBe(true);
+    expect(await page.getByTestId("wheel-name").evaluate((el) => el.scrollWidth <= el.clientWidth), `${label}: the name fits the ticker`).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`raffle-big-winner-${label}.png`) });
   }
 
