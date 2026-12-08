@@ -63,10 +63,12 @@ export function reelStrip(names: string[], winner: string, length = 40, rand: ()
 
 /**
  * "Epic" spin timing (ms): fast and slowing, a slow-motion crawl past the last
- * few names, a near-stop on the name before the winner, then a click over.
+ * few names, a near-stop on the name before the winner that holds and then
+ * tips over the edge, and a quick settle just inside the winner's slot (so the
+ * last tick, at that edge, is where the wheel stops).
  */
-export const EPIC_SPIN = { fastMs: 4300, crawlMs: 2500, holdMs: 350, clickMs: 850 } as const;
-export const EPIC_SPIN_MS = EPIC_SPIN.fastMs + EPIC_SPIN.crawlMs + EPIC_SPIN.holdMs + EPIC_SPIN.clickMs;
+export const EPIC_SPIN = { fastMs: 4300, crawlMs: 2500, holdMs: 1050, settleMs: 150 } as const;
+export const EPIC_SPIN_MS = EPIC_SPIN.fastMs + EPIC_SPIN.crawlMs + EPIC_SPIN.holdMs + EPIC_SPIN.settleMs;
 
 /** How far before the winner's slot the near-stop is (in slots). */
 export const EPIC_HOLD_BEFORE = 0.2;
@@ -79,12 +81,15 @@ export const EPIC_HOLD_BEFORE = 0.2;
  * where it ends is set by the caller from the server's winner.
  */
 export function epicSpinAt(t: number, distance: number, into: number, crawl = 4): { pos: number; speed: number } {
-  const { fastMs, crawlMs, holdMs, clickMs } = EPIC_SPIN;
-  const hold = Math.max(0, distance - into - EPIC_HOLD_BEFORE);
+  const { fastMs, crawlMs, holdMs, settleMs } = EPIC_SPIN;
+  const edge = Math.max(0, distance - into);
+  const hold = Math.max(0, edge - EPIC_HOLD_BEFORE);
   const k = Math.min(crawl, hold * 0.25);
   const fast = hold - k;
   const t1 = fastMs / 1000;
   const t2 = crawlMs / 1000;
+  const t3 = holdMs / 1000;
+  const t4 = settleMs / 1000;
   // Speed into the crawl: an ease-out over the crawl's slots, or slower if the
   // fast part is too short to get down to it.
   const v1 = Math.min((2 * k) / t2, fast / t1);
@@ -102,13 +107,70 @@ export function epicSpinAt(t: number, distance: number, into: number, crawl = 4)
     const dh = m * (3 * u * u - 4 * u + 1) + (6 * u - 6 * u * u);
     return { pos: fast + k * h, speed: k > 0 ? (k * dh) / t2 : 0 };
   }
-  const click = (holdMs + clickMs) / 1000;
-  if (s < t1 + t2 + holdMs / 1000) return { pos: hold, speed: 0 };
-  if (s < t1 + t2 + click) {
-    const u = (s - t1 - t2 - holdMs / 1000) / (clickMs / 1000);
-    const e = u * u * u * (u * (6 * u - 15) + 10);
-    const de = 30 * u * u * (u - 1) * (u - 1);
-    return { pos: hold + (distance - hold) * e, speed: ((distance - hold) * de) / (clickMs / 1000) };
+  // It crosses the winner's edge at speed vc, then stops `into` past it in t4.
+  const vc = (2 * (distance - edge)) / t4;
+  const g = edge - hold;
+  if (s < t1 + t2 + t3) {
+    // The near-stop: barely moving, then it tips over the edge (u^p reaches
+    // the edge at exactly speed vc).
+    const u = (s - t1 - t2) / t3;
+    const p = g > 1e-9 ? Math.max(2, (vc * t3) / g) : 2;
+    return { pos: hold + g * u ** p, speed: (g * p * u ** (p - 1)) / t3 };
+  }
+  if (s < t1 + t2 + t3 + t4) {
+    const r = s - t1 - t2 - t3;
+    return { pos: edge + vc * r - (0.5 * vc * r * r) / t4, speed: vc - (vc * r) / t4 };
   }
   return { pos: distance, speed: 0 };
+}
+
+/**
+ * Where in the winner's slice an Epic wheel stops (as wheelTarget's jitter):
+ * just past its edge, about 7° in (0.16 to 0.42 of a slice), so the wheel
+ * stops right after the last tick yet clearly on the winner. `r` 0 to 1.
+ */
+export function epicWheelJitter(count: number, r = Math.random()): number {
+  const into = Math.max(0.16, Math.min(0.42, (7 * count) / 360 + 0.06 * r));
+  return (0.5 - into) / 0.7;
+}
+
+/** At most this many ticks a second: faster than that they're a rattle. */
+export const EPIC_TICKS_PER_S = 25;
+
+/**
+ * The wheel/reel ticks, worked out from where it is drawn each frame: one tick
+ * each time a slot boundary (`offset + pos` reaching a whole number) passes the
+ * pointer, timed where it crossed between the two frames. When boundaries pass
+ * faster than `maxPerS` a second, only some of them tick (still always on a
+ * real crossing), about `maxPerS` a second. Call the returned function with
+ * each frame's time (ms) and position; it returns the times (ms) of the ticks
+ * since the last call.
+ */
+export function epicTicker(offset: number, maxPerS = EPIC_TICKS_PER_S) {
+  let prev: { t: number; pos: number } | null = null;
+  let credit = 1;
+  let last = -Infinity;
+  // Never two clicks closer than half the rattle's gap.
+  const minGap = 500 / maxPerS;
+  return (t: number, pos: number): number[] => {
+    const out: number[] = [];
+    if (prev && pos > prev.pos) {
+      const a = offset + prev.pos;
+      const b = offset + pos;
+      const dt = t - prev.t;
+      const rate = dt > 0 ? ((pos - prev.pos) * 1000) / dt : Infinity;
+      const share = Math.min(1, maxPerS / rate);
+      for (let k = Math.floor(a) + 1; k <= Math.floor(b); k++) {
+        const at = prev.t + ((k - a) / (b - a)) * dt;
+        credit = Math.min(2, credit + share);
+        if (credit >= 1 && at - last >= minGap) {
+          credit -= 1;
+          last = at;
+          out.push(at);
+        }
+      }
+    }
+    if (!prev || pos >= prev.pos) prev = { t, pos };
+    return out;
+  };
 }

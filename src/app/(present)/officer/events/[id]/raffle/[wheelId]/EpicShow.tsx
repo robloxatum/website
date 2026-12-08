@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { EPIC_SPIN_MS, epicSpinAt } from "@/lib/raffle";
+import { EPIC_SPIN, EPIC_SPIN_MS, epicSpinAt, epicTicker } from "@/lib/raffle";
 import { EpicParticles } from "./epicParticles";
-import { bigHit, boom, silence, startDrumroll, stopDrumroll, tick, winSting } from "./epicSound";
+import { bigHit, boom, drumrollTo, silence, startDrumroll, stopDrumroll, tick, winSting } from "./epicSound";
 
 // The "Epic" raffle spin: lights down, drumroll, a 3 · 2 · 1 countdown, an
 // 8-second spin with sparks and a slow-motion finish, then a flash, confetti,
@@ -28,6 +28,10 @@ const COUNT_STEP_MS = 800;
 const DIM_MS = 600; // lights down before the "3"
 const COUNT_MS = DIM_MS + 3 * COUNT_STEP_MS;
 const REVEAL_MS = 4600; // the big reveal, before it settles
+const PAUSE_MS = 450; // after the wheel stops: a beat of silence, then the big hit
+// Ticks play this long after the frame that worked them out, each at its own
+// crossing time, so ticks within one frame stay evenly spaced.
+const TICK_LAG_S = 0.03;
 const CALM_COUNT_MS = 900;
 const CALM_REVEAL_MS = 3200;
 
@@ -36,7 +40,7 @@ const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 /**
  * The Epic show. `stageRef`: the box the wheel or reel is in. `shakeRef`: what
  * shakes on each countdown number. `onLand(key)` is called when the winner is
- * on screen. Returns the overlay to render, `play(plan)`, and whether a show
+ * on screen. Returns the overlay to render, `play(plan)`, `end()` (stop it now, sound included), and whether a show
  * is running (the Epic switch is locked then).
  */
 export function useEpicShow({
@@ -67,19 +71,26 @@ export function useEpicShow({
   // The running show's landing (until it lands).
   const landing = useRef<(() => void) | null>(null);
 
-  // Leaving the page mid-show (Next may keep it, hidden, for Back): nothing
-  // keeps running or playing, and the show skips to the end, so coming back
-  // shows the winner, not a countdown stuck on "2". A layout effect: it runs
-  // before the page is hidden (Next keeps it in an <Activity>).
+  // Ends the show at once: nothing keeps running or playing, and the winner
+  // is shown (Exit, or leaving the page).
+  const end = useCallback(() => {
+    stop();
+    silence();
+    fx.current?.clear();
+    landing.current?.();
+    setShow((s) => s && { ...s, step: "settled", count: null });
+  }, [stop]);
+
+  // Leaving the page mid-show (Next may keep it, hidden, for Back): the show
+  // skips to the end, so coming back shows the winner, not a countdown stuck
+  // on "2". A layout effect: it runs before the page is hidden (Next keeps it
+  // in an <Activity>).
   useLayoutEffect(
     () => () => {
-      stop();
-      silence();
+      end();
       fx.current?.destroy();
-      landing.current?.();
-      setShow((s) => s && { ...s, step: "settled", count: null });
     },
-    [stop],
+    [end],
   );
 
   const canvasRef = useCallback((el: HTMLCanvasElement | null) => {
@@ -143,11 +154,16 @@ export function useEpicShow({
         : null;
       const base = { key: plan.key, winner: plan.winner, reduced: plan.reduced, spot };
 
-      const land = () => {
-        landing.current = null;
+      const placeEnd = () => {
         cancelAnimationFrame(frame.current);
         frame.current = 0;
         place(0, 0, true);
+      };
+      // The winner is on screen: the page shows the result. Also what leaving
+      // mid-show runs (no sound then).
+      const land = () => {
+        landing.current = null;
+        placeEnd();
         onLandRef.current(plan.key);
       };
       landing.current = land;
@@ -172,7 +188,8 @@ export function useEpicShow({
 
       // 1. Lights down, drumroll, 3 · 2 · 1.
       setShow({ ...base, step: "dim", count: null });
-      startDrumroll(COUNT_MS + EPIC_SPIN_MS);
+      // Only the drumroll (and a boom on each number) until the wheel moves.
+      startDrumroll(COUNT_MS);
       for (const [i, n] of [3, 2, 1].entries()) {
         later(DIM_MS + i * COUNT_STEP_MS, () => {
           setShow((s) => s && { ...s, step: "count", count: n });
@@ -195,32 +212,38 @@ export function useEpicShow({
       later(COUNT_MS, () => {
         setShow((s) => s && { ...s, step: "spin", count: null });
         const t0 = performance.now();
-        const offset = plan.kind === "wheel" ? plan.from / plan.slice : 0.5;
+        // Tick on each slice edge reaching the pointer (wheel), or each name
+        // reaching the middle of the marker (reel).
+        const ticker = epicTicker(plan.kind === "wheel" ? plan.from / plan.slice : 0);
+        const flick = () =>
+          pointer?.animate(
+            plan.kind === "wheel"
+              ? [{ rotate: "0deg" }, { rotate: "-16deg" }, { rotate: "0deg" }]
+              : [{ filter: "brightness(1)" }, { filter: "brightness(2.2)" }, { filter: "brightness(1)" }],
+            { duration: 160, easing: "ease-out" },
+          );
+        const ticks = (times: number[], speed: number) => {
+          if (!times.length) return;
+          const now = performance.now();
+          // Louder as the wheel slows down.
+          for (const at of times) tick(1 - clamp(speed / 20), TICK_LAG_S - (now - (t0 + at)) / 1000);
+          if (speed < 12) flick();
+        };
+        // The drumroll steps back under the ticks, then builds through the crawl.
+        drumrollTo(0.45, 0.3);
+        later(EPIC_SPIN.fastMs, () => drumrollTo(0.6, EPIC_SPIN.crawlMs / 1000));
         const distance = plan.kind === "wheel" ? (plan.to - plan.from) / plan.slice : plan.distance;
         const into = plan.kind === "wheel" ? plan.to / plan.slice - Math.floor(plan.to / plan.slice) : 0.5;
         // The crawl: the last few names, but never more than about half a turn.
         const crawl = plan.kind === "wheel" ? Math.min(4, 160 / plan.slice) : 4;
         const rim = stage?.querySelector("[data-epic-target]")?.getBoundingClientRect() ?? null;
-        let lastSlot = Math.floor(offset);
         const step = (now: number) => {
           const t = now - t0;
           if (t >= EPIC_SPIN_MS) return;
           const { pos, speed } = epicSpinAt(t, distance, into, crawl);
           place(pos, speed);
-          const slot = Math.floor(offset + pos);
-          if (slot !== lastSlot) {
-            lastSlot = slot;
-            // Louder (and, by itself, slower) as the wheel slows down.
-            tick(1 - clamp(speed / 20));
-            if (speed < 12 && pointer) {
-              pointer.animate(
-                plan.kind === "wheel"
-                  ? [{ rotate: "0deg" }, { rotate: "-16deg" }, { rotate: "0deg" }]
-                  : [{ filter: "brightness(1)" }, { filter: "brightness(2.2)" }, { filter: "brightness(1)" }],
-                { duration: 160, easing: "ease-out" },
-              );
-            }
-          }
+          // The ticks come from the same position that was just drawn.
+          ticks(ticker(t, pos), speed);
           if (rim && fx.current) {
             const strength = plan.kind === "wheel" ? clamp((speed * plan.slice - 250) / 1200) : clamp((speed - 3) / 18);
             if (strength > 0) {
@@ -232,22 +255,30 @@ export function useEpicShow({
         };
         frame.current = requestAnimationFrame(step);
 
-        // 3. The reveal. A timer, not the last frame, so a hidden tab still lands.
+        // 3. It stops on the winner (a timer, not the last frame, so a hidden
+        // tab still lands). For the reel, the last tick is now: the winner's
+        // name reaching the marker. The drumroll cuts out, a beat of silence,
+        // then the reveal.
         later(EPIC_SPIN_MS, () => {
-          land();
-          bigHit();
-          later(120, winSting);
-          setShow((s) => s && { ...s, step: "reveal" });
-          const f = fx.current;
-          if (f) {
-            f.cannons();
-            later(250, () => f.firework());
-            later(650, () => f.firework());
-            later(1100, () => f.firework());
-            later(1700, () => f.firework());
-            later(1500, () => f.drizzle(3200));
-          }
-          later(REVEAL_MS, () => settle(plan.key));
+          placeEnd();
+          ticks(ticker(performance.now() - t0, distance), 0);
+          stopDrumroll(false);
+          later(PAUSE_MS, () => {
+            land();
+            bigHit();
+            later(120, winSting);
+            setShow((s) => s && { ...s, step: "reveal" });
+            const f = fx.current;
+            if (f) {
+              f.cannons();
+              later(250, () => f.firework());
+              later(650, () => f.firework());
+              later(1100, () => f.firework());
+              later(1700, () => f.firework());
+              later(1500, () => f.drizzle(3200));
+            }
+            later(REVEAL_MS, () => settle(plan.key));
+          });
         });
       });
     },
@@ -256,14 +287,21 @@ export function useEpicShow({
 
   const active = !!show && show.step !== "settled";
   const showKey = show?.key;
-  const settleNow = useCallback(() => showKey !== undefined && settle(showKey), [settle, showKey]);
+  // Skipping to the end: the sound stops at once too, and nothing still
+  // waiting (the win sting, fireworks) starts after.
+  const settleNow = useCallback(() => {
+    if (showKey === undefined) return;
+    stop();
+    silence();
+    settle(showKey);
+  }, [settle, showKey, stop]);
 
   const overlay =
     show && typeof document !== "undefined"
       ? createPortal(<EpicOverlay show={show} onSettle={settleNow} canvasRef={canvasRef} />, document.body)
       : null;
 
-  return { play, active, step: show?.step ?? null, overlay };
+  return { play, end, active, step: show?.step ?? null, overlay };
 }
 
 function EpicOverlay({
