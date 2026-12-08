@@ -2,13 +2,24 @@
 //     projector (the server picks; the page only animates to it), reveals the
 //     winner's full name, marks a no-show "not here" and redraws (they're off
 //     that wheel; a new wheel puts them back in), and sees every draw listed. Only checked-in regular members are ever on the wheel.
-//     Over 30 entrants it's a name reel. Desktop: it's a projector screen.
+//     Over 30 entrants the slices have no names and a big name box shows the
+//     one at the pointer. Desktop: it's a projector screen.
 import { admin, checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname, type TestUser } from "./support/db";
+import type { Page } from "@playwright/test";
 import { expect, signIn, test } from "./support/fixtures";
 
 test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== "desktop", "projector screen: desktop"));
 
 type Draw = { winner_user_id: string; status: string; drawn_by: string };
+/** The name of the slice under the pointer (the wheel's top). */
+async function atPointer(page: Page): Promise<string | null> {
+  return page.getByTestId("raffle-wheel").evaluate((svg) => {
+    const r = svg.getBoundingClientRect();
+    const hit = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height * 0.1);
+    return hit.find((el) => el.closest("[data-name]"))?.closest("[data-name]")?.getAttribute("data-name") ?? null;
+  });
+}
+
 async function drawsOn(wheelId: string): Promise<Draw[]> {
   const { data, error } = await admin
     .from("raffle_draws")
@@ -135,9 +146,9 @@ test("officer runs a raffle: spin, reveal the full name, not here → draw again
   expect((await admin.from("raffle_wheels").select("name").eq("event_id", event.id)).data).toEqual([{ name: "Robux gift card" }]);
 });
 
-test("over 30 entrants: a name reel that stops on the server's winner", async ({ page }) => {
+test("over 30 entrants: unlabeled maize-and-blue slices, a name ticker above the wheel that follows the pointer and becomes the winner", async ({ page }) => {
   const event = await createEvent({ title: "Big Raffle Night" });
-  const users = await Promise.all(Array.from({ length: 31 }, (_, i) => createUser({ fullName: `Reel${i} Person${i}` })));
+  const users = await Promise.all(Array.from({ length: 32 }, (_, i) => createUser({ fullName: `Big${i} Person${i}` })));
   const { error } = await admin.from("attendance").insert(users.map((u) => ({ event_id: event.id, user_id: u.id })));
   expect(error).toBeNull();
   const officer = await clientAs(await userByUniqname(SEEDED.officer));
@@ -145,33 +156,52 @@ test("over 30 entrants: a name reel that stops on the server's winner", async ({
   expect(wheelError).toBeNull();
 
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}/raffle/${wheelId}`);
-  await expect(page.getByTestId("entrant-count")).toHaveText("31");
-  await expect(page.getByTestId("raffle-reel")).toBeVisible();
-  await expect(page.getByTestId("raffle-wheel")).toHaveCount(0);
+  await expect(page.getByTestId("entrant-count")).toHaveText("32");
+  const wheel = page.getByTestId("raffle-wheel");
+  const box = page.getByTestId("wheel-name");
+  await expect(wheel).toBeVisible();
+  // Too many to label: no names on the slices; the ticker above the wheel shows the one at the pointer.
+  await expect(wheel.locator("text")).toHaveCount(0);
+  await expect(box).toHaveText(/^Big\d+ P\.$/);
+  expect(await atPointer(page)).toBe(await box.textContent());
 
-  const winner = page.getByRole("button", { name: /^Reel\d+ P\.$/ });
+  const winner = page.getByRole("button", { name: /^Big\d+ P\.$/ });
   const recorded = async () => {
     const draws = await drawsOn(wheelId as string);
     const u = users.find((x) => x.id === draws.at(-1)?.winner_user_id)!;
     return `${u.fullName.split(" ")[0]} P.`;
   };
 
-  // Animated: the reel scrolls, then stops on the winner.
+  // Animated: the ticker runs through the names as the wheel turns, and both
+  // stop on the winner the server drew.
   await page.getByRole("button", { name: "Spin", exact: true }).click();
   await expect(page.getByText("Spinning…")).toBeVisible();
+  const passing = new Set<string>();
+  for (let i = 0; i < 12; i++) {
+    passing.add((await box.textContent()) ?? "");
+    await page.waitForTimeout(100);
+  }
+  expect(passing.size, "the box changes as the wheel turns").toBeGreaterThan(3);
   await expect(winner).toBeVisible({ timeout: 15_000 });
-  await expect(winner).toHaveText(await recorded());
-  const reelMiddle = page.getByTestId("raffle-reel").locator("li").nth(40);
-  await expect(reelMiddle).toHaveText(await recorded());
-  await expect(page.getByTestId("entrant-count")).toHaveText("30");
+  const name = await recorded();
+  await expect(winner).toHaveText(name);
+  await expect(box).toHaveText(name);
+  expect(await atPointer(page)).toBe(name);
+  await expect(page.getByTestId("entrant-count")).toHaveText("31");
+  // The ticker is the winner (click: the full name); no separate card.
+  await expect(page.getByRole("main").getByText("Winner", { exact: true })).toHaveCount(0);
+  await winner.click();
+  await expect(page.getByTestId("full-name")).toHaveText(users.find((u) => `${u.fullName.split(" ")[0]} P.` === name)!.fullName);
 
-  // Reduced motion: the winner at once.
+  // Reduced motion: the winner at once, in the box too (31 names: still the big wheel).
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const before = await winner.textContent();
   await page.getByRole("button", { name: "Spin again" }).click();
-  await expect(winner).not.toHaveText(before!, { timeout: 3_000 });
-  await expect(page.getByText("Spinning…")).toHaveCount(0);
-  await expect(winner).toHaveText(await recorded());
+  await expect(winner).not.toHaveText(name, { timeout: 3_000 });
+  await expect(page.getByText("Spinning…")).not.toBeVisible();
+  const next = await recorded();
+  await expect(winner).toHaveText(next);
+  await expect(box).toHaveText(next);
+  expect(await atPointer(page)).toBe(next);
 });
 
 test("members and visitors can't open a raffle wheel", async ({ page }) => {
@@ -310,29 +340,35 @@ test("Epic mode: off = the usual spin; on = the Epic show landing on the server'
   await expect(epic).toBeEnabled();
 });
 
-test("Epic mode with over 30 entrants: the reel stops on the server's winner", async ({ page }) => {
+test("Epic mode with over 30 entrants: the name ticker follows the wheel and both stop on the server's winner", async ({ page }) => {
   test.setTimeout(90_000);
   const event = await createEvent({ title: "Big Epic Night" });
-  const users = await Promise.all(Array.from({ length: 31 }, (_, i) => createUser({ fullName: `Reel${i} Epic${i}` })));
+  const users = await Promise.all(Array.from({ length: 31 }, (_, i) => createUser({ fullName: `Big${i} Epic${i}` })));
   const { error } = await admin.from("attendance").insert(users.map((u) => ({ event_id: event.id, user_id: u.id })));
   expect(error).toBeNull();
   const officer = await clientAs(await userByUniqname(SEEDED.officer));
   const { data: wheelId } = await officer.rpc("create_raffle_wheel", { p_event_id: event.id, p_name: "Big epic prize" });
 
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}/raffle/${wheelId}`);
+  const box = page.getByTestId("wheel-name");
+  const show = page.getByTestId("epic-show");
   await page.getByRole("switch", { name: "Epic" }).click();
   await page.getByRole("button", { name: "Spin", exact: true }).click();
-  await expect(page.getByTestId("epic-show")).toHaveAttribute("data-step", "reveal", { timeout: 20_000 });
+  await expect(show).toHaveAttribute("data-step", "spin", { timeout: 10_000 });
+  const passing = new Set<string>();
+  for (let i = 0; i < 12; i++) {
+    passing.add((await box.textContent()) ?? "");
+    await page.waitForTimeout(100);
+  }
+  expect(passing.size, "the box changes as the wheel turns").toBeGreaterThan(3);
+  await expect(show).toHaveAttribute("data-step", "reveal", { timeout: 20_000 });
   const draws = await drawsOn(wheelId as string);
   const u = users.find((x) => x.id === draws.at(-1)?.winner_user_id)!;
   const name = `${u.fullName.split(" ")[0]} E.`;
   await expect(page.getByTestId("epic-winner")).toHaveText(name);
-  await expect(page.getByTestId("epic-show")).toHaveAttribute("data-step", "settled", { timeout: 10_000 });
-  await expect(page.getByRole("button", { name: /^Reel\d+ E\.$/ })).toHaveText(name);
-  // The middle row of the reel (row 70 of the strip) is the winner, in the highlight.
-  const reel = page.getByTestId("raffle-reel");
-  const row = reel.locator("li").nth(70);
-  await expect(row).toHaveText(name);
-  const [rowBox, barBox] = await Promise.all([row.boundingBox(), reel.locator("[data-epic-pointer]").boundingBox()]);
-  expect(Math.abs(rowBox!.y + rowBox!.height / 2 - (barBox!.y + barBox!.height / 2))).toBeLessThanOrEqual(2);
+  await expect(box).toHaveText(name);
+  await expect(show).toHaveAttribute("data-step", "settled", { timeout: 10_000 });
+  await expect(page.getByRole("button", { name: /^Big\d+ E\.$/ })).toHaveText(name);
+  await expect(box).toHaveText(name);
+  expect(await atPointer(page)).toBe(name);
 });
