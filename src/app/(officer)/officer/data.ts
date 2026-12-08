@@ -30,7 +30,10 @@ export async function getOfficerEvent(id: string) {
 
 export type AttendeeRow = {
   user_id: string;
+  /** For a manual entry (is_manual), when it was added. */
   checked_in_at: string;
+  /** Marked as attended by the owner rather than checked in. */
+  is_manual: boolean;
   profiles: { full_name: string; nickname: string | null; uniqname: string; roblox_username: string | null; roblox_user_id: number | null } | null;
 };
 
@@ -38,7 +41,7 @@ export async function getAttendees(eventId: string) {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("attendance")
-    .select("user_id, checked_in_at, profiles(full_name, nickname, uniqname, roblox_username, roblox_user_id)")
+    .select("user_id, checked_in_at, is_manual, profiles(full_name, nickname, uniqname, roblox_username, roblox_user_id)")
     .eq("event_id", eventId)
     .order("checked_in_at", { ascending: true })
     .returns<AttendeeRow[]>();

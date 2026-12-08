@@ -45,7 +45,11 @@ async function ProfileContent() {
     .returns<AttendanceRow[]>(),
     headshotFor(profile),
   ]);
-  const attendance = data ?? [];
+  // Newest event first. By the event's start, not checked_in_at: an entry the
+  // owner added by hand later still sits at its event's date.
+  const attendance = [...(data ?? [])].sort((a, b) =>
+    (b.events?.starts_at ?? b.checked_in_at).localeCompare(a.events?.starts_at ?? a.checked_in_at),
+  );
   const name = profile.full_name.trim() || profile.uniqname;
 
   return (

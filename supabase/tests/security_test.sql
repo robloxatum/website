@@ -3028,6 +3028,273 @@ do $$ begin
 end $$;
 reset role;
 
+-------------------------------------------------------------------------------
+-- Manual attendance: only the owner adds or removes; open or closed check-in,
+-- after the event too; existing umich.edu members only; duplicates do
+-- nothing; remove never touches a real check-in; counts everywhere but
+-- check-in timing.
+-------------------------------------------------------------------------------
+
+-- Setup (as the test runner): a1 owner, a2 officer, a3 member (added by hand),
+-- a4 member (real check-ins), a5 a profile whose account isn't umich.edu.
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-0000000000a1', 'manualowner@umich.edu',   '{"full_name":"Mona Owner"}'),
+  ('00000000-0000-0000-0000-0000000000a2', 'manualofficer@umich.edu', '{"full_name":"Milo Officer"}'),
+  ('00000000-0000-0000-0000-0000000000a3', 'manuala@umich.edu',       '{"full_name":"Jane Doe"}'),
+  ('00000000-0000-0000-0000-0000000000a4', 'manualb@umich.edu',       '{"full_name":"Ben Checkin"}'),
+  ('00000000-0000-0000-0000-0000000000a5', 'manualout@gmail.com',     '{"full_name":"Gus Gmail"}');
+insert into auth.identities (user_id, provider, provider_id, identity_data)
+select u.id, 'google', u.id::text, u.raw_user_meta_data || jsonb_build_object('email', u.email)
+  from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
+-- The trigger never makes a profile for a non-umich account; force one to test the email check.
+insert into public.profiles (id, uniqname, full_name) values ('00000000-0000-0000-0000-0000000000a5', 'manualout', 'Gus Gmail');
+update public.profiles set is_officer = true, is_owner = true where id = '00000000-0000-0000-0000-0000000000a1';
+update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-0000000000a2';
+
+do $$
+declare v_live uuid; v_ended uuid; v_future uuid;
+begin
+  insert into public.events (title, starts_at, ends_at, checkin_open)
+  values ('Manual live', now() - interval '1 hour', now() + interval '1 hour', false) returning id into v_live;
+  insert into public.events (title, starts_at, ends_at, checkin_open)
+  values ('Manual ended', now() - interval '3 hours', now() - interval '1 hour', true) returning id into v_ended;
+  insert into public.events (title, starts_at, ends_at)
+  values ('Manual future', now() + interval '1 day', now() + interval '1 day 2 hours') returning id into v_future;
+  insert into public.attendance (event_id, user_id) values
+    (v_live, '00000000-0000-0000-0000-0000000000a4'),
+    (v_ended, '00000000-0000-0000-0000-0000000000a4');
+  perform set_config('test.m_live', v_live::text, true);
+  perform set_config('test.m_ended', v_ended::text, true);
+  perform set_config('test.m_future', v_future::text, true);
+
+  assert not exists (select 1 from public.attendance where is_manual or added_by is not null),
+    'manual: every existing check-in is a normal one';
+  assert not public.checkin_is_open((select e from public.events e where e.id = v_live)), 'manual: live event check-in is closed';
+  assert not public.checkin_is_open((select e from public.events e where e.id = v_ended)), 'manual: ended event check-in is closed';
+  begin
+    insert into public.attendance (event_id, user_id, added_by)
+    values (v_future, '00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000a1');
+    raise exception 'FAIL manual: added_by on a normal check-in';
+  exception when check_violation then null; end;
+end $$;
+
+-- The owner: add (closed check-in, live and ended events), duplicates, refusals, remove.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000a1","email":"manualowner@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_live uuid := current_setting('test.m_live')::uuid;
+  v_ended uuid := current_setting('test.m_ended')::uuid;
+  v_row public.attendance%rowtype;
+  v_payload jsonb;
+  v_rows int;
+begin
+  assert public.owner_add_attendance(v_live, '00000000-0000-0000-0000-0000000000a3') = 'added',
+    'manual: owner adds a member to a live event with check-in closed';
+  select * into v_row from public.attendance where event_id = v_live and user_id = '00000000-0000-0000-0000-0000000000a3';
+  assert v_row.is_manual and v_row.added_by = '00000000-0000-0000-0000-0000000000a1',
+    'manual: the entry is marked manual, with who added it';
+  assert v_row.checked_in_at > now() - interval '1 minute' and v_row.checked_in_at <= clock_timestamp(),
+    'manual: the entry records when it was added';
+  select payload into v_payload from realtime.messages
+   where topic = 'attendance:' || v_live and event = 'count'
+   order by inserted_at desc, id desc limit 1;
+  assert (v_payload ->> 'count')::int = 2, 'manual: adding broadcasts the new live count';
+
+  assert public.owner_add_attendance(v_live, '00000000-0000-0000-0000-0000000000a3') = 'already_attended',
+    'manual: adding someone twice does nothing and says so';
+  assert public.owner_add_attendance(v_live, '00000000-0000-0000-0000-0000000000a4') = 'already_attended',
+    'manual: adding someone already checked in does nothing and says so';
+  assert not (select is_manual from public.attendance where event_id = v_live and user_id = '00000000-0000-0000-0000-0000000000a4'),
+    'manual: a real check-in stays a real check-in';
+  assert (select count(*) from public.attendance where event_id = v_live) = 2, 'manual: no duplicate rows';
+
+  assert public.owner_add_attendance(v_ended, '00000000-0000-0000-0000-0000000000a3') = 'added',
+    'manual: owner adds a member after the event has ended';
+  assert public.owner_add_attendance(v_ended, '00000000-0000-0000-0000-0000000000a2') = 'added',
+    'manual: officers can be added as attendees too';
+
+  begin
+    perform public.owner_add_attendance(current_setting('test.m_future')::uuid, '00000000-0000-0000-0000-0000000000a3');
+    raise exception 'FAIL manual: added to an event that hasn''t started';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.owner_add_attendance(v_live, gen_random_uuid());
+    raise exception 'FAIL manual: added an unknown user';
+  exception when no_data_found then null; end;
+  begin
+    perform public.owner_add_attendance(v_live, '00000000-0000-0000-0000-00000000000d'); -- gmail, no profile
+    raise exception 'FAIL manual: added an account that never signed up';
+  exception when no_data_found then null; end;
+  begin
+    perform public.owner_add_attendance(v_live, '00000000-0000-0000-0000-0000000000a5'); -- profile, gmail account
+    raise exception 'FAIL manual: added a non-umich account';
+  exception when no_data_found then null; end;
+  begin
+    perform public.owner_add_attendance(gen_random_uuid(), '00000000-0000-0000-0000-0000000000a3');
+    raise exception 'FAIL manual: added to an unknown event';
+  exception when no_data_found then null; end;
+
+  -- Remove never deletes a real check-in.
+  begin
+    perform public.owner_remove_attendance(v_live, '00000000-0000-0000-0000-0000000000a4');
+    raise exception 'FAIL manual: removed a real check-in';
+  exception when raise_exception then null; end;
+  assert exists (select 1 from public.attendance where event_id = v_live and user_id = '00000000-0000-0000-0000-0000000000a4'),
+    'manual: the real check-in is still there';
+
+  assert public.owner_remove_attendance(v_live, '00000000-0000-0000-0000-0000000000a3') = 'removed',
+    'manual: owner removes a manual entry';
+  assert not exists (select 1 from public.attendance where event_id = v_live and user_id = '00000000-0000-0000-0000-0000000000a3'),
+    'manual: the entry is gone';
+  select payload into v_payload from realtime.messages
+   where topic = 'attendance:' || v_live and event = 'count'
+   order by inserted_at desc, id desc limit 1;
+  assert (v_payload ->> 'count')::int = 1, 'manual: removing broadcasts the new live count';
+  begin
+    perform public.owner_remove_attendance(v_live, '00000000-0000-0000-0000-0000000000a3');
+    raise exception 'FAIL manual: removed an entry that isn''t there';
+  exception when no_data_found then null; end;
+
+  -- The table itself: no insert or update, and the officer delete skips manual entries.
+  begin
+    insert into public.attendance (event_id, user_id, is_manual) values (v_live, '00000000-0000-0000-0000-0000000000a3', true);
+    raise exception 'FAIL manual: owner inserted attendance directly';
+  exception when insufficient_privilege then null; end;
+  begin
+    update public.attendance set is_manual = true where event_id = v_live;
+    raise exception 'FAIL manual: owner updated attendance directly';
+  exception when insufficient_privilege then null; end;
+  delete from public.attendance where event_id = v_ended and user_id = '00000000-0000-0000-0000-0000000000a3';
+  get diagnostics v_rows = row_count;
+  assert v_rows = 0, 'manual: a direct delete skips manual entries (even for the owner)';
+end $$;
+reset role;
+
+-- Officer: can't add or remove manual entries (or delete them directly); real check-ins as before.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000a2","email":"manualofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_live uuid := current_setting('test.m_live')::uuid;
+  v_ended uuid := current_setting('test.m_ended')::uuid;
+  v_rows int;
+begin
+  assert (select count(*) from public.attendance where event_id = v_ended and is_manual) = 2,
+    'manual: officers see manual entries';
+  begin
+    perform public.owner_add_attendance(v_live, '00000000-0000-0000-0000-0000000000a3');
+    raise exception 'FAIL manual: officer added attendance';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.owner_remove_attendance(v_ended, '00000000-0000-0000-0000-0000000000a3');
+    raise exception 'FAIL manual: officer removed a manual entry';
+  exception when insufficient_privilege then null; end;
+  delete from public.attendance where event_id = v_ended and user_id = '00000000-0000-0000-0000-0000000000a3';
+  get diagnostics v_rows = row_count;
+  assert v_rows = 0, 'manual: officer can''t delete a manual entry directly';
+  delete from public.attendance where event_id = v_live and user_id = '00000000-0000-0000-0000-0000000000a4';
+  get diagnostics v_rows = row_count;
+  assert v_rows = 1, 'manual: officers still remove real check-ins';
+end $$;
+reset role;
+
+-- Member: can't add or remove, not even for themselves; sees their own manual entry.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000a3","email":"manuala@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  begin
+    perform public.owner_add_attendance(current_setting('test.m_live')::uuid, '00000000-0000-0000-0000-0000000000a3');
+    raise exception 'FAIL manual: member added attendance';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.owner_remove_attendance(current_setting('test.m_ended')::uuid, '00000000-0000-0000-0000-0000000000a3');
+    raise exception 'FAIL manual: member removed attendance';
+  exception when insufficient_privilege then null; end;
+  assert (select count(*) from public.attendance where user_id = auth.uid()) = 1
+     and (select count(*) from public.attendance) = 1,
+    'manual: the member sees their manual entry (their own rows only)';
+end $$;
+reset role;
+
+-- Signed out: no access to either function.
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
+set local role anon;
+do $$ begin
+  begin
+    perform public.owner_add_attendance(current_setting('test.m_live')::uuid, '00000000-0000-0000-0000-0000000000a3');
+    raise exception 'FAIL manual: anon added attendance';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.owner_remove_attendance(current_setting('test.m_ended')::uuid, '00000000-0000-0000-0000-0000000000a3');
+    raise exception 'FAIL manual: anon removed attendance';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+-- A non-umich JWT for the owner's account is refused too (is_owner needs umich.edu).
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000a1","email":"manualowner@gmail.com","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  begin
+    perform public.owner_add_attendance(current_setting('test.m_live')::uuid, '00000000-0000-0000-0000-0000000000a3');
+    raise exception 'FAIL manual: owner id with a non-umich email added attendance';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+-- Raffle: a manual entry is eligible like a check-in (officers still aren't).
+do $$ begin
+  assert '00000000-0000-0000-0000-0000000000a3'::uuid in (select user_id from private.raffle_eligible(current_setting('test.m_ended')::uuid)),
+    'manual: a manual entry is in the raffle';
+  assert '00000000-0000-0000-0000-0000000000a2'::uuid not in (select user_id from private.raffle_eligible(current_setting('test.m_ended')::uuid)),
+    'manual: an officer added by hand still isn''t in the raffle';
+  assert (select total_attendance from public.member_attendance where id = '00000000-0000-0000-0000-0000000000a3') = 1,
+    'manual: a manual entry counts in the members view';
+end $$;
+
+-- Analytics, March 2002 (nothing else that early or late in time): a4 checks in
+-- at X 18:05 and Y 18:10; a3 is added by hand to X (today) and checks in to Y at 18:20.
+do $$
+declare v_x uuid; v_y uuid;
+begin
+  insert into public.events (title, starts_at, ends_at, category)
+  values ('Manual X', '2002-03-10 18:00-05', '2002-03-10 20:00-05', 'game_night') returning id into v_x;
+  insert into public.events (title, starts_at, ends_at, category)
+  values ('Manual Y', '2002-03-20 18:00-05', '2002-03-20 20:00-05', 'game_night') returning id into v_y;
+  insert into public.attendance (event_id, user_id, checked_in_at, is_manual, added_by) values
+    (v_x, '00000000-0000-0000-0000-0000000000a4', '2002-03-10 18:05-05', false, null),
+    (v_y, '00000000-0000-0000-0000-0000000000a4', '2002-03-20 18:10-05', false, null),
+    (v_x, '00000000-0000-0000-0000-0000000000a3', now(), true, '00000000-0000-0000-0000-0000000000a1'),
+    (v_y, '00000000-0000-0000-0000-0000000000a3', '2002-03-20 18:20-05', false, null);
+end $$;
+
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000a2","email":"manualofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare r jsonb; t jsonb;
+begin
+  r := public.officer_analytics('2002-03-01 00:00-05', '2002-04-01 00:00-05');
+  assert (r->'events'->0->>'checkins')::int = 2 and (r->'events'->0->>'first_timers')::int = 2,
+    'manual analytics: the manual entry counts as a check-in and as a first time at X';
+  assert (r->'events'->1->>'checkins')::int = 2 and (r->'events'->1->>'first_timers')::int = 0,
+    'manual analytics: Y is nobody''s first event (the manual entry counts at X''s start)';
+  assert (r->'returning'->>'two_plus')::int = 2, 'manual analytics: both came to two events';
+  t := r->'timing';
+  assert (t->>'before_start')::int + (t->>'min_0_10')::int + (t->>'min_10_20')::int + (t->>'min_20_30')::int
+       + (t->>'min_30_60')::int + (t->>'min_60_plus')::int = 3,
+    'manual analytics: timing counts only the three real check-ins';
+  assert (t->>'min_0_10')::int = 1 and (t->>'min_10_20')::int = 1 and (t->>'min_20_30')::int = 1
+     and (t->>'min_60_plus')::int = 0
+     and (t->>'median')::int = 10, 'manual analytics: timing buckets leave the manual entry out';
+end $$;
+reset role;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

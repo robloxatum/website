@@ -51,9 +51,9 @@ test("RSVP counts show only to officers; the CSV includes RSVP'd no-shows", asyn
   expect(rows[0]).toContain("RSVP");
   const line = (name: string) => rows.find((r) => r.includes(name)) ?? "";
   const cells = (r: string) => [...r.matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1]);
-  // Columns: ..., Checked in, Checked in at, RSVP
-  expect(cells(line("Cara Came")).slice(-3)).toEqual(["Yes", expect.any(String), "Yes"]);
-  expect(cells(line("Ned Noshow")).slice(-3)).toEqual(["No", "", "Yes"]); // RSVP'd, didn't come
+  // Columns: ..., Checked in, Checked in at, Manual, RSVP
+  expect(cells(line("Cara Came")).slice(-4)).toEqual(["Yes", expect.any(String), "No", "Yes"]);
+  expect(cells(line("Ned Noshow")).slice(-4)).toEqual(["No", "", "", "Yes"]); // RSVP'd, didn't come
   await officer.close();
 
   // Members can't download it.

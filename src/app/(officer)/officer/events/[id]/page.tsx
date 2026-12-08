@@ -29,7 +29,8 @@ export default function ManageEventPage(props: PageProps<"/officer/events/[id]">
 async function ManageEvent({ params, searchParams }: PageProps<"/officer/events/[id]">) {
   const { id } = await params;
   const { saved } = await searchParams;
-  if (!(await getOfficer(`/officer/events/${id}`))) return <OfficersOnly />;
+  const officer = await getOfficer(`/officer/events/${id}`);
+  if (!officer) return <OfficersOnly />;
   if (!isUuid(id)) notFound();
 
   const [data, attendees, gameServers, rsvps, raffleWheels, questions] = await Promise.all([
@@ -56,6 +57,7 @@ async function ManageEvent({ params, searchParams }: PageProps<"/officer/events/
       raffleWheels={raffleWheels}
       questions={questions}
       saved={!!saved}
+      isOwner={officer.is_owner}
     />
   );
 }

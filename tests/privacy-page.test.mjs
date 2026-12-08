@@ -32,7 +32,7 @@ function tables() {
 const NOT_LISTED = "not listed on the page (owner's choice, 2026-12-06)";
 const COVERED = {
   "public.profiles": ["Your name, umich.edu email and uniqname (from Google)", "Your nickname and Roblox username", "Roblox user ID"],
-  "public.attendance": ["checked in to"],
+  "public.attendance": ["checked in to", "marks you as attended by hand, we note that, and who added it"],
   "public.event_rsvps": ["Which events you RSVP'd to"],
   "public.raffle_draws": ["Raffle draws you're part of", "only your first name and last initial"],
   // Member data the page doesn't list.

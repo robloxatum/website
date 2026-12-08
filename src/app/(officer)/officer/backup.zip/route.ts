@@ -62,7 +62,7 @@ type Event = {
 };
 type Person = { uniqname: string; full_name: string } | null;
 type EventRef = { title: string; starts_at: string } | null;
-type Attendance = { event_id: string; user_id: string; checked_in_at: string; events: EventRef; profiles: Person };
+type Attendance = { event_id: string; user_id: string; checked_in_at: string; is_manual: boolean; events: EventRef; profiles: Person };
 type Rsvp = { event_id: string; user_id: string; created_at: string; events: EventRef; profiles: Person };
 
 export async function GET() {
@@ -88,7 +88,7 @@ export async function GET() {
       all<Attendance>(
         supabase,
         "attendance",
-        "event_id, user_id, checked_in_at, events(title, starts_at), profiles(uniqname, full_name)",
+        "event_id, user_id, checked_in_at, is_manual, events(title, starts_at), profiles(uniqname, full_name)",
         ["checked_in_at", "event_id", "user_id"],
       ),
       all<Rsvp>(
@@ -130,9 +130,10 @@ export async function GET() {
     {
       name: "attendance.csv",
       data: toCsv([
-        ["event_id", "event_title", "event_starts_at", "user_id", "uniqname", "name", "checked_in_at"],
+        ["event_id", "event_title", "event_starts_at", "user_id", "uniqname", "name", "checked_in_at", "manual"],
         ...attendance.map((a) => [
           a.event_id, a.events?.title, a.events?.starts_at, a.user_id, a.profiles?.uniqname, a.profiles?.full_name, a.checked_in_at,
+          a.is_manual ? "yes" : "no",
         ]),
       ]),
     },

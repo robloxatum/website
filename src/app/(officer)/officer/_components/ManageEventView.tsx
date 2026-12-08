@@ -11,9 +11,10 @@ import { uploadedCoverOf } from "@/lib/event-covers";
 import { flyerOf } from "@/lib/flyers";
 import type { OfficerEvent } from "@/lib/types";
 import { officerName } from "@/lib/names";
-import { formatDate, formatLongDate, formatTime, formatTimeRange, toClubInputValue } from "@/lib/time";
-import { deleteEvent, regenerateCode, removeAttendance } from "../actions";
+import { formatDate, formatDateTime, formatLongDate, formatTime, formatTimeRange, toClubInputValue } from "@/lib/time";
+import { deleteEvent, ownerRemoveAttendance, regenerateCode, removeAttendance } from "../actions";
 import { ActionButton } from "./ActionButton";
+import { AddAttendee } from "./AddAttendee";
 import { CheckinToggle } from "./CheckinControls";
 import { EventForm } from "./EventForm";
 import { CapacityMeter } from "./OfficerEventCards";
@@ -33,6 +34,7 @@ export function ManageEventView({
   raffleWheels,
   questions,
   saved,
+  isOwner,
 }: {
   event: OfficerEvent;
   code: string | null;
@@ -42,6 +44,8 @@ export function ManageEventView({
   raffleWheels: RaffleWheelRow[];
   questions: EventQuestionRow[];
   saved: boolean;
+  /** The owner can mark members as attended and undo those entries. */
+  isOwner: boolean;
 }) {
   const checkedIn = new Set(attendees.map((a) => a.user_id));
   return (
@@ -122,6 +126,11 @@ export function ManageEventView({
             Export CSV
           </a>
         </div>
+        {isOwner && (
+          <div className="mb-3">
+            <AddAttendee eventId={event.id} eventTitle={event.title} />
+          </div>
+        )}
         {attendees.length === 0 ? (
           <div className={card}>
             <EmptyState title="Nobody has checked in yet">Open check-in and put the QR on screen with Present.</EmptyState>
@@ -145,19 +154,40 @@ export function ManageEventView({
                     <td className="px-4 py-3 font-semibold text-fg">
                       <span className="flex items-center gap-2.5">
                         <Avatar name={a.profiles?.full_name || a.profiles?.uniqname || "?"} src={a.avatar} size="sm" />
-                        {a.profiles ? officerName(a.profiles) : "—"}
+                        <span className="min-w-0">
+                          {a.profiles ? officerName(a.profiles) : "—"}
+                          {a.is_manual && (
+                            <span className="ml-2 inline-block rounded-md bg-elevated px-1.5 py-0.5 align-middle text-xs font-semibold text-fg-2">
+                              Added manually
+                            </span>
+                          )}
+                        </span>
                       </span>
                     </td>
                     <td className="px-4 py-3 text-fg-2">{a.profiles?.uniqname}</td>
                     <td className="hidden px-4 py-3 text-fg-2 xl:table-cell">{a.profiles?.roblox_username ?? ""}</td>
-                    <td className="px-4 py-3 whitespace-nowrap text-fg-2">{formatTime(a.checked_in_at)}</td>
+                    {/* A manual entry's time is when it was added, maybe days later. */}
+                    <td className="px-4 py-3 whitespace-nowrap text-fg-2">
+                      {a.is_manual ? formatDateTime(a.checked_in_at) : formatTime(a.checked_in_at)}
+                    </td>
                     <td className="px-4 py-2 text-right">
-                      <ActionButton
-                        action={removeAttendance.bind(null, event.id, a.user_id)}
-                        confirmText={`Remove ${a.profiles ? officerName(a.profiles) : "this member"}'s check-in?`}
-                      >
-                        Remove
-                      </ActionButton>
+                      {a.is_manual ? (
+                        isOwner && (
+                          <ActionButton
+                            action={ownerRemoveAttendance.bind(null, event.id, a.user_id)}
+                            confirmText={`Remove the manual entry for ${a.profiles ? officerName(a.profiles) : "this member"}?`}
+                          >
+                            Remove
+                          </ActionButton>
+                        )
+                      ) : (
+                        <ActionButton
+                          action={removeAttendance.bind(null, event.id, a.user_id)}
+                          confirmText={`Remove ${a.profiles ? officerName(a.profiles) : "this member"}'s check-in?`}
+                        >
+                          Remove
+                        </ActionButton>
+                      )}
                     </td>
                   </tr>
                 ))}

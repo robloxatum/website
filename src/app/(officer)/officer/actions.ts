@@ -13,6 +13,7 @@ import { COVER_MIN_HEIGHT, COVER_MIN_WIDTH, COVER_PATH, FLYER_BUCKET, FLYER_MAX_
 import { claimRaffleWins, notifyGameLinkLive, sendRaffleWins } from "@/lib/push/send";
 import { cleanWheelName, wheelNameError, type DrawResult, type Entrant } from "@/lib/raffle";
 import { cleanText, questionError } from "@/lib/live-questions";
+import { officerName, shortName } from "@/lib/names";
 import { createClient } from "@/lib/supabase/server";
 import { fromClubInputValue } from "@/lib/time";
 
@@ -194,6 +195,85 @@ export async function removeAttendance(eventId: string, userId: string): Promise
     .eq("event_id", eventId)
     .eq("user_id", userId);
   if (error) return { error: "Couldn't remove that check-in." };
+  refresh();
+  return {};
+}
+
+// Manual attendance (owner only). owner_add_attendance() / owner_remove_attendance()
+// enforce it in the database; this check only gives a friendlier error.
+async function requireOwnerAction() {
+  const profile = await requireOfficerAction();
+  if (!profile.is_owner) throw new Error("Owner only");
+  return profile;
+}
+
+export type MemberMatch = { id: string; name: string; short: string; uniqname: string; attended: boolean };
+
+const SEARCH_MAX = 50;
+
+/** Members whose name, nickname or uniqname contains the query, with whether they're already in this event's attendance. */
+export async function searchMembersForAttendance(eventId: string, rawQuery: string): Promise<{ matches: MemberMatch[]; error?: string }> {
+  await requireOwnerAction();
+  if (!isUuid(eventId)) return { matches: [], error: "Unknown event." };
+  // Letters, numbers, spaces and . ' _ - only: nothing PostgREST's filter syntax treats specially.
+  const q = String(rawQuery ?? "")
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{N} .'_-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, SEARCH_MAX);
+  if (q.length < 2) return { matches: [] };
+  const supabase = await createClient();
+  const pattern = `"*${q}*"`;
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("id, full_name, nickname, uniqname")
+    .or(`full_name.ilike.${pattern},nickname.ilike.${pattern},uniqname.ilike.${pattern}`)
+    .order("full_name", { ascending: true })
+    .limit(8)
+    .returns<{ id: string; full_name: string; nickname: string | null; uniqname: string }[]>();
+  if (error) return { matches: [], error: "Couldn't search members. Please try again." };
+  const people = data ?? [];
+  const { data: attended } = people.length
+    ? await supabase
+        .from("attendance")
+        .select("user_id")
+        .eq("event_id", eventId)
+        .in("user_id", people.map((p) => p.id))
+        .returns<{ user_id: string }[]>()
+    : { data: [] };
+  const here = new Set((attended ?? []).map((a) => a.user_id));
+  return {
+    matches: people.map((p) => ({ id: p.id, name: officerName(p), short: shortName(p), uniqname: p.uniqname, attended: here.has(p.id) })),
+  };
+}
+
+function manualAttendanceError(error: { code?: string }, fallback: string) {
+  if (error.code === "42501") return "Only the owner can do this.";
+  if (error.code === "22023") return "That event hasn't started yet.";
+  if (error.code === "P0002") return "That member or entry wasn't found.";
+  if (error.code === "P0001") return "Only entries added manually can be removed here.";
+  return fallback;
+}
+
+/** Mark a member as attended (owner only). "already" when they were already in the attendance. */
+export async function ownerAddAttendance(eventId: string, userId: string): Promise<{ error?: string; status?: "added" | "already" }> {
+  await requireOwnerAction();
+  if (!isUuid(eventId) || !isUuid(userId)) return { error: "Unknown member." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("owner_add_attendance", { p_event_id: eventId, p_user_id: userId });
+  if (error) return { error: manualAttendanceError(error, "Couldn't mark them as attended. Please try again.") };
+  refresh();
+  return { status: data === "added" ? "added" : "already" };
+}
+
+/** Undo a manual entry (owner only). Real check-ins are refused by the database. */
+export async function ownerRemoveAttendance(eventId: string, userId: string): Promise<{ error?: string }> {
+  await requireOwnerAction();
+  if (!isUuid(eventId) || !isUuid(userId)) return { error: "Unknown record." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("owner_remove_attendance", { p_event_id: eventId, p_user_id: userId });
+  if (error) return { error: manualAttendanceError(error, "Couldn't remove that entry. Please try again.") };
   refresh();
   return {};
 }
