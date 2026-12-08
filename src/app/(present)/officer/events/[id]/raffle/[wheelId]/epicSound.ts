@@ -8,9 +8,10 @@ type Ctx = { ctx: AudioContext; out: GainNode; noise: AudioBuffer };
 
 let audio: Ctx | null = null;
 let enabled = false;
-let rollTimer: ReturnType<typeof setInterval> | null = null;
-let rollGain: GainNode | null = null;
-let lastTick = 0;
+// Everything plays through this, so silence() can cut it all at once (even
+// sounds already scheduled); a new one is made for the next sound.
+let bus: GainNode | null = null;
+let roll: { level: GainNode; stop: (at: number) => void } | null = null;
 
 /** Call from a click. Creates (or wakes) the audio, if the sound is on. */
 export function unlockSound() {
@@ -48,6 +49,14 @@ function ready(): Ctx | null {
   return enabled && audio && audio.ctx.state !== "closed" ? audio : null;
 }
 
+function out(a: Ctx): GainNode {
+  if (!bus) {
+    bus = a.ctx.createGain();
+    bus.connect(a.out);
+  }
+  return bus;
+}
+
 function noiseHit(a: Ctx, at: number, opts: { type: BiquadFilterType; freq: number; q?: number; gain: number; decay: number; dest?: AudioNode }) {
   const src = a.ctx.createBufferSource();
   src.buffer = a.noise;
@@ -60,7 +69,7 @@ function noiseHit(a: Ctx, at: number, opts: { type: BiquadFilterType; freq: numb
   g.gain.setValueAtTime(0.0001, at);
   g.gain.exponentialRampToValueAtTime(opts.gain, at + 0.004);
   g.gain.exponentialRampToValueAtTime(0.0001, at + opts.decay);
-  src.connect(f).connect(g).connect(opts.dest ?? a.out);
+  src.connect(f).connect(g).connect(opts.dest ?? out(a));
   src.start(at, Math.random() * Math.max(0, 1.9 - opts.decay), opts.decay + 0.05);
 }
 
@@ -73,53 +82,91 @@ function tone(a: Ctx, at: number, opts: { type: OscillatorType; from: number; to
   g.gain.setValueAtTime(0.0001, at);
   g.gain.exponentialRampToValueAtTime(opts.gain, at + (opts.attack ?? 0.005));
   g.gain.exponentialRampToValueAtTime(0.0001, at + opts.decay);
-  o.connect(g).connect(opts.dest ?? a.out);
+  o.connect(g).connect(opts.dest ?? out(a));
   o.start(at);
   o.stop(at + opts.decay + 0.05);
 }
 
 /**
- * A snare drumroll that swells over `ms` milliseconds, then keeps going (at
- * full strength) until stopDrumroll().
+ * A snare drumroll that swells over `ms` milliseconds, then holds until
+ * drumrollTo() or stopDrumroll(). A continuous buzz roll (noise whose loudness
+ * pulses about 22 times a second), so it never sounds like separate ticks.
  */
 export function startDrumroll(ms: number) {
   const a = ready();
   if (!a) return;
   stopDrumroll(false);
   const { ctx } = a;
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.45, ctx.currentTime);
-  gain.gain.linearRampToValueAtTime(1.6, ctx.currentTime + ms / 1000);
-  gain.connect(a.out);
-  rollGain = gain;
-  let next = ctx.currentTime + 0.05;
-  let n = 0;
-  const schedule = () => {
-    // Schedule a little ahead, so a busy page never makes the roll stutter.
-    while (next < ctx.currentTime + 0.15) {
-      const accent = n % 2 === 0 ? 1 : 0.7;
-      noiseHit(a, next, { type: "highpass", freq: 1800, gain: 0.35 * accent, decay: 0.07, dest: gain });
-      tone(a, next, { type: "triangle", from: 190, to: 150, gain: 0.18 * accent, decay: 0.05, dest: gain });
-      next += 1 / 17 + (Math.random() - 0.5) * 0.006;
-      n++;
-    }
+  const now = ctx.currentTime;
+  const level = ctx.createGain();
+  level.gain.value = 1;
+  level.connect(out(a));
+  const swell = ctx.createGain();
+  swell.gain.setValueAtTime(0.0001, now);
+  swell.gain.exponentialRampToValueAtTime(0.35, now + 0.12);
+  swell.gain.linearRampToValueAtTime(1, now + Math.max(0.2, ms / 1000));
+  swell.connect(level);
+  const src = ctx.createBufferSource();
+  src.buffer = a.noise;
+  src.loop = true;
+  // The snare wires, and a little of the drum's body.
+  const wires = ctx.createBiquadFilter();
+  wires.type = "bandpass";
+  wires.frequency.value = 3000;
+  wires.Q.value = 0.6;
+  const body = ctx.createBiquadFilter();
+  body.type = "bandpass";
+  body.frequency.value = 230;
+  body.Q.value = 1.5;
+  const bodyGain = ctx.createGain();
+  bodyGain.gain.value = 1.2;
+  // The strokes: a sawtooth on the loudness (a quick rise, then a decay).
+  const strokes = ctx.createGain();
+  strokes.gain.value = 0.55;
+  const lfo = ctx.createOscillator();
+  lfo.type = "sawtooth";
+  lfo.frequency.value = 22;
+  const depth = ctx.createGain();
+  depth.gain.value = -0.3;
+  lfo.connect(depth).connect(strokes.gain);
+  const flutter = ctx.createOscillator();
+  flutter.frequency.value = 0.9;
+  const flutterDepth = ctx.createGain();
+  flutterDepth.gain.value = 0.08;
+  flutter.connect(flutterDepth).connect(strokes.gain);
+  src.connect(wires).connect(strokes);
+  src.connect(body).connect(bodyGain).connect(strokes);
+  strokes.connect(swell);
+  src.start(now);
+  lfo.start(now);
+  flutter.start(now);
+  roll = {
+    level,
+    stop: (at) => {
+      for (const n of [src, lfo, flutter]) n.stop(at);
+    },
   };
-  schedule();
-  rollTimer = setInterval(schedule, 40);
 }
 
-/** Ends the drumroll (fading it out unless `fade` is false). */
+/** Takes the drumroll to `level` (1 = full) over about `sec` seconds. */
+export function drumrollTo(level: number, sec: number) {
+  if (!roll || !audio) return;
+  roll.level.gain.setTargetAtTime(level, audio.ctx.currentTime, Math.max(0.01, sec / 3));
+}
+
+/** Ends the drumroll (a short fade, or a cut if `fade` is false). */
 export function stopDrumroll(fade = true) {
-  if (rollTimer) clearInterval(rollTimer);
-  rollTimer = null;
-  if (rollGain && audio) {
-    const g = rollGain;
-    const now = audio.ctx.currentTime;
-    g.gain.cancelScheduledValues(now);
-    g.gain.setTargetAtTime(0, now, fade ? 0.04 : 0.005);
-    setTimeout(() => g.disconnect(), 500);
+  if (!roll || !audio) {
+    roll = null;
+    return;
   }
-  rollGain = null;
+  const { level, stop } = roll;
+  const now = audio.ctx.currentTime;
+  level.gain.cancelScheduledValues(now);
+  level.gain.setTargetAtTime(0, now, fade ? 0.05 : 0.006);
+  stop(now + (fade ? 0.4 : 0.08));
+  setTimeout(() => level.disconnect(), 500);
+  roll = null;
 }
 
 /** The low boom under each countdown number. */
@@ -131,17 +178,18 @@ export function boom() {
   noiseHit(a, at, { type: "lowpass", freq: 500, gain: 0.5, decay: 0.18 });
 }
 
-/** One wheel tick. `loud` 0 to 1: the slower the wheel, the louder. */
-export function tick(loud: number) {
+/**
+ * One wheel tick, `inSec` seconds from now (to keep ticks evenly spaced when
+ * several fall in one frame). `loud` 0 to 1: the slower the wheel, the louder.
+ * How many play is up to the caller (epicTicker caps them).
+ */
+export function tick(loud: number, inSec = 0) {
   const a = ready();
   if (!a) return;
-  const at = a.ctx.currentTime;
-  // At full speed the ticks would be a buzz: at most about 25 a second.
-  if (at - lastTick < 0.04) return;
-  lastTick = at;
+  const at = a.ctx.currentTime + Math.max(0, inSec);
   const l = Math.max(0.05, Math.min(1, loud));
-  tone(a, at, { type: "square", from: 2400, to: 1300, gain: 0.05 + 0.25 * l, decay: 0.03 + 0.03 * l, attack: 0.001 });
-  noiseHit(a, at, { type: "highpass", freq: 4000, gain: 0.08 + 0.3 * l, decay: 0.02 + 0.02 * l });
+  tone(a, at, { type: "square", from: 2400, to: 1300, gain: 0.05 + 0.4 * l, decay: 0.03 + 0.03 * l, attack: 0.001 });
+  noiseHit(a, at, { type: "highpass", freq: 4000, gain: 0.08 + 0.45 * l, decay: 0.02 + 0.02 * l });
 }
 
 /** The big hit at the reveal: a boom, a crack and a crash cymbal. */
@@ -163,7 +211,7 @@ export function winSting() {
   const brass = a.ctx.createBiquadFilter();
   brass.type = "lowpass";
   brass.frequency.value = 2600;
-  brass.connect(a.out);
+  brass.connect(out(a));
   // G4 C5 E5, then a held C major chord.
   const notes: [number, number, number][] = [
     [392, 0, 0.16],
@@ -239,12 +287,19 @@ function cheer(a: Ctx, at: number) {
     lfo.stop(at + 3.7);
   }
   for (const b of bands) src.connect(b).connect(wobble);
-  wobble.connect(env).connect(a.out);
+  wobble.connect(env).connect(out(a));
   src.start(at);
   src.stop(at + 3.7);
 }
 
-/** Everything stops (leaving the page mid-spin). */
+/** Every sound stops at once, even ones already scheduled (Exit, or skipping to the end). */
 export function silence() {
   stopDrumroll(false);
+  if (bus && audio) {
+    const b = bus;
+    b.gain.cancelScheduledValues(audio.ctx.currentTime);
+    b.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.004);
+    setTimeout(() => b.disconnect(), 120);
+  }
+  bus = null;
 }

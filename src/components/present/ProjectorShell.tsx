@@ -16,10 +16,13 @@ import { button } from "@/components/ui/styles";
  */
 export function ProjectorShell({
   exitHref,
+  onExit,
   actions,
   children,
 }: {
   exitHref: string;
+  /** Runs as Exit is pressed (before the next page is ready). */
+  onExit?: () => void;
   actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -44,7 +47,7 @@ export function ProjectorShell({
               Fullscreen
             </button>
           </span>
-          <Link href={exitHref} className={button({ variant: "secondary", size: "sm" })}>
+          <Link href={exitHref} onClick={onExit} className={button({ variant: "secondary", size: "sm" })}>
             <X aria-hidden="true" />
             Exit
           </Link>
