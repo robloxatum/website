@@ -188,3 +188,151 @@ test("members and visitors can't open a raffle wheel", async ({ page }) => {
   await page.goto(url);
   await expect(page).toHaveURL(/\/login\?next=/);
 });
+
+test("Epic mode: off = the usual spin; on = the Epic show landing on the server's winner; remembered; locked mid-spin", async ({ page }) => {
+  test.setTimeout(150_000);
+  const event = await createEvent({ title: "Epic Raffle Night" });
+  const users = await Promise.all(["Ann Epic", "Bo Epic", "Cy Epic", "Dee Epic", "Eve Epic", "Flo Epic"].map((fullName) => createUser({ fullName })));
+  const { error } = await admin.from("attendance").insert(users.map((u) => ({ event_id: event.id, user_id: u.id })));
+  expect(error).toBeNull();
+  const officer = await clientAs(await userByUniqname(SEEDED.officer));
+  const { data: wheelId } = await officer.rpc("create_raffle_wheel", { p_event_id: event.id, p_name: "Epic prize" });
+  const recorded = async () => {
+    const draws = await drawsOn(wheelId as string);
+    const u = users.find((x) => x.id === draws.at(-1)?.winner_user_id)!;
+    return { short: `${u.fullName.split(" ")[0]} ${u.fullName.split(" ")[1][0]}.`, full: u.fullName };
+  };
+
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/raffle/${wheelId}`);
+  const main = page.getByRole("main");
+  const epic = main.getByRole("switch", { name: "Epic" });
+  const sound = main.getByRole("button", { name: "Sound" });
+  const winner = main.getByRole("button", { name: /^(Ann|Bo|Cy|Dee|Eve|Flo) E\.$/ });
+  const show = page.getByTestId("epic-show");
+
+  // Off by default: the usual spin, no Epic show. The switch is locked mid-spin.
+  await expect(epic).toHaveAttribute("aria-checked", "false");
+  await expect(sound).toHaveCount(0);
+  await main.getByRole("button", { name: "Spin", exact: true }).click();
+  await expect(main.getByText("Spinning…")).toBeVisible();
+  await expect(epic).toBeDisabled();
+  await expect(winner).toBeVisible({ timeout: 15_000 });
+  await expect(winner).toHaveText((await recorded()).short);
+  await expect(show).toHaveCount(0);
+  await expect(page.getByTestId("epic-result")).toHaveCount(0);
+  await expect(epic).toBeEnabled();
+
+  // On, with the sound off by default. Both are remembered on this device.
+  await epic.click();
+  await expect(epic).toHaveAttribute("aria-checked", "true");
+  await expect(sound).toHaveAttribute("aria-pressed", "false");
+  await page.reload();
+  await expect(epic).toHaveAttribute("aria-checked", "true");
+  await expect(sound).toHaveAttribute("aria-pressed", "false");
+  await sound.click();
+  await expect(sound).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(sound).toHaveAttribute("aria-pressed", "true");
+  await sound.click();
+  await expect(sound).toHaveAttribute("aria-pressed", "false");
+
+  // The Epic spin: lights down and 3 · 2 · 1, the spin, then the reveal on the
+  // name the server drew. Locked the whole time.
+  await main.getByRole("button", { name: "Spin", exact: true }).click();
+  await expect(page.getByTestId("epic-count")).toHaveText("3");
+  await expect(epic).toBeDisabled();
+  await expect(page.getByTestId("epic-count")).toHaveText("1");
+  await expect(show).toHaveAttribute("data-step", "spin");
+  await expect(epic).toBeDisabled();
+  await expect(show).toHaveAttribute("data-step", "reveal", { timeout: 15_000 });
+  const first = await recorded();
+  await expect(page.getByTestId("epic-winner")).toHaveText(first.short);
+  await expect(page.getByTestId("epic-flash")).toHaveCount(1);
+  await expect(epic).toBeDisabled();
+  // Then it settles: the usual winner card (gold), every button free to use.
+  await expect(show).toHaveAttribute("data-step", "settled", { timeout: 10_000 });
+  await expect(page.getByTestId("epic-reveal")).toHaveCount(0);
+  await expect(page.getByTestId("epic-result")).toBeVisible();
+  await expect(winner).toHaveText(first.short);
+  await expect(epic).toBeEnabled();
+  // The wheel stopped on the winner (the pointer is at the top).
+  const top = await page.getByTestId("raffle-wheel").evaluate((svg) => {
+    const r = svg.getBoundingClientRect();
+    const hit = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height * 0.1);
+    return hit.find((el) => el.closest("[data-epic-spin] > g"))?.closest("[data-epic-spin] > g")?.textContent ?? null;
+  });
+  expect(top).toBe(first.short);
+
+  // The full name, as always.
+  await winner.click();
+  await expect(page.getByTestId("full-name")).toHaveText(first.full);
+
+  // Reduced motion: a calm countdown and a fade-in reveal. No flash, and
+  // "Not here" works the same: skipped, someone else drawn.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await main.getByRole("button", { name: "Not here? Draw again" }).click();
+  await expect(page.getByTestId("epic-count")).toHaveText("3");
+  await expect(show).toHaveAttribute("data-step", "reveal", { timeout: 10_000 });
+  const second = await recorded();
+  expect(second.short).not.toBe(first.short);
+  await expect(page.getByTestId("epic-winner")).toHaveText(second.short);
+  await expect(page.getByTestId("epic-flash")).toHaveCount(0);
+  await expect(show).toHaveAttribute("data-step", "settled", { timeout: 10_000 });
+  await expect(winner).toHaveText(second.short);
+  expect((await drawsOn(wheelId as string)).map((d) => d.status)).toEqual(["won", "skipped", "won"]);
+
+  // Off again: back to the usual spin.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await epic.click();
+  await expect(epic).toHaveAttribute("aria-checked", "false");
+  await expect(sound).toHaveCount(0);
+  await main.getByRole("button", { name: "Spin again" }).click();
+  await expect(main.getByText("Spinning…")).toBeVisible();
+  await expect(page.getByTestId("epic-count")).toHaveCount(0);
+  await expect(winner).toHaveText((await recorded()).short, { timeout: 15_000 });
+  await expect(page.getByTestId("epic-result")).toHaveCount(0);
+
+  // Exit works mid-show too.
+  await epic.click();
+  await main.getByRole("button", { name: "Spin again" }).click();
+  await expect(page.getByTestId("epic-count")).toBeVisible();
+  await main.getByRole("link", { name: "Exit" }).click();
+  await expect(page).toHaveURL(new RegExp(`/officer/events/${event.id}$`));
+  await expect(page.getByRole("region", { name: "Raffle" })).toBeVisible();
+  await expect(page.getByTestId("epic-count")).toBeHidden();
+  // Back: the show skipped to the end (nothing stuck mid-countdown), and the
+  // winner the server drew is on screen.
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/raffle/${wheelId}$`));
+  await expect(winner).toHaveText((await recorded()).short);
+  await expect(page.getByTestId("epic-count")).toHaveCount(0);
+  await expect(page.getByTestId("epic-reveal")).toHaveCount(0);
+  await expect(epic).toBeEnabled();
+});
+
+test("Epic mode with over 30 entrants: the reel stops on the server's winner", async ({ page }) => {
+  test.setTimeout(90_000);
+  const event = await createEvent({ title: "Big Epic Night" });
+  const users = await Promise.all(Array.from({ length: 31 }, (_, i) => createUser({ fullName: `Reel${i} Epic${i}` })));
+  const { error } = await admin.from("attendance").insert(users.map((u) => ({ event_id: event.id, user_id: u.id })));
+  expect(error).toBeNull();
+  const officer = await clientAs(await userByUniqname(SEEDED.officer));
+  const { data: wheelId } = await officer.rpc("create_raffle_wheel", { p_event_id: event.id, p_name: "Big epic prize" });
+
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/raffle/${wheelId}`);
+  await page.getByRole("switch", { name: "Epic" }).click();
+  await page.getByRole("button", { name: "Spin", exact: true }).click();
+  await expect(page.getByTestId("epic-show")).toHaveAttribute("data-step", "reveal", { timeout: 20_000 });
+  const draws = await drawsOn(wheelId as string);
+  const u = users.find((x) => x.id === draws.at(-1)?.winner_user_id)!;
+  const name = `${u.fullName.split(" ")[0]} E.`;
+  await expect(page.getByTestId("epic-winner")).toHaveText(name);
+  await expect(page.getByTestId("epic-show")).toHaveAttribute("data-step", "settled", { timeout: 10_000 });
+  await expect(page.getByRole("button", { name: /^Reel\d+ E\.$/ })).toHaveText(name);
+  // The middle row of the reel (row 70 of the strip) is the winner, in the highlight.
+  const reel = page.getByTestId("raffle-reel");
+  const row = reel.locator("li").nth(70);
+  await expect(row).toHaveText(name);
+  const [rowBox, barBox] = await Promise.all([row.boundingBox(), reel.locator("[data-epic-pointer]").boundingBox()]);
+  expect(Math.abs(rowBox!.y + rowBox!.height / 2 - (barBox!.y + barBox!.height / 2))).toBeLessThanOrEqual(2);
+});

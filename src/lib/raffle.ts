@@ -60,3 +60,55 @@ export function reelStrip(names: string[], winner: string, length = 40, rand: ()
   items.push(winner, pick(), pick());
   return { items, winnerAt: length };
 }
+
+/**
+ * "Epic" spin timing (ms): fast and slowing, a slow-motion crawl past the last
+ * few names, a near-stop on the name before the winner, then a click over.
+ */
+export const EPIC_SPIN = { fastMs: 4300, crawlMs: 2500, holdMs: 350, clickMs: 850 } as const;
+export const EPIC_SPIN_MS = EPIC_SPIN.fastMs + EPIC_SPIN.crawlMs + EPIC_SPIN.holdMs + EPIC_SPIN.clickMs;
+
+/** How far before the winner's slot the near-stop is (in slots). */
+export const EPIC_HOLD_BEFORE = 0.2;
+
+/**
+ * Where an Epic spin is `t` ms in: `pos` slots (wheel slices or reel rows) from
+ * the start and `speed` in slots per second. It covers `distance` slots and
+ * ends `into` slots (0 to 1) past the edge of the winner's slot. The last
+ * `crawl` slots before the near-stop are the slow-motion crawl. Only for show:
+ * where it ends is set by the caller from the server's winner.
+ */
+export function epicSpinAt(t: number, distance: number, into: number, crawl = 4): { pos: number; speed: number } {
+  const { fastMs, crawlMs, holdMs, clickMs } = EPIC_SPIN;
+  const hold = Math.max(0, distance - into - EPIC_HOLD_BEFORE);
+  const k = Math.min(crawl, hold * 0.25);
+  const fast = hold - k;
+  const t1 = fastMs / 1000;
+  const t2 = crawlMs / 1000;
+  // Speed into the crawl: an ease-out over the crawl's slots, or slower if the
+  // fast part is too short to get down to it.
+  const v1 = Math.min((2 * k) / t2, fast / t1);
+  const v0 = (2 * fast) / t1 - v1;
+  const s = Math.max(0, t) / 1000;
+  if (s < t1) {
+    const a = (v0 - v1) / t1;
+    return { pos: v0 * s - 0.5 * a * s * s, speed: v0 - a * s };
+  }
+  if (s < t1 + t2) {
+    // Cubic from speed v1 to a stop, never going backwards.
+    const u = (s - t1) / t2;
+    const m = k > 0 ? (v1 * t2) / k : 0;
+    const h = m * (u ** 3 - 2 * u * u + u) + (3 * u * u - 2 * u ** 3);
+    const dh = m * (3 * u * u - 4 * u + 1) + (6 * u - 6 * u * u);
+    return { pos: fast + k * h, speed: k > 0 ? (k * dh) / t2 : 0 };
+  }
+  const click = (holdMs + clickMs) / 1000;
+  if (s < t1 + t2 + holdMs / 1000) return { pos: hold, speed: 0 };
+  if (s < t1 + t2 + click) {
+    const u = (s - t1 - t2 - holdMs / 1000) / (clickMs / 1000);
+    const e = u * u * u * (u * (6 * u - 15) + 10);
+    const de = 30 * u * u * (u - 1) * (u - 1);
+    return { pos: hold + (distance - hold) * e, speed: ((distance - hold) * de) / (clickMs / 1000) };
+  }
+  return { pos: distance, speed: 0 };
+}
