@@ -1,8 +1,8 @@
-// Sounds for the Epic raffle spin, all made here with the Web Audio API (no
-// audio files, nothing copyrighted): a drumroll, wheel ticks, a big hit, a win
-// fanfare and a crowd-like cheer. Nothing is created until `unlockSound()` runs
-// from a click (browsers only allow audio after one), and nothing plays while
-// the sound is off.
+// Sounds for the Epic raffle spin. The drumroll, the launch whoosh, the big
+// hit and the cheer are recordings (public/sounds, all CC0: see CREDITS.md
+// there); the wheel ticks and the countdown booms are made here with the Web
+// Audio API. Nothing plays until `unlockSound()` runs from a click (browsers
+// only allow audio after one), and nothing plays while the sound is off.
 
 type Ctx = { ctx: AudioContext; out: GainNode; noise: AudioBuffer };
 
@@ -11,7 +11,62 @@ let enabled = false;
 // Everything plays through this, so silence() can cut it all at once (even
 // sounds already scheduled); a new one is made for the next sound.
 let bus: GainNode | null = null;
-let roll: { level: GainNode; stop: (at: number) => void } | null = null;
+let roll: { level: GainNode | null; src: AudioBufferSourceNode | null; cancelled: boolean } | null = null;
+
+type SoundName = "drumroll" | "whoosh" | "bigHit" | "cheer";
+const FILES: Record<SoundName, string> = {
+  drumroll: "/sounds/drumroll.mp3",
+  whoosh: "/sounds/whoosh.mp3",
+  bigHit: "/sounds/big-hit.mp3",
+  cheer: "/sounds/cheer.mp3",
+};
+// Where the drumroll recording peaks (seconds in): the moment the wheel launches.
+const DRUMROLL_PEAK_S = 4.15;
+const buffers = new Map<SoundName, AudioBuffer>();
+let loading: Promise<void> | null = null;
+
+/**
+ * Fetches and decodes the recordings (once), so they're ready before the
+ * spin. Decoded on an offline context: no click needed, and an AudioBuffer
+ * plays on any context. A file that fails is simply not played.
+ */
+export function preloadSounds(): Promise<void> {
+  if (loading || typeof window === "undefined" || typeof OfflineAudioContext === "undefined") return loading ?? Promise.resolve();
+  const decoder = new OfflineAudioContext(2, 1, 48000);
+  loading = Promise.all(
+    (Object.entries(FILES) as [SoundName, string][]).map(async ([name, url]) => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return;
+        buffers.set(name, await decoder.decodeAudioData(await res.arrayBuffer()));
+      } catch {
+        // Missing or undecodable: that sound stays silent.
+      }
+    }),
+  ).then(() => {});
+  return loading;
+}
+
+/** Plays a recording through the show's bus; `offset`: seconds into it. */
+function play(name: SoundName, opts: { gain: number; at?: number; offset?: number; fadeIn?: number }) {
+  const a = ready();
+  const buffer = buffers.get(name);
+  if (!a || !buffer) return null;
+  const at = opts.at ?? a.ctx.currentTime;
+  const src = a.ctx.createBufferSource();
+  src.buffer = buffer;
+  const level = a.ctx.createGain();
+  if (opts.fadeIn) {
+    level.gain.setValueAtTime(0, at);
+    level.gain.linearRampToValueAtTime(opts.gain, at + opts.fadeIn);
+  } else {
+    level.gain.value = opts.gain;
+  }
+  src.connect(level).connect(out(a));
+  src.start(at, Math.max(0, opts.offset ?? 0));
+  src.onended = () => level.disconnect();
+  return { src, level };
+}
 
 /** Call from a click. Creates (or wakes) the audio, if the sound is on. */
 export function unlockSound() {
@@ -88,85 +143,53 @@ function tone(a: Ctx, at: number, opts: { type: OscillatorType; from: number; to
 }
 
 /**
- * A snare drumroll that swells over `ms` milliseconds, then holds until
- * drumrollTo() or stopDrumroll(). A continuous buzz roll (noise whose loudness
- * pulses about 22 times a second), so it never sounds like separate ticks.
+ * The drumroll, for the countdown: `ms` from now it reaches its peak (when
+ * the wheel launches; stopDrumroll() then). Started part-way in so the build
+ * fills the countdown. If the recording is still loading, it starts when it
+ * arrives, at the point it would have reached by then.
  */
 export function startDrumroll(ms: number) {
   const a = ready();
   if (!a) return;
   stopDrumroll(false);
-  const { ctx } = a;
-  const now = ctx.currentTime;
-  const level = ctx.createGain();
-  level.gain.value = 1;
-  level.connect(out(a));
-  const swell = ctx.createGain();
-  swell.gain.setValueAtTime(0.0001, now);
-  swell.gain.exponentialRampToValueAtTime(0.35, now + 0.12);
-  swell.gain.linearRampToValueAtTime(1, now + Math.max(0.2, ms / 1000));
-  swell.connect(level);
-  const src = ctx.createBufferSource();
-  src.buffer = a.noise;
-  src.loop = true;
-  // The snare wires, and a little of the drum's body.
-  const wires = ctx.createBiquadFilter();
-  wires.type = "bandpass";
-  wires.frequency.value = 3000;
-  wires.Q.value = 0.6;
-  const body = ctx.createBiquadFilter();
-  body.type = "bandpass";
-  body.frequency.value = 230;
-  body.Q.value = 1.5;
-  const bodyGain = ctx.createGain();
-  bodyGain.gain.value = 1.2;
-  // The strokes: a sawtooth on the loudness (a quick rise, then a decay).
-  const strokes = ctx.createGain();
-  strokes.gain.value = 0.55;
-  const lfo = ctx.createOscillator();
-  lfo.type = "sawtooth";
-  lfo.frequency.value = 22;
-  const depth = ctx.createGain();
-  depth.gain.value = -0.3;
-  lfo.connect(depth).connect(strokes.gain);
-  const flutter = ctx.createOscillator();
-  flutter.frequency.value = 0.9;
-  const flutterDepth = ctx.createGain();
-  flutterDepth.gain.value = 0.08;
-  flutter.connect(flutterDepth).connect(strokes.gain);
-  src.connect(wires).connect(strokes);
-  src.connect(body).connect(bodyGain).connect(strokes);
-  strokes.connect(swell);
-  src.start(now);
-  lfo.start(now);
-  flutter.start(now);
-  roll = {
-    level,
-    stop: (at) => {
-      for (const n of [src, lfo, flutter]) n.stop(at);
-    },
+  const peakAt = a.ctx.currentTime + ms / 1000;
+  const r: NonNullable<typeof roll> = { level: null, src: null, cancelled: false };
+  roll = r;
+  const go = () => {
+    const b = ready();
+    if (r.cancelled || !b) return;
+    const now = b.ctx.currentTime;
+    const left = peakAt - now;
+    if (left <= 0.05) return;
+    // A long countdown: wait, so the build still ends on the peak.
+    const at = now + Math.max(0, left - DRUMROLL_PEAK_S);
+    const played = play("drumroll", { gain: 0.9, at, offset: DRUMROLL_PEAK_S - Math.min(left, DRUMROLL_PEAK_S), fadeIn: 0.12 });
+    if (played) Object.assign(r, played);
   };
+  if (buffers.has("drumroll")) go();
+  else void preloadSounds().then(go);
 }
 
-/** Takes the drumroll to `level` (1 = full) over about `sec` seconds. */
-export function drumrollTo(level: number, sec: number) {
-  if (!roll || !audio) return;
-  roll.level.gain.setTargetAtTime(level, audio.ctx.currentTime, Math.max(0.01, sec / 3));
-}
-
-/** Ends the drumroll (a short fade, or a cut if `fade` is false). */
+/** Ends the drumroll (a quick fade, or a cut if `fade` is false). */
 export function stopDrumroll(fade = true) {
-  if (!roll || !audio) {
-    roll = null;
-    return;
-  }
-  const { level, stop } = roll;
-  const now = audio.ctx.currentTime;
-  level.gain.cancelScheduledValues(now);
-  level.gain.setTargetAtTime(0, now, fade ? 0.05 : 0.006);
-  stop(now + (fade ? 0.4 : 0.08));
-  setTimeout(() => level.disconnect(), 500);
+  const r = roll;
   roll = null;
+  if (!r) return;
+  r.cancelled = true;
+  if (!r.level || !r.src || !audio) return;
+  const now = audio.ctx.currentTime;
+  r.level.gain.cancelScheduledValues(now);
+  r.level.gain.setTargetAtTime(0, now, fade ? 0.03 : 0.006);
+  try {
+    r.src.stop(now + (fade ? 0.2 : 0.05));
+  } catch {
+    // Already stopped.
+  }
+}
+
+/** A short, soft whoosh as the wheel launches. */
+export function whoosh() {
+  play("whoosh", { gain: 0.55 });
 }
 
 /** The low boom under each countdown number. */
@@ -192,104 +215,15 @@ export function tick(loud: number, inSec = 0) {
   noiseHit(a, at, { type: "highpass", freq: 4000, gain: 0.08 + 0.45 * l, decay: 0.02 + 0.02 * l });
 }
 
-/** The big hit at the reveal: a boom, a crack and a crash cymbal. */
+/** The big hit at the reveal (cuts any drumroll). */
 export function bigHit() {
-  const a = ready();
-  if (!a) return;
   stopDrumroll(false);
-  const at = a.ctx.currentTime;
-  tone(a, at, { type: "sine", from: 120, to: 35, gain: 1, decay: 0.9 });
-  noiseHit(a, at, { type: "bandpass", freq: 900, q: 0.8, gain: 0.9, decay: 0.25 });
-  noiseHit(a, at, { type: "highpass", freq: 5000, gain: 0.55, decay: 2.2 });
+  play("bigHit", { gain: 0.85 });
 }
 
-/** A short brass-like fanfare, then a crowd-like cheer. */
-export function winSting() {
-  const a = ready();
-  if (!a) return;
-  const at = a.ctx.currentTime + 0.05;
-  const brass = a.ctx.createBiquadFilter();
-  brass.type = "lowpass";
-  brass.frequency.value = 2600;
-  brass.connect(out(a));
-  // G4 C5 E5, then a held C major chord.
-  const notes: [number, number, number][] = [
-    [392, 0, 0.16],
-    [523.25, 0.13, 0.16],
-    [659.25, 0.26, 0.16],
-  ];
-  for (const [f, t, d] of notes) {
-    for (const detune of [-4, 4]) {
-      const o = a.ctx.createOscillator();
-      o.type = "sawtooth";
-      o.frequency.value = f;
-      o.detune.value = detune;
-      const g = a.ctx.createGain();
-      g.gain.setValueAtTime(0.0001, at + t);
-      g.gain.exponentialRampToValueAtTime(0.12, at + t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, at + t + d);
-      o.connect(g).connect(brass);
-      o.start(at + t);
-      o.stop(at + t + d + 0.05);
-    }
-  }
-  for (const f of [523.25, 659.25, 783.99, 1046.5]) {
-    for (const detune of [-5, 5]) {
-      const o = a.ctx.createOscillator();
-      o.type = "sawtooth";
-      o.frequency.value = f;
-      o.detune.value = detune;
-      const g = a.ctx.createGain();
-      g.gain.setValueAtTime(0.0001, at + 0.4);
-      g.gain.exponentialRampToValueAtTime(0.09, at + 0.45);
-      g.gain.setValueAtTime(0.09, at + 1.1);
-      g.gain.exponentialRampToValueAtTime(0.0001, at + 1.9);
-      o.connect(g).connect(brass);
-      o.start(at + 0.4);
-      o.stop(at + 2);
-    }
-  }
-  cheer(a, at + 0.2);
-}
-
-// Filtered noise that swells and flickers, like a crowd cheering.
-function cheer(a: Ctx, at: number) {
-  const { ctx } = a;
-  const src = ctx.createBufferSource();
-  src.buffer = a.noise;
-  src.loop = true;
-  const bands = [
-    [700, 0.9],
-    [1600, 1.2],
-    [3200, 1.5],
-  ].map(([freq, q]) => {
-    const f = ctx.createBiquadFilter();
-    f.type = "bandpass";
-    f.frequency.value = freq;
-    f.Q.value = q;
-    return f;
-  });
-  const env = ctx.createGain();
-  env.gain.setValueAtTime(0.0001, at);
-  env.gain.exponentialRampToValueAtTime(0.5, at + 0.35);
-  env.gain.setValueAtTime(0.5, at + 1.8);
-  env.gain.exponentialRampToValueAtTime(0.0001, at + 3.6);
-  // Many voices: a few slow, random wobbles on the loudness.
-  const wobble = ctx.createGain();
-  wobble.gain.value = 0.7;
-  for (const rate of [5.3, 7.9, 11.3]) {
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = rate + Math.random();
-    const depth = ctx.createGain();
-    depth.gain.value = 0.12;
-    lfo.connect(depth).connect(wobble.gain);
-    lfo.start(at);
-    lfo.stop(at + 3.7);
-  }
-  for (const b of bands) src.connect(b).connect(wobble);
-  wobble.connect(env).connect(out(a));
-  src.start(at);
-  src.stop(at + 3.7);
+/** The crowd cheering the winner. */
+export function cheer() {
+  play("cheer", { gain: 0.8, fadeIn: 0.05 });
 }
 
 /** Every sound stops at once, even ones already scheduled (Exit, or skipping to the end). */

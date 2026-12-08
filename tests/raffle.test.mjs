@@ -314,3 +314,19 @@ describe("wheel colors and blur", () => {
     }
   });
 });
+
+describe("the Epic spin's recorded sounds", () => {
+  const credits = readFileSync(new URL("../public/sounds/CREDITS.md", import.meta.url), "utf8");
+  for (const file of ["drumroll.mp3", "whoosh.mp3", "big-hit.mp3", "cheer.mp3"]) {
+    it(`${file}: there, small, credited and CC0`, () => {
+      const bytes = readFileSync(new URL(`../public/sounds/${file}`, import.meta.url));
+      assert.ok(bytes.length > 1000 && bytes.length <= 200 * 1024, `${file} is ${bytes.length} bytes`);
+      // An MP3: an ID3 tag or an MPEG frame sync at the start.
+      assert.ok(bytes.subarray(0, 3).toString() === "ID3" || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0), `${file} is an MP3`);
+      const row = credits.split("\n").find((l) => l.startsWith(`| \`${file}\``));
+      assert.ok(row, `${file} is in CREDITS.md`);
+      assert.match(row, /https:\/\/freesound\.org\/people\/[^/]+\/sounds\/\d+\//);
+      assert.match(row, /\| CC0 1\.0 \|$/);
+    });
+  }
+});

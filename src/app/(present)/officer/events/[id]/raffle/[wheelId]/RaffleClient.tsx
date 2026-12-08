@@ -20,7 +20,7 @@ import { createClient } from "@/lib/supabase/client";
 import { drawRaffleWinner, revealRaffleWinner, skipAndRedraw, type DrawResponse } from "@/app/(officer)/officer/actions";
 import { useEpicShow, type EpicPlan } from "./EpicShow";
 import { EPIC_KEY, SOUND_KEY, useDevicePref } from "./epicPrefs";
-import { setSoundEnabled, unlockSound } from "./epicSound";
+import { preloadSounds, setSoundEnabled, unlockSound } from "./epicSound";
 
 const SPIN_MS = 6000;
 const POLL_MS = 10_000;
@@ -92,6 +92,10 @@ export function RaffleClient({
     rotationRef.current = rotation;
   }, [rotation]);
   useEffect(() => setSoundEnabled(soundOn), [soundOn]);
+  // The recorded sounds load as soon as they might play (Epic and Sound on).
+  useEffect(() => {
+    if (epicOn && soundOn) void preloadSounds();
+  }, [epicOn, soundOn]);
 
   const refreshEntrants = useCallback(async () => {
     const { data } = await createClient().rpc("raffle_entrants", { p_wheel_id: wheelId });

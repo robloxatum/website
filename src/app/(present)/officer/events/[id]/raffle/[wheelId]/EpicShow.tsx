@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { EPIC_SPIN, EPIC_SPIN_MS, epicSpinCurve, epicTicker, sliceAtPointer, wheelBlur, type EpicEnding } from "@/lib/raffle";
+import { EPIC_SPIN_MS, epicSpinCurve, epicTicker, sliceAtPointer, wheelBlur, type EpicEnding } from "@/lib/raffle";
 import { EpicParticles } from "./epicParticles";
-import { bigHit, boom, drumrollTo, silence, startDrumroll, stopDrumroll, tick, winSting } from "./epicSound";
+import { bigHit, boom, cheer, silence, startDrumroll, stopDrumroll, tick, whoosh } from "./epicSound";
 
 // The "Epic" raffle spin: lights down, drumroll, a 3 · 2 · 1 countdown, an
 // 8-second spin with sparks and a slow-motion finish, then a flash, confetti,
@@ -187,14 +187,14 @@ export function useEpicShow({
         // Calm: a soft dim, the numbers one by one, then a fade-in reveal.
         // No spinning, shaking, flashing or confetti.
         setShow({ ...base, step: "dim", count: null });
-        startDrumroll(3 * CALM_COUNT_MS);
+        startDrumroll(300 + 3 * CALM_COUNT_MS);
         for (const [i, n] of [3, 2, 1].entries()) {
           later(300 + i * CALM_COUNT_MS, () => setShow((s) => s && { ...s, step: "count", count: n }));
         }
         later(300 + 3 * CALM_COUNT_MS, () => {
           land();
           stopDrumroll();
-          winSting();
+          cheer();
           setShow((s) => s && { ...s, step: "reveal", count: null });
           later(CALM_REVEAL_MS, () => settle(plan.key));
         });
@@ -238,9 +238,9 @@ export function useEpicShow({
           for (const at of times) tick(1 - clamp(Math.abs(speed) / 20), TICK_LAG_S - (now - (t0 + at)) / 1000);
           if (Math.abs(speed) < 12) flick();
         };
-        // The drumroll steps back under the ticks, then builds through the crawl.
-        drumrollTo(0.45, 0.3);
-        later(EPIC_SPIN.fastMs, () => drumrollTo(0.6, EPIC_SPIN.crawlMs / 1000));
+        // The drumroll ends as the wheel launches (a whoosh); from here only the ticks.
+        stopDrumroll();
+        whoosh();
         const distance = (plan.to - plan.from) / plan.slice;
         const into = plan.to / plan.slice - Math.floor(plan.to / plan.slice);
         // The crawl: the last few names, but never more than about half a turn.
@@ -262,8 +262,8 @@ export function useEpicShow({
         frame.current = requestAnimationFrame(step);
 
         // 3. It stops on the winner (a timer, not the last frame, so a hidden
-        // tab still lands). The drumroll cuts out, a beat of silence, then the
-        // reveal.
+        // tab still lands). Silence on the final hold, the last tick as it
+        // stops, a beat, then the big hit, the cheer and the reveal.
         later(EPIC_SPIN_MS, () => {
           placeEnd();
           ticks(ticker(performance.now() - t0, distance), 0);
@@ -271,7 +271,7 @@ export function useEpicShow({
           later(PAUSE_MS, () => {
             land();
             bigHit();
-            later(120, winSting);
+            later(350, cheer);
             setShow((s) => s && { ...s, step: "reveal" });
             const f = fx.current;
             if (f) {
