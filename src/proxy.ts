@@ -47,8 +47,9 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Skip static files, images, the service worker and /go short links (plain redirects; no session needed).
-    "/((?!_next/static|_next/image|go/|go$|favicon.ico|icon.svg|sw.js|offline.html|manifest.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|mp3)$).*)",
+    // Skip static files, images, the service worker and /go short links (plain redirects; no session needed),
+    // and the raffle's sounds: only /sounds/<file>.mp3, not any path ending in .mp3.
+    "/((?!_next/static|_next/image|go/|go$|favicon.ico|icon.svg|sw.js|offline.html|manifest.webmanifest|sounds/[^/]+\\.mp3$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
     // Every request that names a Server Action, on ANY path (a page path like
     // /events/x.png would otherwise skip the line above), so the check runs.
     { source: "/:path*", has: [{ type: "header", key: "next-action" }] },

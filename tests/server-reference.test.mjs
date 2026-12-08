@@ -61,3 +61,35 @@ describe("proxy.ts runs the check on every path that names an action", () => {
     assert.match(src, /\{\s*source:\s*"\/:path\*",\s*has:\s*\[\{\s*type:\s*"header",\s*key:\s*"next-action"\s*\}\]\s*\}/);
   });
 });
+
+describe("proxy.ts skips only what needs no session", () => {
+  // Next's own matcher, on the config as written in proxy.ts (a plain literal).
+  globalThis.AsyncLocalStorage ??= require("node:async_hooks").AsyncLocalStorage;
+  const { unstable_doesMiddlewareMatch } = require("next/experimental/testing/server");
+  const src = readFileSync(new URL("../src/proxy.ts", import.meta.url), "utf8");
+  const literal = src.slice(src.indexOf("export const config = ") + "export const config = ".length, src.lastIndexOf("};") + 1);
+  const config = new Function(`return (${literal});`)();
+  const runs = (url, headers) => unstable_doesMiddlewareMatch({ config, nextConfig: {}, url, headers });
+
+  it("skips the raffle's sound files: /sounds/<file>.mp3 only", () => {
+    assert.equal(runs("/sounds/drumroll.mp3"), false);
+    assert.equal(runs("/sounds/big-hit.mp3"), false);
+  });
+  it("still checks every other path ending in .mp3", () => {
+    for (const url of [
+      "/officer/events/123/raffle/456.mp3",
+      "/officer/x.mp3",
+      "/officer/sounds/drumroll.mp3",
+      "/sounds/nested/drumroll.mp3",
+      "/sounds.mp3",
+      "/x.mp3",
+      "/sounds/drumroll.mp3x",
+    ]) {
+      assert.equal(runs(url), true, url);
+    }
+  });
+  it("still checks pages, and a sound path that names a Server Action", () => {
+    assert.equal(runs("/officer/events/123"), true);
+    assert.equal(runs("/sounds/drumroll.mp3", { "next-action": "abc" }), true);
+  });
+});
