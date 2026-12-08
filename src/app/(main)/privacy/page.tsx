@@ -42,7 +42,10 @@ export default function PrivacyPage() {
             <li>
               Your nickname and Roblox username, if you add them. We look up your Roblox user ID to show your avatar.
             </li>
-            <li>Which events you RSVP&apos;d to and checked in to</li>
+            <li>
+              Which events you RSVP&apos;d to and checked in to. If the club&apos;s owner marks you as attended by hand,
+              we note that, and who added it.
+            </li>
             <li>Raffle draws you&apos;re part of. The raffle screen shows only your first name and last initial.</li>
           </ul>
         </Section>

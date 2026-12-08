@@ -38,3 +38,17 @@ export function officerName(p: Named): string {
   const nick = p.nickname?.trim();
   return nick && nick !== name ? `${name} (${nick})` : name;
 }
+
+/**
+ * "Jane D.": the first word of the name and the first letter of the last word,
+ * passing over a trailing Jr/Sr/II/III/IV (same rule as the raffle's
+ * private.raffle_short_name). One word: that word. No name: the uniqname.
+ */
+export function shortName(p: Named): string {
+  const words = p.full_name.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return p.uniqname;
+  let n = words.length;
+  if (n > 2 && /^(jr|sr|ii|iii|iv)\.?$/i.test(words[n - 1])) n -= 1;
+  const initial = n >= 2 ? words[n - 1].match(/\p{L}/u)?.[0] : undefined;
+  return initial ? `${words[0]} ${initial.toUpperCase()}.` : words[0];
+}

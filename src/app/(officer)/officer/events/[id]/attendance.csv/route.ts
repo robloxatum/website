@@ -25,14 +25,15 @@ export async function GET(_request: Request, ctx: RouteContext<"/officer/events/
 
   // Everyone who checked in, then people who RSVP'd but didn't check in.
   const csv = toCsv([
-    ["Name", "Nickname", "Uniqname", "Email", "Roblox username", "Checked in", "Checked in at (Ann Arbor time)", "RSVP"],
+    ["Name", "Nickname", "Uniqname", "Email", "Roblox username", "Checked in", "Checked in at (Ann Arbor time)", "Manual", "RSVP"],
     ...attendees.map((a) => [
       ...person(a.profiles),
       "Yes",
-      formatDateTime(a.checked_in_at),
+      formatDateTime(a.checked_in_at), // for a manual entry, when it was added
+      a.is_manual ? "Yes" : "No",
       rsvped.has(a.user_id) ? "Yes" : "No",
     ]),
-    ...rsvps.filter((r) => !checkedIn.has(r.user_id)).map((r) => [...person(r.profiles), "No", "", "Yes"]),
+    ...rsvps.filter((r) => !checkedIn.has(r.user_id)).map((r) => [...person(r.profiles), "No", "", "", "Yes"]),
   ]);
   const date = data.event.starts_at.slice(0, 10);
   return csvResponse(csv, `attendance-${date}-${data.event.title}.csv`);
