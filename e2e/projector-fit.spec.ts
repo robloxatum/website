@@ -1,5 +1,5 @@
 // 21. Projector views fit one screen: the check-in Present page, the raffle
-//     wheel and the live-question answers view, at phone sizes (390×844, 375×667) and on a laptop. No page
+//     wheel (and its Epic mode) and the live-question answers view, at phone sizes (390×844, 375×667) and on a laptop. No page
 //     scrolling; Exit, the title, the wheel, Spin and the winner message are all
 //     on screen at once. (Safe areas: env(safe-area-inset-*) is 0 here; the
 //     padding uses max(…, env(…)), checked in the class list.)
@@ -132,6 +132,61 @@ test("raffle wheel and reel fit one screen on phones and laptops, idle and with 
   // Safe areas (notch, home bar), including the installed app.
   const shell = await main.locator("> div").first().getAttribute("class");
   for (const side of ["top", "right", "bottom", "left"]) expect(shell).toContain(`env(safe-area-inset-${side})`);
+});
+
+test("raffle Epic mode fits one screen: the switches, the reveal and the settled winner", async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const event = await createEvent({ open: true, title: "Epic Raffle Night at the Union" });
+  for (let i = 0; i < 8; i++) {
+    const u = await createUser({ fullName: `Christopher Number${i}` });
+    expect(await checkInAs(u, event.code)).toBe("ok");
+  }
+  const officerClient = await clientAs(await userByUniqname(SEEDED.officer));
+  const { data: wheelId, error } = await officerClient.rpc("create_raffle_wheel", { p_event_id: event.id, p_name: "Robux gift card" });
+  expect(error).toBeNull();
+
+  // Reduced motion: the calm Epic show (the same layout, quicker to check).
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/raffle/${wheelId}`);
+  const main = page.getByRole("main");
+  await main.getByRole("switch", { name: "Epic" }).click();
+  const bar = () => ({
+    exit: main.getByRole("link", { name: "Exit" }),
+    epic: main.getByRole("switch", { name: "Epic" }),
+    sound: main.getByRole("button", { name: "Sound" }),
+  });
+  const parts = () => ({
+    ...bar(),
+    title: main.getByRole("heading", { level: 1, name: "Robux gift card" }),
+    wheel: page.getByTestId("raffle-wheel"),
+  });
+
+  for (const size of SIZES) {
+    await resize(page, size);
+    const label = `${size.width}×${size.height}`;
+    await fitsOneScreen(page, `${label} epic idle`, { ...parts(), spin: main.getByRole("button", { name: "Spin" }) });
+    await page.screenshot({ path: testInfo.outputPath(`raffle-epic-idle-${label}.png`) });
+  }
+
+  // One draw per size: the reveal (the name huge in the middle), then the
+  // settled winner card with every button on screen.
+  const show = page.getByTestId("epic-show");
+  for (const [i, size] of SIZES.entries()) {
+    await resize(page, size);
+    const label = `${size.width}×${size.height}`;
+    await main.getByRole("button", { name: i === 0 ? "Spin" : "Spin again", exact: true }).click();
+    await expect(show).toHaveAttribute("data-step", "reveal", { timeout: 10_000 });
+    await fitsOneScreen(page, `${label} epic reveal`, { ...bar(), "winner banner": page.getByTestId("epic-winner") });
+    await page.screenshot({ path: testInfo.outputPath(`raffle-epic-reveal-${label}.png`) });
+    await expect(show).toHaveAttribute("data-step", "settled", { timeout: 10_000 });
+    await fitsOneScreen(page, `${label} epic winner`, {
+      ...parts(),
+      winner: main.locator(`button[aria-describedby="reveal-hint"]`),
+      "spin again": main.getByRole("button", { name: "Spin again" }),
+      "draw again": main.getByRole("button", { name: "Not here? Draw again" }),
+    });
+    await page.screenshot({ path: testInfo.outputPath(`raffle-epic-winner-${label}.png`) });
+  }
 });
 
 test("live-question answers view fits one screen; Exit stays on screen with many answers", async ({ page }, testInfo) => {

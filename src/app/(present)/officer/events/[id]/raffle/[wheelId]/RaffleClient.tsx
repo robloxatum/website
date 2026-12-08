@@ -1,16 +1,22 @@
 "use client";
 
-import { RotateCw, Sparkles, UserX, Users } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { Flame, RotateCw, Sparkles, UserX, Users, Volume2, VolumeX } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { button } from "@/components/ui/styles";
 import { reelStrip, wheelTarget, WHEEL_MAX_SLICES, type DrawResult, type Entrant } from "@/lib/raffle";
 import { createClient } from "@/lib/supabase/client";
 import { drawRaffleWinner, revealRaffleWinner, skipAndRedraw, type DrawResponse } from "@/app/(officer)/officer/actions";
+import { useEpicShow, type EpicPlan } from "./EpicShow";
+import { EPIC_KEY, SOUND_KEY, useDevicePref } from "./epicPrefs";
+import { setSoundEnabled, unlockSound } from "./epicSound";
 
 const SPIN_MS = 6000;
 const REEL_MS = 5000;
 const POLL_MS = 10_000;
+// Epic mode: more turns, and a longer reel, for a faster start.
+const EPIC_TURNS = 10;
+const EPIC_REEL_LENGTH = 70;
 
 type Phase = "idle" | "spinning" | "result";
 
@@ -60,6 +66,19 @@ export function RaffleClient({
   const finished = useRef(0);
   const [pending, start] = useTransition();
   const [revealing, startReveal] = useTransition();
+  // Epic mode (and its sound): off by default, remembered on this device.
+  const [epicOn, setEpicOn] = useDevicePref(EPIC_KEY);
+  const [soundOn, setSoundOn] = useDevicePref(SOUND_KEY);
+  // The current draw's Epic spin, if it was one.
+  const [epicPlan, setEpicPlan] = useState<EpicPlan | null>(null);
+  const rotationRef = useRef(rotation);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const shakeRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    rotationRef.current = rotation;
+  }, [rotation]);
+  useEffect(() => setSoundEnabled(soundOn), [soundOn]);
 
   const refreshEntrants = useCallback(async () => {
     const { data } = await createClient().rpc("raffle_entrants", { p_wheel_id: wheelId });
@@ -114,11 +133,28 @@ export function RaffleClient({
     [refreshEntrants],
   );
 
+  const epic = useEpicShow({ stageRef, shakeRef, onLand: finish });
+  // Start the show once the wheel (or the new reel) is on the page, before
+  // it's painted. Once per draw: coming Back to this page (Next shows it again
+  // from an <Activity>) re-runs this, and must not replay it.
+  const played = useRef(0);
+  useLayoutEffect(() => {
+    if (!epicPlan || played.current === epicPlan.key) return;
+    played.current = epicPlan.key;
+    epic.play(epicPlan);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [epicPlan]);
+
   const shown = phase === "idle" ? entrants : pool;
   const asReel = shown.length > WHEEL_MAX_SLICES;
+  // During an Epic spin the show moves the wheel/reel, not React.
+  const manual = !!epicPlan && phase === "spinning";
 
   function run(action: () => Promise<DrawResponse>, isRedraw: boolean) {
     setError(null);
+    // Audio may only start from a click (only if the sound is on).
+    unlockSound();
+    const epicNow = epicOn;
     start(async () => {
       const res = await action();
       if (!res.draw || !res.pool) {
@@ -139,6 +175,25 @@ export function RaffleClient({
       setDraw(won);
       setFullName(null);
       setSpinKey(key);
+      if (epicNow) {
+        // Epic: the show lands on the same server winner, then calls finish.
+        let plan: EpicPlan;
+        if (drawn.length > WHEEL_MAX_SLICES) {
+          const s = reelStrip(drawn.map((e) => e.name), won.name, EPIC_REEL_LENGTH);
+          setStrip(s);
+          plan = { kind: "reel", distance: s.winnerAt - 2, key, reduced, winner: won.name };
+        } else {
+          const from = rotationRef.current;
+          const to = wheelTarget(from, index, drawn.length, reduced ? 0 : EPIC_TURNS, jitter);
+          rotationRef.current = to;
+          setRotation(to);
+          plan = { kind: "wheel", from, to, slice: 360 / drawn.length, key, reduced, winner: won.name };
+        }
+        setEpicPlan(plan);
+        setPhase("spinning");
+        return;
+      }
+      setEpicPlan(null);
       if (drawn.length > WHEEL_MAX_SLICES) {
         setStrip(reelStrip(drawn.map((e) => e.name), won.name));
       } else {
@@ -170,106 +225,165 @@ export function RaffleClient({
     });
   };
 
-  const busy = pending || phase === "spinning";
+  const busy = pending || phase === "spinning" || epic.active;
+  const epicResult = !!epicPlan && phase === "result";
 
   return (
-    <ProjectorShell exitHref={`/officer/events/${eventId}`}>
-      <div className="mt-2 shrink-0 text-center sm:mt-4">
-        <h1 className="text-2xl leading-tight break-words text-maize sm:text-5xl">{wheelName}</h1>
-        <p className="mt-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm text-fg-2 sm:text-2xl">
-          {eventTitle && <span>{eventTitle}</span>}
-          <span className="inline-flex items-center gap-1.5 font-semibold text-fg">
-            <Users aria-hidden="true" className="size-4 text-maize sm:size-6" />
-            <span data-testid="entrant-count">{entrants.length}</span> in the draw
-          </span>
-        </p>
-      </div>
-
-      {/* The wheel takes whatever is left (phones: between the title and the
-          buttons; wide screens: beside them), sized to the smaller side. */}
-      <div className="mt-3 flex min-h-0 flex-1 flex-col items-center gap-3 sm:mt-6 sm:gap-6 lg:flex-row lg:gap-12">
-        <div className="flex min-h-32 w-full flex-1 items-center justify-center pt-3 [container-type:size] lg:h-full">
-          {asReel ? (
-            <Reel
-              key={spinKey}
-              names={shown.map((e) => e.name)}
-              strip={phase === "idle" ? null : strip}
-              animate={phase === "spinning" && !reduced}
-              onDone={() => finish(spinKey)}
-            />
-          ) : (
-            <Wheel
-              entrants={shown}
-              rotation={rotation}
-              animate={!reduced}
-              onDone={() => finish(spinKey)}
-            />
+    <ProjectorShell
+      exitHref={`/officer/events/${eventId}`}
+      actions={
+        <>
+          {epicOn && (
+            <button
+              type="button"
+              aria-pressed={soundOn}
+              onClick={() => {
+                setSoundEnabled(!soundOn);
+                if (!soundOn) unlockSound();
+                setSoundOn(!soundOn);
+              }}
+              className={button({ variant: "secondary", size: "sm" })}
+            >
+              {soundOn ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+              <span className="max-sm:sr-only">Sound</span>
+            </button>
           )}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={epicOn}
+            disabled={busy}
+            title={busy ? "Can't change during a spin" : undefined}
+            onClick={() => setEpicOn(!epicOn)}
+            className={button({ variant: "secondary", size: "sm", className: epicOn ? "border-maize/70 text-maize" : "" })}
+          >
+            <Flame aria-hidden="true" />
+            <span className="max-sm:sr-only">Epic</span>
+            <span aria-hidden="true" className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${epicOn ? "bg-maize" : "bg-white/15"}`}>
+              <span
+                className={`absolute top-0.5 left-0.5 size-4 rounded-full transition-transform ${epicOn ? "translate-x-4 bg-navy" : "bg-fg"}`}
+              />
+            </span>
+          </button>
+        </>
+      }
+    >
+      {epic.overlay}
+      <div ref={shakeRef} className="flex min-h-0 flex-1 flex-col">
+        <div className="mt-2 shrink-0 text-center sm:mt-4">
+          <h1 className="text-2xl leading-tight break-words text-maize sm:text-5xl">{wheelName}</h1>
+          <p className="mt-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm text-fg-2 sm:text-2xl">
+            {eventTitle && <span>{eventTitle}</span>}
+            <span className="inline-flex items-center gap-1.5 font-semibold text-fg">
+              <Users aria-hidden="true" className="size-4 text-maize sm:size-6" />
+              <span data-testid="entrant-count">{entrants.length}</span> in the draw
+            </span>
+          </p>
         </div>
 
-        <div className="flex w-full max-w-xl shrink-0 flex-col items-center gap-3 text-center sm:gap-5 lg:self-center">
-          <div aria-live="polite" className="w-full">
-            {phase === "result" && draw && (
-              <div className="animate-pop rounded-3xl border border-maize/50 bg-maize/10 px-4 py-3 sm:px-6 sm:py-8">
-                <p className="flex items-center justify-center gap-2 text-sm font-semibold tracking-[0.2em] text-fg-2 uppercase sm:text-2xl">
-                  <Sparkles aria-hidden="true" className="size-4 text-maize sm:size-6" />
-                  Winner
-                </p>
-                <button
-                  type="button"
-                  onClick={reveal}
-                  disabled={revealing}
-                  aria-describedby="reveal-hint"
-                  className="mt-1 rounded-xl px-3 font-display text-4xl leading-tight font-extrabold break-words text-maize hover:bg-white/5 sm:mt-2 sm:text-7xl"
-                >
-                  {draw.name}
-                </button>
-                {fullName ? (
-                  <p className="mt-1 text-xl font-semibold break-words text-fg sm:mt-2 sm:text-4xl" data-testid="full-name">
-                    {fullName}
-                  </p>
-                ) : (
-                  <p id="reveal-hint" className="mt-1 text-xs text-fg-3 sm:mt-2 sm:text-sm">
-                    {revealing ? "Loading…" : "Click the name to show their full name"}
-                  </p>
-                )}
-              </div>
+        {/* The wheel takes whatever is left (phones: between the title and the
+            buttons; wide screens: beside them), sized to the smaller side. */}
+        <div className="mt-3 flex min-h-0 flex-1 flex-col items-center gap-3 sm:mt-6 sm:gap-6 lg:flex-row lg:gap-12">
+          <div ref={stageRef} className="flex min-h-32 w-full flex-1 items-center justify-center pt-3 [container-type:size] lg:h-full">
+            {asReel ? (
+              <Reel
+                key={spinKey}
+                names={shown.map((e) => e.name)}
+                strip={phase === "idle" ? null : strip}
+                animate={phase === "spinning" && !reduced && !manual}
+                manual={manual}
+                onDone={() => finish(spinKey)}
+              />
+            ) : (
+              <Wheel
+                entrants={shown}
+                rotation={rotation}
+                animate={!reduced && !epicPlan}
+                manual={manual}
+                epic={epicOn}
+                onDone={() => finish(spinKey)}
+              />
             )}
-            {phase === "spinning" && <p className="font-display text-2xl font-bold text-fg sm:text-4xl">Spinning…</p>}
           </div>
 
-          {phase === "result" && draw ? (
-            <div className="flex w-full flex-wrap justify-center gap-2 sm:gap-3">
-              <button type="button" onClick={spin} disabled={busy || entrants.length === 0} className={button({ size: "lg", className: "flex-1 sm:flex-none" })}>
-                <RotateCw aria-hidden="true" />
-                Spin again
-              </button>
-              <button type="button" onClick={redraw} disabled={busy} className={button({ variant: "secondary", size: "lg", className: "flex-1 sm:flex-none" })}>
-                <UserX aria-hidden="true" />
-                Not here? Draw again
-              </button>
+          <div className="flex w-full max-w-xl shrink-0 flex-col items-center gap-3 text-center sm:gap-5 lg:self-center">
+            <div aria-live="polite" className="w-full">
+              {phase === "result" && draw && (
+                <div
+                  className={`animate-pop rounded-3xl border px-4 py-3 sm:px-6 sm:py-8 ${
+                    epicResult
+                      ? "relative isolate overflow-hidden border-maize bg-maize/15 shadow-[0_0_0_2px_rgb(240_196_19/0.6),0_0_50px_6px_rgb(240_196_19/0.3)]"
+                      : "border-maize/50 bg-maize/10"
+                  }`}
+                  data-testid={epicResult ? "epic-result" : undefined}
+                >
+                  {epicResult && (
+                    // Slow gold rays behind the winner (inside the card: they never change its size).
+                    <div
+                      aria-hidden="true"
+                      className="absolute top-1/2 left-1/2 -z-10 size-[250%] -translate-1/2 animate-[epic-spin_24s_linear_infinite] opacity-50 [background:repeating-conic-gradient(from_0deg,rgb(240_196_19/0.22)_0deg_8deg,transparent_8deg_24deg)]"
+                    />
+                  )}
+                  <p className="flex items-center justify-center gap-2 text-sm font-semibold tracking-[0.2em] text-fg-2 uppercase sm:text-2xl">
+                    <Sparkles aria-hidden="true" className="size-4 text-maize sm:size-6" />
+                    Winner
+                  </p>
+                  <button
+                    type="button"
+                    onClick={reveal}
+                    disabled={revealing}
+                    aria-describedby="reveal-hint"
+                    className="mt-1 rounded-xl px-3 font-display text-4xl leading-tight font-extrabold break-words text-maize hover:bg-white/5 sm:mt-2 sm:text-7xl"
+                  >
+                    {draw.name}
+                  </button>
+                  {fullName ? (
+                    <p className="mt-1 text-xl font-semibold break-words text-fg sm:mt-2 sm:text-4xl" data-testid="full-name">
+                      {fullName}
+                    </p>
+                  ) : (
+                    <p id="reveal-hint" className="mt-1 text-xs text-fg-3 sm:mt-2 sm:text-sm">
+                      {revealing ? "Loading…" : "Click the name to show their full name"}
+                    </p>
+                  )}
+                </div>
+              )}
+              {phase === "spinning" && <p className="font-display text-2xl font-bold text-fg sm:text-4xl">Spinning…</p>}
             </div>
-          ) : (
-            phase === "idle" && (
-              <button
-                type="button"
-                onClick={spin}
-                disabled={busy || entrants.length === 0}
-                className={button({ size: "lg", className: "min-w-48 text-xl" })}
-              >
-                <RotateCw aria-hidden="true" />
-                {pending ? "Drawing…" : "Spin"}
-              </button>
-            )
-          )}
-          {phase === "idle" && entrants.length === 0 && (
-            <p className="text-base text-fg-2 sm:text-lg">Nobody to draw yet. Members who check in to this event show up here.</p>
-          )}
-          {error && (
-            <p role="alert" className="text-base font-semibold text-bad sm:text-lg">
-              {error}
-            </p>
-          )}
+
+            {phase === "result" && draw ? (
+              <div className="flex w-full flex-wrap justify-center gap-2 sm:gap-3">
+                <button type="button" onClick={spin} disabled={busy || entrants.length === 0} className={button({ size: "lg", className: "flex-1 sm:flex-none" })}>
+                  <RotateCw aria-hidden="true" />
+                  Spin again
+                </button>
+                <button type="button" onClick={redraw} disabled={busy} className={button({ variant: "secondary", size: "lg", className: "flex-1 sm:flex-none" })}>
+                  <UserX aria-hidden="true" />
+                  Not here? Draw again
+                </button>
+              </div>
+            ) : (
+              phase === "idle" && (
+                <button
+                  type="button"
+                  onClick={spin}
+                  disabled={busy || entrants.length === 0}
+                  className={button({ size: "lg", className: "min-w-48 text-xl" })}
+                >
+                  <RotateCw aria-hidden="true" />
+                  {pending ? "Drawing…" : "Spin"}
+                </button>
+              )
+            )}
+            {phase === "idle" && entrants.length === 0 && (
+              <p className="text-base text-fg-2 sm:text-lg">Nobody to draw yet. Members who check in to this event show up here.</p>
+            )}
+            {error && (
+              <p role="alert" className="text-base font-semibold text-bad sm:text-lg">
+                {error}
+              </p>
+            )}
+          </div>
         </div>
       </div>
     </ProjectorShell>
@@ -298,11 +412,17 @@ function Wheel({
   entrants,
   rotation,
   animate,
+  manual = false,
+  epic = false,
   onDone,
 }: {
   entrants: Entrant[];
   rotation: number;
   animate: boolean;
+  /** An Epic spin is turning it: leave the rotation alone. */
+  manual?: boolean;
+  /** Epic mode: the motion-blur layer for full speed. */
+  epic?: boolean;
   onDone: () => void;
 }) {
   const n = entrants.length;
@@ -315,7 +435,12 @@ function Wheel({
   return (
     <div className="relative size-[min(100cqw,calc(100cqh-0.75rem),720px)]">
       {/* Pointer */}
-      <svg aria-hidden="true" viewBox="0 0 40 40" className="absolute -top-3 left-1/2 z-10 size-[clamp(2rem,12cqmin,4rem)] -translate-x-1/2 drop-shadow-lg">
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 40 40"
+        data-epic-pointer
+        className="absolute -top-3 left-1/2 z-10 size-[clamp(2rem,12cqmin,4rem)] origin-[50%_15%] -translate-x-1/2 drop-shadow-lg"
+      >
         <path d="M4 4 H36 L20 36 Z" fill="#f0c413" stroke="#081f40" strokeWidth="3" strokeLinejoin="round" />
       </svg>
       <svg
@@ -323,11 +448,13 @@ function Wheel({
         viewBox="-104 -104 208 208"
         className="size-full drop-shadow-[0_30px_60px_rgb(0_0_0/0.6)]"
         data-testid="raffle-wheel"
+        data-epic-target
       >
         <circle r="103" fill="#081f40" stroke="#f0c413" strokeWidth="2" />
         <g
+          data-epic-spin
           style={{
-            transform: `rotate(${rotation}deg)`,
+            transform: manual ? undefined : `rotate(${rotation}deg)`,
             transition: animate ? `transform ${SPIN_MS}ms cubic-bezier(0.12, 0.7, 0.1, 1)` : "none",
           }}
           onTransitionEnd={(e) => e.propertyName === "transform" && onDone()}
@@ -368,6 +495,20 @@ function Wheel({
         <circle r="13" fill="#081f40" stroke="#f0c413" strokeWidth="3" />
         <circle r="4" fill="#f0c413" />
       </svg>
+      {epic && n > 1 && (
+        // At full speed the slices blur into rings of color: this layer fades
+        // in over the wheel (only its opacity changes, so it's cheap to draw).
+        <div
+          aria-hidden="true"
+          data-epic-blur
+          className="pointer-events-none absolute inset-[1.92%] rounded-full opacity-0"
+          style={{
+            background: `radial-gradient(circle, #081f40 0 12%, transparent 13%), conic-gradient(${entrants
+              .map((_, i) => `${sliceColor(i, n).fill} ${((i + 0.5) * slice).toFixed(2)}deg`)
+              .join(", ")}, ${sliceColor(0, n).fill} 360deg)`,
+          }}
+        />
+      )}
       <p className="sr-only">{n === 0 ? "The wheel is empty." : `${n} names on the wheel.`}</p>
     </div>
   );
@@ -381,11 +522,14 @@ function Reel({
   names,
   strip,
   animate,
+  manual = false,
   onDone,
 }: {
   names: string[];
   strip: { items: string[]; winnerAt: number } | null;
   animate: boolean;
+  /** An Epic spin is moving it: leave its position alone. */
+  manual?: boolean;
   onDone: () => void;
 }) {
   const items = strip?.items ?? names.slice(0, 5);
@@ -395,15 +539,21 @@ function Reel({
     <div
       className="relative h-[calc(var(--row)*5)] w-[min(100cqw,640px)] overflow-hidden rounded-3xl border border-line bg-bg-2 [--row:min(4.5rem,calc((100cqh-0.75rem)/5))] sm:[--row:min(6rem,calc((100cqh-0.75rem)/5))]"
       data-testid="raffle-reel"
+      data-epic-target
     >
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[calc(var(--row)*2)] z-10 h-(--row) border-y-4 border-maize bg-maize/10" />
+      <div
+        aria-hidden="true"
+        data-epic-pointer
+        className="pointer-events-none absolute inset-x-0 top-[calc(var(--row)*2)] z-10 h-(--row) border-y-4 border-maize bg-maize/10"
+      />
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(to_bottom,var(--color-bg-2)_0%,transparent_30%,transparent_70%,var(--color-bg-2)_100%)]" />
       <ul
         aria-hidden="true"
+        data-epic-spin
         style={
           {
             "--reel-to": to,
-            transform: animate ? undefined : `translateY(${to})`,
+            transform: animate || manual ? undefined : `translateY(${to})`,
             animation: animate ? `raffle-reel ${REEL_MS}ms cubic-bezier(0.15, 0.75, 0.1, 1) forwards` : undefined,
           } as React.CSSProperties
         }

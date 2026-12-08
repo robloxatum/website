@@ -4,7 +4,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { cleanWheelName, reelStrip, sliceAtPointer, wheelNameError, wheelTarget, WHEEL_NAME_MAX } from "../src/lib/raffle.ts";
+import {
+  cleanWheelName,
+  EPIC_HOLD_BEFORE,
+  EPIC_SPIN,
+  EPIC_SPIN_MS,
+  epicSpinAt,
+  reelStrip,
+  sliceAtPointer,
+  wheelNameError,
+  wheelTarget,
+  WHEEL_NAME_MAX,
+} from "../src/lib/raffle.ts";
 
 describe('"First L." (private.raffle_short_name, from the migration)', () => {
   let db;
@@ -84,5 +95,53 @@ describe("the reel stops on the winner", () => {
     const { items, winnerAt } = reelStrip([], "Solo S.", 5);
     assert.deepEqual(items, Array(8).fill("Solo S."));
     assert.equal(winnerAt, 5);
+  });
+});
+
+describe("the Epic spin", () => {
+  const holdAt = EPIC_SPIN.fastMs + EPIC_SPIN.crawlMs + EPIC_SPIN.holdMs / 2;
+
+  for (const count of [1, 2, 3, 8, 12, 30]) {
+    it(`${count} slices: lands on the winner, near-stops on the name before, never goes backwards`, () => {
+      for (let index = 0; index < count; index++) {
+        for (const from of [0, 17, 2160 + 123.4]) {
+          for (const jitter of [-0.5, 0, 0.5]) {
+            const slice = 360 / count;
+            const to = wheelTarget(from, index, count, 10, jitter);
+            const into = to / slice - Math.floor(to / slice);
+            const rot = (t) => from + epicSpinAt(t, (to - from) / slice, into).pos * slice;
+            assert.equal(rot(0), from);
+            assert.ok(Math.abs(rot(EPIC_SPIN_MS) - to) < 1e-6, "ends exactly where the server's winner is");
+            assert.equal(sliceAtPointer(rot(EPIC_SPIN_MS + 500), count), index);
+            assert.equal(sliceAtPointer(rot(holdAt), count), (index + 1) % count, "the near-stop is on the name before the winner");
+            let last = -Infinity;
+            for (let t = 0; t <= EPIC_SPIN_MS; t += 10) {
+              const r = rot(t);
+              assert.ok(r >= last - 1e-9, `forwards at ${t}ms`);
+              last = r;
+            }
+          }
+        }
+      }
+    });
+  }
+
+  it("is fast at the start and crawls past the last few names", () => {
+    const distance = 300; // 30 slices, 10 turns
+    const start = epicSpinAt(0, distance, 0.5);
+    assert.ok(start.speed > 100, `full speed: ${start.speed} slots/s`);
+    // The last 3 slots before the near-stop take more than a second and a half.
+    const hold = distance - 0.5 - EPIC_HOLD_BEFORE;
+    let t = 0;
+    while (epicSpinAt(t, distance, 0.5).pos < hold - 3) t += 10;
+    assert.ok(EPIC_SPIN.fastMs + EPIC_SPIN.crawlMs - t > 1500, `crawl took ${EPIC_SPIN.fastMs + EPIC_SPIN.crawlMs - t}ms`);
+  });
+
+  it("reel: stops on row winnerAt, the row before it during the near-stop", () => {
+    const { winnerAt } = reelStrip(["A B."], "A B.", 70);
+    const distance = winnerAt - 2; // the middle of five rows
+    const middle = (t) => Math.floor(epicSpinAt(t, distance, 0.5).pos + 0.5) + 2;
+    assert.equal(middle(EPIC_SPIN_MS), winnerAt);
+    assert.equal(middle(holdAt), winnerAt - 1);
   });
 });
