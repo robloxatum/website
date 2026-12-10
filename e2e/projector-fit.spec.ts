@@ -1,5 +1,6 @@
 // 21. Projector views fit one screen: the check-in Present page, the raffle
-//     wheel (and its Epic mode) and the live-question answers view, at phone sizes (390×844, 375×667) and on a laptop. No page
+//     wheel (and its Epic mode), the live-question answers view (and its word
+//     cloud) and the poll results view, at phone sizes (390×844, 375×667) and on a laptop. No page
 //     scrolling; Exit, the title, the wheel, Spin and the winner message are all
 //     on screen at once. (Safe areas: env(safe-area-inset-*) is 0 here; the
 //     padding uses max(…, env(…)), checked in the class list.)
@@ -258,6 +259,120 @@ test("live-question answers view fits one screen; Exit stays on screen with many
       "last answer": onScreen.getByRole("listitem").last(),
     });
     await page.screenshot({ path: testInfo.outputPath(`answers-${label}.png`) });
+  }
+  const shell = await main.locator("> div").first().getAttribute("class");
+  for (const side of ["top", "right", "bottom", "left"]) expect(shell).toContain(`env(safe-area-inset-${side})`);
+});
+
+test("answers word cloud fits one screen, built from answers that aren't hidden", async ({ page }, testInfo) => {
+  const event = await createEvent({ open: true, title: "Cloud Night" });
+  const officerClient = await clientAs(await userByUniqname(SEEDED.officer));
+  const { data: questionId } = await officerClient.rpc("ask_event_question", { p_event_id: event.id, p_text: "One word for this club?" });
+  const texts = [
+    "Obby", "obby builders", "Fun obby", "Creative", "creative people", "Friendly", "Lava", "Scripting", "Tycoons rule",
+    "Racing", "Obby forever", "Supercalifragilisticexpialidocious", "Hidden secret",
+  ];
+  for (const [i, text] of texts.entries()) {
+    const u = await createUser({ fullName: `Cloud Person${i}` });
+    expect(await checkInAs(u, event.code)).toBe("ok");
+    expect((await (await clientAs(u)).rpc("answer_event_question", { p_question_id: questionId, p_text: text })).error).toBeNull();
+  }
+  const { data: answers } = await officerClient.rpc("list_question_answers", { p_question_id: questionId });
+  const secret = (answers as { id: string; text: string }[]).find((a) => a.text === "Hidden secret")!;
+  await officerClient.rpc("hide_question_answer", { p_answer_id: secret.id });
+
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/answers`);
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "Word cloud" }).click();
+  const cloud = main.getByRole("list", { name: "Word cloud" });
+  // Bigger = more common; hidden answers are left out.
+  await expect(cloud.getByRole("listitem").filter({ hasText: /^obby$/ })).toHaveAttribute("data-count", "4");
+  await expect(cloud.getByRole("listitem").filter({ hasText: /^creative$/ })).toHaveAttribute("data-count", "2");
+  await expect(cloud).not.toContainText("secret");
+  const size = (w: string) => cloud.getByRole("listitem").filter({ hasText: new RegExp(`^${w}$`) }).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(await size("obby")).toBeGreaterThan(await size("lava"));
+
+  for (const s of SIZES) {
+    await resize(page, s);
+    const label = `${s.width}×${s.height}`;
+    await fitsOneScreen(page, `${label} word cloud`, {
+      exit: main.getByRole("link", { name: "Exit" }),
+      question: main.getByRole("heading", { level: 1 }),
+      toggle: main.getByRole("button", { name: "Word cloud" }),
+      "top word": cloud.getByRole("listitem").filter({ hasText: /^obby$/ }),
+      "long word": cloud.getByRole("listitem").filter({ hasText: /^supercalifragilisticexpialidocious$/ }),
+    });
+    await page.screenshot({ path: testInfo.outputPath(`word-cloud-${label}.png`) });
+  }
+});
+
+test("poll results view fits one screen: 8 options, hidden and shown, and a revealed quiz", async ({ page }, testInfo) => {
+  const event = await createEvent({ open: true, title: "Poll Projector Night" });
+  const officerClient = await clientAs(await userByUniqname(SEEDED.officer));
+  const options = [
+    "A really long option name that goes on for a while", "Tycoon", "Horror escape room", "Racing",
+    "Tower defense", "Simulator", "Roleplay town with friends", "Something else entirely",
+  ];
+  const { data: pollId, error } = await officerClient.rpc("create_event_poll", {
+    p_event_id: event.id,
+    p_question: "Which kind of game should the club build together next semester? Pick the one you'd play most",
+    p_kind: "quiz",
+    p_options: options,
+    p_correct: 7,
+  });
+  expect(error).toBeNull();
+  expect((await officerClient.rpc("open_event_poll", { p_poll_id: pollId })).error).toBeNull();
+  for (let i = 0; i < 6; i++) {
+    const u = await createUser({ fullName: `Poll Person${i}` });
+    expect(await checkInAs(u, event.code)).toBe("ok");
+    const c = await clientAs(u);
+    const mine = ((await c.rpc("my_open_polls")).data as { options: { id: string }[] }[])[0];
+    expect((await c.rpc("vote_event_poll", { p_poll_id: pollId, p_option_ids: [mine.options[i % 3].id] })).error).toBeNull();
+  }
+
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/polls/${pollId}`);
+  const main = page.getByRole("main");
+  const bar = () => ({
+    exit: main.getByRole("link", { name: "Exit" }),
+    question: main.getByRole("heading", { level: 1 }),
+  });
+  const opts = main.getByRole("list", { name: "Options" });
+  await expect(opts.getByRole("listitem")).toHaveCount(8);
+  for (const s of SIZES) {
+    await resize(page, s);
+    const label = `${s.width}×${s.height}`;
+    await main.getByTestId("poll-body").evaluate((el) => el.scrollTo(0, 0));
+    await fitsOneScreen(page, `${label} poll hidden`, {
+      ...bar(),
+      "show results": main.getByRole("button", { name: "Show results" }),
+      "reveal answer": main.getByRole("button", { name: "Reveal answer" }),
+      "first option": opts.getByRole("listitem").first(),
+    });
+    await opts.getByRole("listitem").last().scrollIntoViewIfNeeded();
+    await fitsOneScreen(page, `${label} poll hidden scrolled`, { ...bar(), "last option": opts.getByRole("listitem").last() });
+    await page.screenshot({ path: testInfo.outputPath(`poll-hidden-${label}.png`) });
+  }
+
+  await main.getByRole("button", { name: "Show results" }).click();
+  await main.getByRole("button", { name: "Reveal answer" }).click();
+  const results = main.getByRole("list", { name: "Results" });
+  await expect(results.locator("[data-correct]")).toContainText("Roleplay town with friends");
+  for (const s of SIZES) {
+    await resize(page, s);
+    const label = `${s.width}×${s.height}`;
+    await main.getByTestId("poll-body").evaluate((el) => el.scrollTo(0, 0));
+    await fitsOneScreen(page, `${label} poll results`, {
+      ...bar(),
+      "hide results": main.getByRole("button", { name: "Hide results" }),
+      "first bar": results.getByRole("listitem").first(),
+    });
+    await main.getByTestId("voter-count").scrollIntoViewIfNeeded();
+    await fitsOneScreen(page, `${label} poll results scrolled`, {
+      ...bar(),
+      "last bar": results.getByRole("listitem").last(),
+      voters: main.getByTestId("voter-count"),
+    });
+    await page.screenshot({ path: testInfo.outputPath(`poll-results-${label}.png`) });
   }
   const shell = await main.locator("> div").first().getAttribute("class");
   for (const side of ["top", "right", "bottom", "left"]) expect(shell).toContain(`env(safe-area-inset-${side})`);

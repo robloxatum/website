@@ -3295,6 +3295,683 @@ begin
 end $$;
 reset role;
 
+-------------------------------------------------------------------------------
+-- Live polls: officers create, open, close, reveal and delete; members checked
+-- in to that event vote once; the database checks every pick; votes are
+-- anonymous to everyone (who voted and what was picked are separate tables
+-- with no grants); results are counts, for officers only; live updates are
+-- empty; nothing about a quiz's answer reaches members before the reveal.
+-------------------------------------------------------------------------------
+
+-- Setup (as the test runner): b1 officer; b2, b3, b4 checked in to "Poll
+-- night"; b5 checked in to another event only; b6 not checked in anywhere.
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-0000000000b1', 'pollofficer@umich.edu', '{"full_name":"Polly Officer"}'),
+  ('00000000-0000-0000-0000-0000000000b2', 'pollvotera@umich.edu',  '{"full_name":"Ava Voter"}'),
+  ('00000000-0000-0000-0000-0000000000b3', 'pollvoterb@umich.edu',  '{"full_name":"Bo Voter"}'),
+  ('00000000-0000-0000-0000-0000000000b4', 'pollvoterc@umich.edu',  '{"full_name":"Cy Voter"}'),
+  ('00000000-0000-0000-0000-0000000000b5', 'pollelse@umich.edu',    '{"full_name":"Del Elsewhere"}'),
+  ('00000000-0000-0000-0000-0000000000b6', 'pollabsent@umich.edu',  '{"full_name":"Eli Absent"}');
+insert into auth.identities (user_id, provider, provider_id, identity_data)
+select u.id, 'google', u.id::text, u.raw_user_meta_data || jsonb_build_object('email', u.email)
+  from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
+update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-0000000000b1';
+do $$
+declare v_e uuid; v_f uuid;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Poll night', now() - interval '1 hour', now() + interval '1 hour') returning id into v_e;
+  insert into public.events (title, starts_at, ends_at) values ('Other poll night', now() - interval '1 hour', now() + interval '1 hour') returning id into v_f;
+  insert into public.attendance (event_id, user_id) values
+    (v_e, '00000000-0000-0000-0000-0000000000b2'),
+    (v_e, '00000000-0000-0000-0000-0000000000b3'),
+    (v_e, '00000000-0000-0000-0000-0000000000b4'),
+    (v_f, '00000000-0000-0000-0000-0000000000b5');
+  perform set_config('test.p_event', v_e::text, true);
+  perform set_config('test.p_other', v_f::text, true);
+end $$;
+
+-- The tables themselves: random ids, no time on votes or voters, no grants.
+do $$ begin
+  assert (select column_default from information_schema.columns
+           where table_schema = 'public' and table_name = 'poll_votes' and column_name = 'id') = 'gen_random_uuid()'
+     and (select column_default from information_schema.columns
+           where table_schema = 'public' and table_name = 'poll_voters' and column_name = 'id') = 'gen_random_uuid()',
+    'polls: vote and voter ids are random UUIDs, not sequential';
+  assert (select data_type from information_schema.columns
+           where table_schema = 'public' and table_name = 'poll_votes' and column_name = 'id') = 'uuid',
+    'polls: vote ids are uuids';
+  assert not exists (select 1 from information_schema.columns
+                      where table_schema = 'public' and table_name in ('poll_votes', 'poll_voters')
+                        and data_type like 'timestamp%'),
+    'polls: votes and voters have no timestamp';
+  assert (select array_agg(column_name::text order by column_name) from information_schema.columns
+           where table_schema = 'public' and table_name = 'poll_votes') = array['id', 'option_id', 'poll_id'],
+    'polls: a vote is only (id, poll, option): no voter';
+  assert (select array_agg(column_name::text order by column_name) from information_schema.columns
+           where table_schema = 'public' and table_name = 'poll_voters') = array['id', 'poll_id', 'user_id'],
+    'polls: a voter row is only (id, poll, member): no pick';
+  assert not has_table_privilege('authenticated', 'public.poll_votes', 'select')
+     and not has_table_privilege('anon', 'public.poll_votes', 'select')
+     and not has_table_privilege('authenticated', 'public.poll_voters', 'select')
+     and not has_table_privilege('anon', 'public.poll_voters', 'select')
+     and not has_table_privilege('authenticated', 'public.poll_votes', 'insert')
+     and not has_table_privilege('authenticated', 'public.poll_voters', 'insert'),
+    'polls: the API roles have no access to votes or voters';
+  assert not has_table_privilege('anon', 'public.event_polls', 'select')
+     and not has_table_privilege('anon', 'public.event_poll_options', 'select'),
+    'polls: signed-out users have no access to polls';
+end $$;
+
+-- Officer: create (every rule), open, one open poll per event.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b1","email":"pollofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_e uuid := current_setting('test.p_event')::uuid;
+  v_single uuid; v_multi uuid; v_rating uuid; v_quiz uuid; v_any uuid;
+begin
+  v_single := public.create_event_poll(v_e, E'  Best   map \t tonight? ', 'single', array[' Obby ', 'Tycoon', 'Horror']);
+  assert (select question from public.event_polls where id = v_single) = 'Best map tonight?', 'polls: the question is tidied';
+  assert (select status = 'draft' and opened_at is null and closed_at is null from public.event_polls where id = v_single),
+    'polls: a new poll is a draft';
+  assert (select created_by from public.event_polls where id = v_single) = '00000000-0000-0000-0000-0000000000b1', 'polls: created_by is the officer';
+  assert (select array_agg(text order by position) from public.event_poll_options where poll_id = v_single) = array['Obby', 'Tycoon', 'Horror'],
+    'polls: options are tidied and kept in order';
+
+  v_multi := public.create_event_poll(v_e, 'Which snacks?', 'multiple', array['Chips', 'Pizza', 'Fruit', 'Cookies'], 2);
+  v_any := public.create_event_poll(v_e, 'Any games?', 'multiple', array['A', 'B', 'C']);
+  assert (select max_picks from public.event_polls where id = v_any) is null, 'polls: Multiple with no max is any number';
+  v_rating := public.create_event_poll(v_e, 'Rate tonight', 'rating');
+  assert (select array_agg(text order by position) from public.event_poll_options where poll_id = v_rating)
+       = array['1 star', '2 stars', '3 stars', '4 stars', '5 stars'],
+    'polls: rating polls get 5 options automatically';
+  v_quiz := public.create_event_poll(v_e, 'What year did Roblox launch?', 'quiz', array['2004', '2006', '2010'], null, 2);
+  assert (select correct_position from public.event_polls where id = v_quiz) = 2, 'polls: the quiz stores its correct option';
+
+  perform set_config('test.p_single', v_single::text, true);
+  perform set_config('test.p_multi', v_multi::text, true);
+  perform set_config('test.p_any', v_any::text, true);
+  perform set_config('test.p_rating', v_rating::text, true);
+  perform set_config('test.p_quiz', v_quiz::text, true);
+
+  -- Every refusal, with a clear message.
+  begin perform public.create_event_poll(v_e, '   ', 'single', array['A', 'B']);
+    raise exception 'FAIL polls: blank question accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.create_event_poll(v_e, repeat('q', 141), 'single', array['A', 'B']);
+    raise exception 'FAIL polls: 141-character question accepted';
+  exception when invalid_parameter_value then null; end;
+  perform public.create_event_poll(current_setting('test.p_other')::uuid, repeat('q', 140), 'single', array[repeat('o', 60), 'B']); -- limits are fine
+  begin perform public.create_event_poll(v_e, 'Q?', 'single', array['A', repeat('o', 61)]);
+    raise exception 'FAIL polls: 61-character option accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.create_event_poll(v_e, 'Q?', 'single', array['A', '  ']);
+    raise exception 'FAIL polls: blank option accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.create_event_poll(v_e, 'Q?', 'single', array['Only one']);
+    raise exception 'FAIL polls: 1 option accepted';
+  exception when invalid_parameter_value then
+    assert sqlerrm = 'Polls have 2 to 8 options', 'polls: clear message for too few options';
+  end;
+  begin perform public.create_event_poll(v_e, 'Q?', 'single', array['1','2','3','4','5','6','7','8','9']);
+    raise exception 'FAIL polls: 9 options accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.create_event_poll(v_e, 'Q?', 'single', null);
+    raise exception 'FAIL polls: no options accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.create_event_poll(v_e, 'Q?', 'single', array['Same', 'same']);
+    raise exception 'FAIL polls: duplicate options accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.create_event_poll(v_e, 'Q?', 'ranked', array['A', 'B']);
+    raise exception 'FAIL polls: unknown kind accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.create_event_poll(v_e, 'Q?', 'single', array['A', 'B'], 2);
+    raise exception 'FAIL polls: max picks on Single choice accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.create_event_poll(v_e, 'Q?', 'multiple', array['A', 'B', 'C'], 1);
+    raise exception 'FAIL polls: max picks 1 accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.create_event_poll(v_e, 'Q?', 'multiple', array['A', 'B', 'C'], 4);
+    raise exception 'FAIL polls: max picks over the options accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.create_event_poll(v_e, 'Q?', 'rating', array['A', 'B']);
+    raise exception 'FAIL polls: rating with options accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.create_event_poll(v_e, 'Q?', 'quiz', array['A', 'B']);
+    raise exception 'FAIL polls: quiz without a correct option accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.create_event_poll(v_e, 'Q?', 'quiz', array['A', 'B'], null, 3);
+    raise exception 'FAIL polls: quiz with an out-of-range correct option accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.create_event_poll(v_e, 'Q?', 'single', array['A', 'B'], null, 1);
+    raise exception 'FAIL polls: a correct option on a non-quiz accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.create_event_poll(gen_random_uuid(), 'Nowhere?', 'single', array['A', 'B']);
+    raise exception 'FAIL polls: created at a missing event';
+  exception when no_data_found then null; end;
+
+  -- Officers can't write the tables directly, or read votes or voters.
+  begin insert into public.event_polls (event_id, question, kind) values (v_e, 'Direct?', 'single');
+    raise exception 'FAIL polls: officer inserted a poll directly';
+  exception when insufficient_privilege then null; end;
+  begin update public.event_polls set status = 'open' where id = v_single;
+    raise exception 'FAIL polls: officer opened a poll directly';
+  exception when insufficient_privilege then null; end;
+  begin insert into public.event_poll_options (poll_id, position, text) values (v_single, 4, 'Sneaky');
+    raise exception 'FAIL polls: officer added an option directly';
+  exception when insufficient_privilege then null; end;
+  begin perform 1 from public.poll_votes;
+    raise exception 'FAIL polls: officer read votes';
+  exception when insufficient_privilege then null; end;
+  begin perform 1 from public.poll_voters;
+    raise exception 'FAIL polls: officer read voters';
+  exception when insufficient_privilege then null; end;
+
+  -- Reveal: quizzes only, and not drafts.
+  begin perform public.reveal_event_poll(v_quiz);
+    raise exception 'FAIL polls: revealed a draft quiz';
+  exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
+  begin perform public.reveal_event_poll(v_single);
+    raise exception 'FAIL polls: revealed a non-quiz';
+  exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
+
+  -- Open: one at a time per event.
+  perform public.open_event_poll(v_single);
+  assert (select status = 'open' and opened_at is not null from public.event_polls where id = v_single), 'polls: open';
+  begin perform public.open_event_poll(v_multi);
+    raise exception 'FAIL polls: two open polls at one event';
+  exception when raise_exception then
+    assert sqlerrm = 'Close the open poll first', 'polls: clear message when one is already open';
+  end;
+  begin perform public.open_event_poll(v_single);
+    raise exception 'FAIL polls: opened an open poll';
+  exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
+  -- A question can be open at the same time.
+  perform public.ask_event_question(v_e, 'And a question?');
+  assert exists (select 1 from public.event_questions q where q.event_id = v_e and q.is_open), 'polls: a question and a poll can both be open';
+end $$;
+reset role;
+
+-- Checked-in member b2: sees the open poll (never drafts, counts or answers), votes once.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b2","email":"pollvotera@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_single uuid := current_setting('test.p_single')::uuid;
+  v_row record;
+  v_obby uuid; v_tycoon uuid;
+begin
+  assert (select count(*) from public.my_open_polls()) = 1, 'polls: members see only the open poll (no drafts)';
+  select * into v_row from public.my_open_polls();
+  assert v_row.poll_id = v_single and v_row.question = 'Best map tonight?' and v_row.kind = 'single'
+     and v_row.event_title = 'Poll night' and not v_row.voted and not v_row.revealed and v_row.correct_option_id is null,
+    'polls: a checked-in member sees the open poll';
+  assert (select array_agg(o ->> 'text') from jsonb_array_elements(v_row.options) o) = array['Obby', 'Tycoon', 'Horror'],
+    'polls: members get the options, in order';
+  assert (select bool_and(o - 'id' - 'text' = '{}'::jsonb) from jsonb_array_elements(v_row.options) o),
+    'polls: options carry only id and text (no counts, nothing correct)';
+  select (o ->> 'id')::uuid into v_obby from jsonb_array_elements(v_row.options) o where o ->> 'text' = 'Obby';
+  select (o ->> 'id')::uuid into v_tycoon from jsonb_array_elements(v_row.options) o where o ->> 'text' = 'Tycoon';
+  perform set_config('test.p_obby', v_obby::text, true);
+  perform set_config('test.p_tycoon', v_tycoon::text, true);
+
+  -- Bad votes.
+  begin perform public.vote_event_poll(v_single, array[v_obby, v_tycoon]);
+    raise exception 'FAIL polls: two picks on Single choice';
+  exception when invalid_parameter_value then
+    assert sqlerrm = 'Pick one option', 'polls: clear message for two picks on Single choice';
+  end;
+  begin perform public.vote_event_poll(v_single, array[]::uuid[]);
+    raise exception 'FAIL polls: empty vote';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.vote_event_poll(v_single, null);
+    raise exception 'FAIL polls: null vote';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.vote_event_poll(v_single, array[v_obby, null]);
+    raise exception 'FAIL polls: null pick';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.vote_event_poll(v_single, array[v_obby, v_obby]);
+    raise exception 'FAIL polls: the same pick twice';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.vote_event_poll(v_single, array[gen_random_uuid()]);
+    raise exception 'FAIL polls: a made-up option';
+  exception when invalid_parameter_value then null; end;
+  begin
+    -- An option from another poll at the same event (the rating's "5 stars").
+    perform public.vote_event_poll(v_single, array[(select o.id from public.event_poll_options o
+                                                     where o.poll_id = current_setting('test.p_rating')::uuid and o.position = 5)]);
+    raise exception 'FAIL polls: an option from another poll';
+  exception when invalid_parameter_value then
+    assert sqlerrm = 'Pick from this poll''s options', 'polls: clear message for an option from another poll';
+  end;
+  begin perform public.vote_event_poll(current_setting('test.p_multi')::uuid, array[v_obby]);
+    raise exception 'FAIL polls: voted in a draft';
+  exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
+  assert not (select voted from public.my_open_polls()), 'polls: refused votes leave nothing behind';
+
+  perform public.vote_event_poll(v_single, array[v_obby]);
+  assert (select voted from public.my_open_polls()), 'polls: voted is true after voting';
+  begin perform public.vote_event_poll(v_single, array[v_tycoon]);
+    raise exception 'FAIL polls: second vote accepted';
+  exception when raise_exception then
+    assert sqlerrm = 'You already voted in this poll', 'polls: clear message for a second vote';
+  end;
+
+  -- No results, counts, tables or officer actions for members.
+  assert not exists (select 1 from public.event_polls), 'polls: members read no poll rows';
+  assert not exists (select 1 from public.event_poll_options), 'polls: members read no option rows';
+  begin perform 1 from public.poll_votes;
+    raise exception 'FAIL polls: member read votes';
+  exception when insufficient_privilege then null; end;
+  begin perform 1 from public.poll_voters;
+    raise exception 'FAIL polls: member read voters';
+  exception when insufficient_privilege then null; end;
+  begin insert into public.poll_voters (poll_id, user_id) values (v_single, auth.uid());
+    raise exception 'FAIL polls: member inserted a voter row directly';
+  exception when insufficient_privilege then null; end;
+  begin insert into public.poll_votes (poll_id, option_id) values (v_single, v_tycoon);
+    raise exception 'FAIL polls: member inserted a vote directly';
+  exception when insufficient_privilege then null; end;
+  begin perform public.event_poll_results(v_single);
+    raise exception 'FAIL polls: member read results';
+  exception when insufficient_privilege then null; end;
+  begin perform public.create_event_poll(current_setting('test.p_event')::uuid, 'Mine?', 'single', array['A', 'B']);
+    raise exception 'FAIL polls: member created a poll';
+  exception when insufficient_privilege then null; end;
+  begin perform public.open_event_poll(current_setting('test.p_multi')::uuid);
+    raise exception 'FAIL polls: member opened a poll';
+  exception when insufficient_privilege then null; end;
+  begin perform public.close_event_poll(v_single);
+    raise exception 'FAIL polls: member closed a poll';
+  exception when insufficient_privilege then null; end;
+  begin perform public.delete_event_poll(v_single);
+    raise exception 'FAIL polls: member deleted a poll';
+  exception when insufficient_privilege then null; end;
+  begin perform public.reveal_event_poll(current_setting('test.p_quiz')::uuid);
+    raise exception 'FAIL polls: member revealed a quiz';
+  exception when insufficient_privilege then null; end;
+
+  perform set_config('realtime.topic', 'poll:' || current_setting('test.p_event'), true);
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) >= 1,
+    'polls: checked-in members receive poll changes';
+  perform set_config('realtime.topic', 'poll-results:' || current_setting('test.p_event'), true);
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) = 0,
+    'polls: members cannot listen to results changes';
+  perform set_config('realtime.topic', 'poll:' || current_setting('test.p_other'), true);
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) = 0,
+    'polls: members cannot listen to other events'' polls';
+end $$;
+reset role;
+
+-- b3 and b4 vote too (Tycoon, Obby).
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b3","email":"pollvoterb@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  perform public.vote_event_poll(current_setting('test.p_single')::uuid, array[current_setting('test.p_tycoon')::uuid]);
+end $$;
+reset role;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b4","email":"pollvoterc@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  perform public.vote_event_poll(current_setting('test.p_single')::uuid, array[current_setting('test.p_obby')::uuid]);
+end $$;
+reset role;
+
+-- Members of another event, and members not checked in: nothing.
+do $$
+declare v_who text;
+begin
+  foreach v_who in array array['b5:pollelse', 'b6:pollabsent'] loop
+    perform set_config('request.jwt.claims', format('{"sub":"00000000-0000-0000-0000-0000000000%s","email":"%s@umich.edu","role":"authenticated"}',
+      split_part(v_who, ':', 1), split_part(v_who, ':', 2)), true);
+    set local role authenticated;
+    assert not exists (select 1 from public.my_open_polls() m where m.event_id = current_setting('test.p_event')::uuid),
+      format('polls: %s does not see the poll', v_who);
+    begin
+      perform public.vote_event_poll(current_setting('test.p_single')::uuid, array[current_setting('test.p_obby')::uuid]);
+      raise exception 'FAIL polls: % voted without being checked in', v_who;
+    exception when insufficient_privilege then null; end;
+    begin
+      perform public.vote_event_poll(gen_random_uuid(), array[current_setting('test.p_obby')::uuid]);
+      raise exception 'FAIL polls: % voted in a missing poll', v_who;
+    exception when insufficient_privilege then null; end;
+    perform set_config('realtime.topic', 'poll:' || current_setting('test.p_event'), true);
+    assert (select count(*) from realtime.messages where topic = realtime.topic()) = 0,
+      format('polls: %s cannot listen to the poll channel', v_who);
+    reset role;
+  end loop;
+end $$;
+
+-- A umich.edu JWT is required: the same member with another email can't vote.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b2","email":"pollvotera@gmail.com","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert not exists (select 1 from public.my_open_polls()), 'polls: non-umich JWTs see nothing';
+end $$;
+reset role;
+
+-- Signed out: nothing at all.
+select set_config('request.jwt.claims', '', true);
+set local role anon;
+do $$
+declare v_p uuid := current_setting('test.p_single')::uuid;
+begin
+  begin perform 1 from public.event_polls;
+    raise exception 'FAIL polls: anon read polls';
+  exception when insufficient_privilege then null; end;
+  begin perform 1 from public.event_poll_options;
+    raise exception 'FAIL polls: anon read options';
+  exception when insufficient_privilege then null; end;
+  begin perform 1 from public.poll_votes;
+    raise exception 'FAIL polls: anon read votes';
+  exception when insufficient_privilege then null; end;
+  begin perform 1 from public.poll_voters;
+    raise exception 'FAIL polls: anon read voters';
+  exception when insufficient_privilege then null; end;
+  begin perform public.my_open_polls();
+    raise exception 'FAIL polls: anon called my_open_polls';
+  exception when insufficient_privilege then null; end;
+  begin perform public.vote_event_poll(v_p, array[current_setting('test.p_obby')::uuid]);
+    raise exception 'FAIL polls: anon voted';
+  exception when insufficient_privilege then null; end;
+  begin perform public.event_poll_results(v_p);
+    raise exception 'FAIL polls: anon read results';
+  exception when insufficient_privilege then null; end;
+  begin perform public.create_event_poll(current_setting('test.p_event')::uuid, 'Anon?', 'single', array['A', 'B']);
+    raise exception 'FAIL polls: anon created a poll';
+  exception when insufficient_privilege then null; end;
+  begin perform public.open_event_poll(v_p);
+    raise exception 'FAIL polls: anon opened a poll';
+  exception when insufficient_privilege then null; end;
+  begin perform public.close_event_poll(v_p);
+    raise exception 'FAIL polls: anon closed a poll';
+  exception when insufficient_privilege then null; end;
+  begin perform public.reveal_event_poll(v_p);
+    raise exception 'FAIL polls: anon revealed a poll';
+  exception when insufficient_privilege then null; end;
+  begin perform public.delete_event_poll(v_p);
+    raise exception 'FAIL polls: anon deleted a poll';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+-- Nothing in the API ever says who voted or who picked what, and live
+-- messages are empty.
+do $$ begin
+  assert not exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname ~ 'poll'
+       and (pg_get_function_result(p.oid) ilike '%user_id%' or pg_get_function_result(p.oid) ilike '%voter_id%')
+  ), 'polls: no public function returns a voter';
+  assert not exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and table_name <> 'poll_voters'
+       and table_name in (select table_name from information_schema.columns where table_schema = 'public' and column_name = 'option_id')
+       and column_name = 'user_id'
+  ), 'polls: no table or view has both a voter and a pick';
+  assert pg_get_function_result('public.my_open_polls()'::regprocedure) !~* 'votes|voters|count|percent|correct_position|is_correct',
+    'polls: members'' function returns no counts and no correct flag';
+  assert not exists (
+    select 1 from realtime.messages
+     where (topic like 'poll:%' or topic like 'poll-results:%') and (payload - 'id') <> '{}'::jsonb
+  ), 'polls: live messages are empty';
+  -- [regression:vote-lock] like answers (L6): voting locks the poll row before it checks it's open.
+  assert pg_get_functiondef('public.vote_event_poll(uuid, uuid[])'::regprocedure)
+       ~* 'from public\.event_polls where id = p_poll_id for (share|update);',
+    'polls: voting locks the poll row while it checks it''s open';
+end $$;
+
+-- Officer: results (counts only), live updates, Multiple and Rating limits.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b1","email":"pollofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_e uuid := current_setting('test.p_event')::uuid;
+  v_single uuid := current_setting('test.p_single')::uuid;
+begin
+  assert (select array_agg(r.option_text || '=' || r.votes order by r.option_position) from public.event_poll_results(v_single) r)
+       = array['Obby=2', 'Tycoon=1', 'Horror=0'],
+    'polls: officers get a count per option, in order';
+  assert (select bool_and(r.voters = 3) from public.event_poll_results(v_single) r), 'polls: officers get the number of voters';
+  assert (select bool_and(not r.is_correct) from public.event_poll_results(v_single) r), 'polls: non-quiz options are never "correct"';
+  assert pg_get_function_result('public.event_poll_results(uuid)'::regprocedure)
+       = 'TABLE(option_id uuid, option_position integer, option_text text, votes integer, voters integer, is_correct boolean)',
+    'polls: results are counts only (no voters'' ids, no times)';
+  perform set_config('realtime.topic', 'poll-results:' || v_e, true);
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) >= 3, 'polls: officers receive a results change per vote';
+
+  perform public.close_event_poll(v_single);
+  assert (select status = 'closed' and closed_at is not null from public.event_polls where id = v_single), 'polls: close';
+  begin perform public.close_event_poll(v_single);
+    raise exception 'FAIL polls: closed a poll twice';
+  exception when no_data_found then null; end;
+  assert (select sum(r.votes) from public.event_poll_results(v_single) r) = 3, 'polls: closed polls keep their votes';
+  perform public.open_event_poll(current_setting('test.p_multi')::uuid);
+end $$;
+reset role;
+
+-- After Close: gone for members and refuses votes. Multiple choice: 1 to max picks.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b3","email":"pollvoterb@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_multi uuid := current_setting('test.p_multi')::uuid;
+  v_ids uuid[];
+begin
+  assert (select array_agg(m.poll_id) from public.my_open_polls() m) = array[v_multi], 'polls: a closed poll is gone from the popup';
+  begin perform public.vote_event_poll(current_setting('test.p_single')::uuid, array[current_setting('test.p_obby')::uuid]);
+    raise exception 'FAIL polls: voted in a closed poll';
+  exception when raise_exception then
+    assert sqlerrm = 'This poll is closed', 'polls: clear message for a closed poll';
+  end;
+  select array_agg((o ->> 'id')::uuid order by o ->> 'text') into v_ids
+    from public.my_open_polls() m, jsonb_array_elements(m.options) o;
+  assert (select max_picks from public.my_open_polls()) = 2, 'polls: members get max picks';
+  begin perform public.vote_event_poll(v_multi, v_ids[1:3]);
+    raise exception 'FAIL polls: 3 picks over a max of 2';
+  exception when invalid_parameter_value then
+    assert sqlerrm = 'Pick up to 2 options', 'polls: clear message for too many picks';
+  end;
+  perform public.vote_event_poll(v_multi, v_ids[1:2]);
+  assert (select voted from public.my_open_polls()), 'polls: two picks on Multiple choice (max 2)';
+end $$;
+reset role;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b4","email":"pollvoterc@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  perform public.vote_event_poll(current_setting('test.p_multi')::uuid,
+    array[(select (o ->> 'id')::uuid from public.my_open_polls() m, jsonb_array_elements(m.options) o where o ->> 'text' = 'Chips')]);
+  assert (select voted from public.my_open_polls()), 'polls: one pick on Multiple choice';
+end $$;
+reset role;
+
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b1","email":"pollofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert (select bool_and(r.voters = 2) from public.event_poll_results(current_setting('test.p_multi')::uuid) r)
+     and (select sum(r.votes) from public.event_poll_results(current_setting('test.p_multi')::uuid) r) = 3,
+    'polls: Multiple choice counts voters once and every pick';
+  perform public.close_event_poll(current_setting('test.p_multi')::uuid);
+  perform public.open_event_poll(current_setting('test.p_any')::uuid);
+end $$;
+reset role;
+
+-- Multiple with no max: every option; Rating: exactly one star.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b2","email":"pollvotera@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  perform public.vote_event_poll(current_setting('test.p_any')::uuid,
+    (select array_agg((o ->> 'id')::uuid) from public.my_open_polls() m, jsonb_array_elements(m.options) o));
+  assert (select voted from public.my_open_polls()), 'polls: Multiple with no max takes every option';
+end $$;
+reset role;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b1","email":"pollofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  perform public.close_event_poll(current_setting('test.p_any')::uuid);
+  perform public.open_event_poll(current_setting('test.p_rating')::uuid);
+end $$;
+reset role;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b2","email":"pollvotera@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_stars uuid[];
+begin
+  select array_agg((o ->> 'id')::uuid order by o ->> 'text') into v_stars
+    from public.my_open_polls() m, jsonb_array_elements(m.options) o;
+  assert (select kind from public.my_open_polls()) = 'rating', 'polls: members see the rating poll';
+  begin perform public.vote_event_poll(current_setting('test.p_rating')::uuid, v_stars[4:5]);
+    raise exception 'FAIL polls: two ratings';
+  exception when invalid_parameter_value then null; end;
+  perform public.vote_event_poll(current_setting('test.p_rating')::uuid, v_stars[4:4]); -- 4 stars
+end $$;
+reset role;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b1","email":"pollofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert (select array_agg(r.votes order by r.option_position) from public.event_poll_results(current_setting('test.p_rating')::uuid) r)
+       = array[0, 0, 0, 1, 0],
+    'polls: a rating counts one star';
+  perform public.close_event_poll(current_setting('test.p_rating')::uuid);
+  perform public.open_event_poll(current_setting('test.p_quiz')::uuid);
+end $$;
+reset role;
+
+-- Quiz: before the reveal nothing about the answer reaches members.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b2","email":"pollvotera@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_row record; v_2006 uuid;
+begin
+  select * into v_row from public.my_open_polls();
+  assert v_row.kind = 'quiz' and not v_row.revealed and v_row.correct_option_id is null,
+    'polls: no correct option before the reveal';
+  assert (select bool_and(o - 'id' - 'text' = '{}'::jsonb) from jsonb_array_elements(v_row.options) o),
+    'polls: quiz options carry nothing about the answer';
+  select (o ->> 'id')::uuid into v_2006 from jsonb_array_elements(v_row.options) o where o ->> 'text' = '2006';
+  perform set_config('test.p_2006', v_2006::text, true);
+  perform public.vote_event_poll(current_setting('test.p_quiz')::uuid, array[v_2006]);
+  assert (select correct_option_id is null from public.my_open_polls()), 'polls: still nothing after voting, before the reveal';
+end $$;
+reset role;
+
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b1","email":"pollofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_q uuid := current_setting('test.p_quiz')::uuid; v_before int;
+begin
+  assert (select array_agg(r.is_correct order by r.option_position) from public.event_poll_results(v_q) r) = array[false, true, false],
+    'polls: officers see which option is correct';
+  perform set_config('realtime.topic', 'poll:' || current_setting('test.p_event'), true);
+  v_before := (select count(*) from realtime.messages where topic = realtime.topic());
+  perform public.reveal_event_poll(v_q);
+  assert (select revealed_at is not null and status = 'open' from public.event_polls where id = v_q), 'polls: reveal (the quiz stays open)';
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) > v_before, 'polls: revealing tells the popup';
+  begin perform public.reveal_event_poll(v_q);
+    raise exception 'FAIL polls: revealed twice';
+  exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
+end $$;
+reset role;
+
+-- After the reveal: voters get the correct option; nobody can vote; others see nothing.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b2","email":"pollvotera@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert (select revealed and correct_option_id = current_setting('test.p_2006')::uuid from public.my_open_polls()),
+    'polls: a voter gets the correct option after the reveal';
+end $$;
+reset role;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b3","email":"pollvoterb@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert not exists (select 1 from public.my_open_polls()), 'polls: a revealed quiz is gone for members who didn''t vote';
+  begin perform public.vote_event_poll(current_setting('test.p_quiz')::uuid, array[current_setting('test.p_2006')::uuid]);
+    raise exception 'FAIL polls: voted after the reveal';
+  exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
+end $$;
+reset role;
+
+-- Close, then re-open: a revealed quiz can't be; a closed poll can, votes kept, still one each.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b1","email":"pollofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  perform public.close_event_poll(current_setting('test.p_quiz')::uuid);
+  begin perform public.open_event_poll(current_setting('test.p_quiz')::uuid);
+    raise exception 'FAIL polls: re-opened a revealed quiz';
+  exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
+  perform public.open_event_poll(current_setting('test.p_single')::uuid);
+  assert (select status = 'open' and closed_at is null from public.event_polls where id = current_setting('test.p_single')::uuid), 'polls: re-open';
+end $$;
+reset role;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b2","email":"pollvotera@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert (select voted from public.my_open_polls()), 'polls: a re-opened poll remembers who voted';
+  begin perform public.vote_event_poll(current_setting('test.p_single')::uuid, array[current_setting('test.p_tycoon')::uuid]);
+    raise exception 'FAIL polls: voted twice after a re-open';
+  exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
+end $$;
+reset role;
+
+-- A member's account deleted: the vote and the voter count stay, with no voter.
+delete from auth.users where id = '00000000-0000-0000-0000-0000000000b3';
+do $$ begin
+  assert (select count(*) from public.poll_voters where poll_id = current_setting('test.p_single')::uuid) = 3
+     and exists (select 1 from public.poll_voters where poll_id = current_setting('test.p_single')::uuid and user_id is null),
+    'polls: votes stay (anonymous) when a member is deleted';
+end $$;
+
+-- Delete: officers only; options, votes and voters go with it; the popup clears live.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b1","email":"pollofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_p uuid := current_setting('test.p_single')::uuid; v_before int;
+begin
+  begin delete from public.event_polls where id = v_p;
+    raise exception 'FAIL polls: officer deleted a poll directly';
+  exception when insufficient_privilege then null; end;
+  perform set_config('realtime.topic', 'poll:' || current_setting('test.p_event'), true);
+  v_before := (select count(*) from realtime.messages where topic = realtime.topic());
+  perform public.delete_event_poll(v_p);
+  assert not exists (select 1 from public.event_polls where id = v_p), 'polls: officer deletes the open poll';
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) > v_before, 'polls: deleting tells the popup';
+  assert not exists (select 1 from public.event_poll_results(v_p)), 'polls: no results afterwards';
+  begin perform public.delete_event_poll(v_p);
+    raise exception 'FAIL polls: deleted a poll twice';
+  exception when no_data_found then null; end;
+end $$;
+reset role;
+do $$ begin
+  assert not exists (select 1 from public.event_poll_options where poll_id = current_setting('test.p_single')::uuid)
+     and not exists (select 1 from public.poll_votes where poll_id = current_setting('test.p_single')::uuid)
+     and not exists (select 1 from public.poll_voters where poll_id = current_setting('test.p_single')::uuid),
+    'polls: deleting a poll deletes its options, votes and voters';
+  assert not exists (
+    select 1 from realtime.messages
+     where (topic like 'poll:%' or topic like 'poll-results:%') and (payload - 'id') <> '{}'::jsonb
+  ), 'polls: every live message was empty';
+end $$;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

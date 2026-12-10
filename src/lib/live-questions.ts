@@ -49,3 +49,17 @@ export function counter(raw: string, max: number) {
   const n = charCount(raw);
   return { n, left: max - n, over: n > max, label: `${n} / ${max}` };
 }
+
+type AnswerRow = { id: string; text: string; shown: boolean; hidden: boolean };
+
+/**
+ * For the projector, from list_question_answers(): the answers an officer
+ * tapped Show, and the text of every answer that isn't hidden (the word cloud).
+ */
+export function projectorAnswers(data: unknown): { answers: { id: string; text: string }[]; cloud: string[] } {
+  const rows = Array.isArray(data) ? (data as AnswerRow[]) : [];
+  return {
+    answers: rows.filter((a) => a.shown).map(({ id, text }) => ({ id, text })),
+    cloud: rows.filter((a) => !a.hidden).map((a) => a.text),
+  };
+}

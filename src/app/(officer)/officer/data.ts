@@ -1,5 +1,6 @@
 import "server-only";
 import { sortServers, type GameServer } from "@/lib/game-links";
+import { POLL_COLUMNS } from "@/lib/live-polls";
 import { createClient } from "@/lib/supabase/server";
 import type { OfficerEvent } from "@/lib/types";
 
@@ -173,4 +174,36 @@ export async function getEventQuestions(eventId: string): Promise<EventQuestionR
     }),
   );
   return questions.map((q, i) => ({ ...q, answers: answers[i] }));
+}
+
+export type EventPollRow = {
+  id: string;
+  question: string;
+  kind: import("@/lib/live-polls").PollKind;
+  max_picks: number | null;
+  status: import("@/lib/live-polls").PollStatus;
+  created_at: string;
+  revealed_at: string | null;
+  /** The options in order, with counts only (event_poll_results()): never who voted. */
+  results: import("@/lib/live-polls").PollResultRow[];
+};
+
+/** The event's polls, newest first, each with its results. Officers only. */
+export async function getEventPolls(eventId: string): Promise<EventPollRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("event_polls")
+    .select(POLL_COLUMNS)
+    .eq("event_id", eventId)
+    .order("created_at", { ascending: false })
+    .returns<Omit<EventPollRow, "results">[]>();
+  if (error) console.error("Failed to load polls", error.message);
+  const polls = data ?? [];
+  const results = await Promise.all(
+    polls.map(async (p) => {
+      const { data: rows } = await supabase.rpc("event_poll_results", { p_poll_id: p.id });
+      return Array.isArray(rows) ? (rows as EventPollRow["results"]) : [];
+    }),
+  );
+  return polls.map((p, i) => ({ ...p, results: results[i] }));
 }
