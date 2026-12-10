@@ -1,0 +1,613 @@
+"use client";
+
+import { Check, Link2, Lock, LockOpen, MonitorPlay, Pencil, Search, Shuffle, Swords, Trash2, UserPlus, X } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useId, useState, useTransition } from "react";
+import { button, card, field, label as labelStyle } from "@/components/ui/styles";
+import { GAME_LINK_MAX } from "@/lib/game-links";
+import { officerName } from "@/lib/names";
+import { loadClient } from "@/lib/supabase/client-lazy";
+import { parseOverview, TEAM_NAME_MAX, teamLabel, TEAMS_MAX, TEAMS_MIN, type Team, type TeamPerson, type TeamsOverview } from "@/lib/teams";
+import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
+import {
+  assignNewcomers,
+  deleteTeams,
+  moveTeamMember,
+  ownerAddToTeam,
+  renameTeam,
+  searchMembersForAttendance,
+  setTeamCount,
+  setTeamLink,
+  shuffleTeams,
+  updateTeamSettings,
+  type MemberMatch,
+} from "../actions";
+
+type Result = Promise<{ error?: string }>;
+type Message = { tone: "ok" | "bad"; text: string } | null;
+
+const COUNTS = Array.from({ length: TEAMS_MAX - TEAMS_MIN + 1 }, (_, i) => i + TEAMS_MIN);
+
+/**
+ * Teams on the officer event page: choose how many, randomly assign everyone
+ * checked in (balanced; the database does the random draw), reshuffle, lock,
+ * place newcomers (by hand or automatically on check-in), move people, set
+ * each team's private server link, and (owner) add someone who isn't checked
+ * in straight onto a team. Updates live (team:<event id>).
+ */
+export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId: string; eventTitle: string; initial: TeamsOverview; isOwner: boolean }) {
+  const [overview, setOverview] = useState(initial);
+  const [message, setMessage] = useState<Message>(null);
+  const [pending, start] = useTransition();
+
+  const begin = useNewestOnly();
+  const reload = useCallback(async () => {
+    const isNewest = begin();
+    const supabase = await loadClient();
+    const { data, error } = await supabase.rpc("event_teams_overview", { p_event_id: eventId });
+    if (!error && isNewest()) setOverview(parseOverview(data));
+  }, [eventId, begin]);
+  useLiveTopics([`team:${eventId}`], () => void reload());
+
+  /** Runs an action, shows its error (or `ok`), then re-reads. */
+  function run(action: () => Result, ok?: string | ((r: Awaited<Result>) => string | undefined)) {
+    setMessage(null);
+    start(async () => {
+      const result = await action();
+      if (result.error) setMessage({ tone: "bad", text: result.error });
+      else {
+        const text = typeof ok === "function" ? ok(result) : ok;
+        if (text) setMessage({ tone: "ok", text });
+      }
+      await reload();
+    });
+  }
+
+  const { teams, settings, unassigned } = overview;
+  const assigned = teams.reduce((n, t) => n + t.members.length, 0);
+  const newcomers = unassigned.filter((p) => settings.include_officers || !p.is_officer);
+
+  return (
+    <section aria-labelledby="teams-title">
+      <h2 id="teams-title" className="mb-1 flex items-center gap-2.5 text-xl text-fg">
+        <Swords aria-hidden="true" className="size-6 text-maize" />
+        Teams
+      </h2>
+      <p className="mb-4 text-sm text-fg-2">
+        Split everyone checked in into random, even teams (sizes differ by at most 1). Each team can have its own private
+        server link: members see only their own team, its link and their teammates, on Play and Check In.
+      </p>
+
+      <div className={`${card} space-y-5 p-5 sm:p-6`}>
+        {teams.length === 0 ? (
+          <SetUp pending={pending} onSetUp={(n) => run(() => setTeamCount(eventId, n))} />
+        ) : (
+          <>
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label htmlFor={`${eventId}-team-count`} className={labelStyle}>
+                  Number of teams
+                </label>
+                <select
+                  id={`${eventId}-team-count`}
+                  value={teams.length}
+                  disabled={pending || settings.locked}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    const dropped = teams.slice(n);
+                    const people = dropped.reduce((sum, t) => sum + t.members.length, 0);
+                    if (people && !window.confirm(`Remove ${dropped.map((t) => teamLabel(t.name)).join(", ")}? ${people} ${people === 1 ? "person" : "people"} on ${dropped.length === 1 ? "it" : "them"} won't be on a team.`)) return;
+                    run(() => setTeamCount(eventId, n));
+                  }}
+                  className={`${field} w-28`}
+                >
+                  {COUNTS.map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {assigned === 0 ? (
+                <button type="button" disabled={pending || settings.locked} onClick={() => run(() => shuffleTeams(eventId), "Teams assigned.")} className={button()}>
+                  <Shuffle aria-hidden="true" />
+                  Randomly assign
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={pending || settings.locked}
+                  onClick={() => {
+                    if (window.confirm("Reshuffle everyone into new random teams? Everyone's team can change.")) run(() => shuffleTeams(eventId), "Teams reshuffled.");
+                  }}
+                  className={button({ variant: "secondary" })}
+                >
+                  <Shuffle aria-hidden="true" />
+                  Reshuffle
+                </button>
+              )}
+              {assigned > 0 && (
+                <button
+                  type="button"
+                  disabled={pending || newcomers.length === 0}
+                  onClick={() =>
+                    run(
+                      () => assignNewcomers(eventId),
+                      (r) => {
+                        const n = (r as { placed?: number }).placed ?? 0;
+                        return n ? `Placed ${n} ${n === 1 ? "newcomer" : "newcomers"}.` : "Nobody new to place.";
+                      },
+                    )
+                  }
+                  className={button({ variant: "secondary" })}
+                >
+                  <UserPlus aria-hidden="true" />
+                  Assign newcomers{newcomers.length ? ` (${newcomers.length})` : ""}
+                </button>
+              )}
+              <button
+                type="button"
+                aria-pressed={settings.locked}
+                disabled={pending}
+                onClick={() => run(() => updateTeamSettings(eventId, { locked: !settings.locked }), settings.locked ? "Teams unlocked." : "Teams locked.")}
+                className={button({ variant: settings.locked ? "primary" : "secondary" })}
+              >
+                {settings.locked ? <Lock aria-hidden="true" /> : <LockOpen aria-hidden="true" />}
+                {settings.locked ? "Teams locked" : "Lock teams"}
+              </button>
+              <Link href={`/officer/events/${eventId}/teams`} className={button({ variant: "secondary" })}>
+                <MonitorPlay aria-hidden="true" />
+                Present teams
+              </Link>
+            </div>
+
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-6">
+              <Toggle
+                checked={settings.include_officers}
+                disabled={pending}
+                onChange={(v) => run(() => updateTeamSettings(eventId, { include_officers: v }))}
+                label="Include officers"
+                hint="in random assignment and newcomers"
+              />
+              <Toggle
+                checked={settings.auto_assign}
+                disabled={pending}
+                onChange={(v) => run(() => updateTeamSettings(eventId, { auto_assign: v }))}
+                label="Auto-assign new check-ins"
+                hint="to the smallest team"
+              />
+            </div>
+
+            {settings.locked && <p className="text-sm text-fg-2">Locked: no reshuffles or team count changes. You can still rename, set links, move people and place newcomers.</p>}
+
+            <div aria-live="polite" className="min-h-5">
+              {message && (
+                <p role={message.tone === "bad" ? "alert" : "status"} className={`text-sm font-semibold ${message.tone === "bad" ? "text-bad" : "text-ok"}`}>
+                  {message.text}
+                </p>
+              )}
+            </div>
+
+            {isOwner && <AddToTeam eventId={eventId} eventTitle={eventTitle} teams={teams} onDone={reload} />}
+
+            {unassigned.length > 0 && (
+              <div className="rounded-xl border border-dashed border-line p-4">
+                <h3 className="text-base font-semibold text-fg">
+                  Not on a team <span className="text-fg-3 tabular-nums">({unassigned.length})</span>
+                </h3>
+                <ul className="mt-2 divide-y divide-line/40">
+                  {unassigned.map((p) => (
+                    <PersonRow key={p.user_id} person={p} teams={teams} current={null} pending={pending} onMove={(to) => run(() => moveTeamMember(eventId, p.user_id, to))} />
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <ul className="grid gap-4 lg:grid-cols-2" aria-label="Teams">
+              {teams.map((t) => (
+                <TeamCard key={t.id} eventId={eventId} team={t} teams={teams} pending={pending} run={run} />
+              ))}
+            </ul>
+
+            <div className="border-t border-line/50 pt-4">
+              <button
+                type="button"
+                disabled={pending || settings.locked}
+                onClick={() => {
+                  if (window.confirm("Remove all teams? Everyone's team and every team link go away.")) run(() => deleteTeams(eventId), "Teams removed.");
+                }}
+                className={button({ variant: "ghost", size: "sm" })}
+              >
+                <Trash2 aria-hidden="true" />
+                Remove teams
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SetUp({ pending, onSetUp }: { pending: boolean; onSetUp: (n: number) => void }) {
+  const [n, setN] = useState(4);
+  const id = useId();
+  return (
+    <form
+      className="flex flex-wrap items-end gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSetUp(n);
+      }}
+    >
+      <div>
+        <label htmlFor={id} className={labelStyle}>
+          Number of teams
+        </label>
+        <select id={id} value={n} onChange={(e) => setN(Number(e.target.value))} className={`${field} w-28`}>
+          {COUNTS.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </div>
+      <button type="submit" disabled={pending} className={button()}>
+        <Swords aria-hidden="true" />
+        Set up teams
+      </button>
+    </form>
+  );
+}
+
+function Toggle({ checked, disabled, onChange, label, hint }: { checked: boolean; disabled: boolean; onChange: (v: boolean) => void; label: string; hint: string }) {
+  return (
+    <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-fg">
+      <input
+        type="checkbox"
+        role="switch"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+        className="size-5 shrink-0 accent-maize"
+      />
+      <span>
+        <span className="font-semibold">{label}</span> <span className="text-fg-3">{hint}</span>
+      </span>
+    </label>
+  );
+}
+
+function Swatch({ color }: { color: string }) {
+  return <span aria-hidden="true" className="inline-block size-4 shrink-0 rounded-full ring-2 ring-white/20" style={{ backgroundColor: color }} />;
+}
+
+function TeamCard({
+  eventId,
+  team,
+  teams,
+  pending,
+  run,
+}: {
+  eventId: string;
+  team: Team;
+  teams: Team[];
+  pending: boolean;
+  run: (action: () => Result, ok?: string) => void;
+}) {
+  const [renaming, setRenaming] = useState(false);
+  const [editingLink, setEditingLink] = useState(false);
+  const name = teamLabel(team.name);
+  const id = useId();
+
+  return (
+    <li aria-label={name} className="overflow-hidden rounded-xl border border-line/70 bg-bg-2/50" style={{ borderTopColor: team.color, borderTopWidth: 4 }}>
+      <div className="space-y-3 p-4">
+        {renaming ? (
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const value = String(new FormData(e.currentTarget).get("name") ?? "");
+              run(() => renameTeam(team.id, value));
+              setRenaming(false);
+            }}
+          >
+            <div className="min-w-0 flex-1">
+              <label htmlFor={`${id}-name`} className={labelStyle}>
+                Name for {name}
+              </label>
+              <input id={`${id}-name`} name="name" defaultValue={team.name} maxLength={TEAM_NAME_MAX} required autoFocus autoComplete="off" className={field} />
+            </div>
+            <button type="submit" disabled={pending} className={button({ size: "sm" })}>
+              <Check aria-hidden="true" />
+              Save name
+            </button>
+            <button type="button" onClick={() => setRenaming(false)} className={button({ variant: "ghost", size: "sm" })}>
+              <X aria-hidden="true" />
+              Cancel
+            </button>
+          </form>
+        ) : (
+          <div className="flex items-center gap-2.5">
+            <Swatch color={team.color} />
+            <h3 className="min-w-0 flex-1 truncate text-lg font-bold text-fg">{name}</h3>
+            <span className="rounded-md bg-elevated px-2 py-0.5 text-sm font-bold text-fg tabular-nums" aria-label={`${team.members.length} members`}>
+              {team.members.length}
+            </span>
+            <button type="button" aria-label={`Rename ${name}`} title={`Rename ${name}`} onClick={() => setRenaming(true)} className={button({ variant: "ghost", size: "sm", className: "px-2.5" })}>
+              <Pencil />
+            </button>
+          </div>
+        )}
+
+        {editingLink ? (
+          <form
+            className="space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const value = String(new FormData(e.currentTarget).get("url") ?? "");
+              run(() => setTeamLink(team.id, value), value.trim() ? `${name}'s link saved.` : `${name}'s link cleared.`);
+              setEditingLink(false);
+            }}
+          >
+            <label htmlFor={`${id}-url`} className={labelStyle}>
+              Private server link for {name}
+            </label>
+            <input
+              id={`${id}-url`}
+              name="url"
+              defaultValue={team.url ?? ""}
+              maxLength={GAME_LINK_MAX + 20}
+              inputMode="url"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              autoFocus
+              placeholder="https://www.roblox.com/share?code=…"
+              className={field}
+            />
+            <p className="text-xs text-fg-3">roblox.com links only. Only {name}&apos;s members see it, while the event is on. Leave empty to clear.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" disabled={pending} className={button({ size: "sm" })}>
+                <Check aria-hidden="true" />
+                Save link
+              </button>
+              <button type="button" onClick={() => setEditingLink(false)} className={button({ variant: "ghost", size: "sm" })}>
+                <X aria-hidden="true" />
+                Cancel
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="flex items-center gap-2">
+            <Link2 aria-hidden="true" className="size-4 shrink-0 text-fg-3" />
+            {team.url ? (
+              <a href={team.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-sm text-fg-2 underline decoration-line underline-offset-2 hover:text-maize">
+                {team.url}
+              </a>
+            ) : (
+              <span className="min-w-0 flex-1 text-sm text-fg-3">No server link yet</span>
+            )}
+            <button type="button" onClick={() => setEditingLink(true)} className={button({ variant: "secondary", size: "sm" })}>
+              {team.url ? "Edit link" : "Add link"}
+              <span className="sr-only"> for {name}</span>
+            </button>
+          </div>
+        )}
+
+        {team.members.length === 0 ? (
+          <p className="text-sm text-fg-3">Nobody on this team yet.</p>
+        ) : (
+          <ul className="divide-y divide-line/40" aria-label={`${name} members`}>
+            {team.members.map((p) => (
+              <PersonRow key={p.user_id} person={p} teams={teams} current={team.id} pending={pending} onMove={(to) => run(() => moveTeamMember(eventId, p.user_id, to))} />
+            ))}
+          </ul>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** A person with a "Move to…" menu (other teams, or off their team). */
+function PersonRow({ person, teams, current, pending, onMove }: { person: TeamPerson; teams: Team[]; current: string | null; pending: boolean; onMove: (teamId: string | null) => void }) {
+  const name = officerName(person);
+  return (
+    <li className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
+      <span className="min-w-0 flex-1 text-sm font-semibold text-fg">
+        {name}
+        {person.is_officer && <span className="ml-2 rounded-md bg-elevated px-1.5 py-0.5 align-middle text-xs font-semibold text-fg-2">Officer</span>}
+      </span>
+      <select
+        aria-label={`Move ${name}`}
+        value=""
+        disabled={pending}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v) onMove(v === "none" ? null : v);
+        }}
+        className="min-h-11 rounded-[10px] border border-line bg-bg-2 px-3 text-sm text-fg"
+      >
+        <option value="">{current ? "Move to…" : "Put on…"}</option>
+        {teams
+          .filter((t) => t.id !== current)
+          .map((t) => (
+            <option key={t.id} value={t.id}>
+              {teamLabel(t.name)}
+            </option>
+          ))}
+        {current && <option value="none">Remove from team</option>}
+      </select>
+    </li>
+  );
+}
+
+/**
+ * Owner only (rendered only for the owner; the database refuses everyone
+ * else): find someone who isn't checked in, mark them attended (a manual
+ * entry) and put them on a team, in one step.
+ */
+function AddToTeam({ eventId, eventTitle, teams, onDone }: { eventId: string; eventTitle: string; teams: Team[]; onDone: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState<MemberMatch[]>([]);
+  const [searched, setSearched] = useState("");
+  const [picked, setPicked] = useState<MemberMatch | null>(null);
+  const [teamId, setTeamId] = useState(teams[0]?.id ?? "");
+  const [message, setMessage] = useState<Message>(null);
+  const [searching, startSearch] = useTransition();
+  const [saving, startSave] = useTransition();
+  const id = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const q = query.trim();
+    if (q.length < 2) return;
+    const timer = setTimeout(() => {
+      startSearch(async () => {
+        const res = await searchMembersForAttendance(eventId, q);
+        setMatches(res.matches);
+        setSearched(q);
+        if (res.error) setMessage({ tone: "bad", text: res.error });
+      });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [eventId, open, query]);
+
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+    setMatches([]);
+    setSearched("");
+    setPicked(null);
+  };
+  const team = teams.find((t) => t.id === teamId) ?? teams[0];
+  const showResults = query.trim().length >= 2 && searched === query.trim();
+
+  if (!open) {
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          className={button({ variant: "secondary", size: "sm" })}
+          onClick={() => {
+            setMessage(null);
+            setOpen(true);
+          }}
+        >
+          <UserPlus aria-hidden="true" />
+          Add to team
+        </button>
+        {message && (
+          <p role={message.tone === "bad" ? "alert" : "status"} className={`text-sm font-semibold ${message.tone === "bad" ? "text-bad" : "text-ok"}`}>
+            {message.text}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4 rounded-xl border border-line bg-bg-2/60 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-base font-semibold text-fg">Add to team</h3>
+        <p className="text-sm text-fg-3">Owner only. Marks them attended (“Added manually”) and puts them on the team.</p>
+      </div>
+      {picked && team ? (
+        <div className="space-y-3">
+          <div>
+            <label htmlFor={`${id}-team`} className={labelStyle}>
+              Team
+            </label>
+            <select id={`${id}-team`} value={team.id} onChange={(e) => setTeamId(e.target.value)} className={`${field} max-w-xs`}>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {teamLabel(t.name)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <p className="text-fg">
+            Mark {picked.short} as attended {eventTitle} and add them to {teamLabel(team.name)}?
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              className={button({ size: "sm" })}
+              disabled={saving}
+              onClick={() =>
+                startSave(async () => {
+                  const res = await ownerAddToTeam(eventId, picked.id, team.id);
+                  if (res.error) return setMessage({ tone: "bad", text: res.error });
+                  setMessage({ tone: "ok", text: `Added ${picked.short} to ${teamLabel(team.name)}.` });
+                  close();
+                  await onDone();
+                })
+              }
+            >
+              {saving ? "Saving…" : "Add to team"}
+            </button>
+            <button type="button" className={button({ variant: "secondary", size: "sm" })} disabled={saving} onClick={() => setPicked(null)}>
+              Back
+            </button>
+          </div>
+          {message?.tone === "bad" && (
+            <p role="alert" className="text-sm font-semibold text-bad">
+              {message.text}
+            </p>
+          )}
+        </div>
+      ) : (
+        <>
+          <div>
+            <label htmlFor={`${id}-search`} className={labelStyle}>
+              Search members
+            </label>
+            <div className="relative">
+              <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-fg-3" />
+              <input
+                id={`${id}-search`}
+                type="search"
+                autoFocus
+                autoComplete="off"
+                value={query}
+                maxLength={50}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Name, nickname or uniqname"
+                className={`${field} pl-10`}
+              />
+            </div>
+          </div>
+          <div aria-live="polite">
+            {searching && !showResults && <p className="text-sm text-fg-3">Searching…</p>}
+            {showResults && matches.length === 0 && <p className="text-sm text-fg-3">No members match “{searched}”.</p>}
+            {showResults && matches.length > 0 && (
+              <ul className="divide-y divide-line/40 rounded-xl border border-line/50">
+                {matches.map((m) => (
+                  <li key={m.id} className="flex min-h-14 items-center justify-between gap-3 px-3 py-2">
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold text-fg">{m.name}</span>
+                      <span className="block truncate text-sm text-fg-2">{m.uniqname}</span>
+                    </span>
+                    {m.attended ? (
+                      <span className="shrink-0 text-sm text-fg-3">Checked in: use Move</span>
+                    ) : (
+                      <button type="button" className={button({ variant: "secondary", size: "sm" })} aria-label={`Pick ${m.name} (${m.uniqname})`} onClick={() => setPicked(m)}>
+                        Pick
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <button type="button" className={button({ variant: "secondary", size: "sm" })} onClick={close}>
+            Cancel
+          </button>
+        </>
+      )}
+    </div>
+  );
+}

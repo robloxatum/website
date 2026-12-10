@@ -1,6 +1,7 @@
 import "server-only";
 import { sortServers, type GameServer } from "@/lib/game-links";
 import { POLL_COLUMNS } from "@/lib/live-polls";
+import { parseOverview, type TeamsOverview } from "@/lib/teams";
 import { createClient } from "@/lib/supabase/server";
 import type { OfficerEvent } from "@/lib/types";
 
@@ -206,4 +207,12 @@ export async function getEventPolls(eventId: string): Promise<EventPollRow[]> {
     }),
   );
   return polls.map((p, i) => ({ ...p, results: results[i] }));
+}
+
+/** The event's teams, their members and who isn't on one (officers only; event_teams_overview()). */
+export async function getEventTeams(eventId: string): Promise<TeamsOverview> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("event_teams_overview", { p_event_id: eventId });
+  if (error) console.error("Failed to load teams", error.message);
+  return parseOverview(data);
 }

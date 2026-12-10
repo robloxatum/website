@@ -7,6 +7,7 @@ import { CodeInput } from "@/components/checkin/CodeInput";
 import { ResultScreen } from "@/components/checkin/ResultScreen";
 import { button, card } from "@/components/ui/styles";
 import { CODE_PATTERN } from "@/lib/checkin-state";
+import { CHECKED_IN_EVENT } from "@/lib/teams";
 import type { CheckinResult } from "@/lib/types";
 import { checkIn } from "./actions";
 
@@ -40,6 +41,8 @@ export function CheckinClient({ initialCode, firstName }: { initialCode: string;
         return;
       }
       setResult(res);
+      // The team card (if teams are set up, a check-in can be auto-assigned) looks again.
+      if (res.status === "ok" || res.status === "already_checked_in") window.dispatchEvent(new Event(CHECKED_IN_EVENT));
       // Drop ?code= so a refresh doesn't resubmit it.
       if (window.location.search) router.replace("/checkin", { scroll: false });
     });

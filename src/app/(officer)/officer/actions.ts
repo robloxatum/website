@@ -10,7 +10,8 @@ import { isUuid } from "@/lib/events";
 import { normalizeLink, normalizeMessage } from "@/lib/announcement";
 import { GAME_SERVERS_MAX, defaultServerLabel, moveId, normalizeGameLabel, normalizeGameLink, sortServers } from "@/lib/game-links";
 import { COVER_MIN_HEIGHT, COVER_MIN_WIDTH, COVER_PATH, FLYER_BUCKET, FLYER_MAX_DIMENSION, FLYER_PATH } from "@/lib/flyers";
-import { claimRaffleWins, notifyGameLinkLive, sendRaffleWins } from "@/lib/push/send";
+import { claimRaffleWins, notifyGameLinkLive, notifyTeams, sendRaffleWins } from "@/lib/push/send";
+import { normalizeTeamName, TEAMS_MAX, TEAMS_MIN } from "@/lib/teams";
 import { cleanWheelName, wheelNameError, type DrawResult, type Entrant } from "@/lib/raffle";
 import { cleanText, questionError } from "@/lib/live-questions";
 import { checkPoll, type PollDraft, type PollKind } from "@/lib/live-polls";
@@ -678,4 +679,131 @@ export async function pollAction(pollId: string, action: PollAction): Promise<{ 
   }
   refresh();
   return {};
+}
+
+// ---------------------------------------------------------------------------
+// Event teams. The SQL functions are the gate (officers only; Add to team is
+// owner only); these give friendly errors. The Teams panel and the projector
+// re-read through event_teams_overview() (live, on team:<event id>).
+// ---------------------------------------------------------------------------
+
+type TeamResult = Promise<{ error?: string }>;
+
+function teamError(error: { code?: string; message?: string }, fallback: string) {
+  if (error.code === "42501") return /owner/i.test(error.message ?? "") ? "Only the owner can do this." : "Officers only.";
+  if (error.code === "P0001" || error.code === "22023") return error.message ?? fallback; // the database's own wording
+  if (error.code === "P0002") return error.message ?? "That wasn't found. Reload and try again.";
+  return fallback;
+}
+
+/** Tell members who were just put on a team (after the response; game link notifications only). */
+function pushTeams(eventId: string, placed: unknown) {
+  const ids = Array.isArray(placed) ? placed.filter((id): id is string => typeof id === "string") : [];
+  if (ids.length) after(() => notifyTeams(eventId, ids).catch((e) => console.error("Team push failed", e)));
+}
+
+export async function setTeamCount(eventId: string, count: number): TeamResult {
+  await requireOfficerAction();
+  if (!isUuid(eventId)) return { error: "Unknown event." };
+  if (!Number.isInteger(count) || count < TEAMS_MIN || count > TEAMS_MAX) return { error: `Choose ${TEAMS_MIN} to ${TEAMS_MAX} teams.` };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_event_team_count", { p_event_id: eventId, p_count: count });
+  return error ? { error: teamError(error, "Couldn't change the number of teams.") } : {};
+}
+
+export async function renameTeam(teamId: string, rawName: string): TeamResult {
+  await requireOfficerAction();
+  if (!isUuid(teamId)) return { error: "Unknown team." };
+  const name = normalizeTeamName(rawName);
+  if ("error" in name) return { error: name.error };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("rename_event_team", { p_team_id: teamId, p_name: name.name });
+  return error ? { error: teamError(error, "Couldn't rename the team.") } : {};
+}
+
+/** Set a team's private server link (https roblox.com only), or clear it with an empty value. */
+export async function setTeamLink(teamId: string, rawUrl: string): TeamResult {
+  await requireOfficerAction();
+  if (!isUuid(teamId)) return { error: "Unknown team." };
+  let url: string | null = null;
+  if (String(rawUrl ?? "").trim()) {
+    const link = normalizeGameLink(rawUrl);
+    if ("error" in link) return { error: link.error };
+    url = link.url;
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_event_team_link", { p_team_id: teamId, p_url: url });
+  return error ? { error: teamError(error, "Couldn't save the link.") } : {};
+}
+
+export async function updateTeamSettings(
+  eventId: string,
+  patch: { locked?: boolean; auto_assign?: boolean; include_officers?: boolean },
+): TeamResult {
+  await requireOfficerAction();
+  if (!isUuid(eventId)) return { error: "Unknown event." };
+  const bool = (v: unknown) => (typeof v === "boolean" ? v : null);
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("update_event_team_settings", {
+    p_event_id: eventId,
+    p_locked: bool(patch.locked),
+    p_auto_assign: bool(patch.auto_assign),
+    p_include_officers: bool(patch.include_officers),
+  });
+  return error ? { error: teamError(error, "Couldn't change the team settings.") } : {};
+}
+
+/** Randomly assign / Reshuffle (server-side randomness; refused while locked). */
+export async function shuffleTeams(eventId: string): TeamResult {
+  await requireOfficerAction();
+  if (!isUuid(eventId)) return { error: "Unknown event." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("shuffle_event_teams", { p_event_id: eventId });
+  if (error) return { error: teamError(error, "Couldn't assign teams.") };
+  pushTeams(eventId, data);
+  return {};
+}
+
+export async function assignNewcomers(eventId: string): Promise<{ error?: string; placed?: number }> {
+  await requireOfficerAction();
+  if (!isUuid(eventId)) return { error: "Unknown event." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("assign_event_team_newcomers", { p_event_id: eventId });
+  if (error) return { error: teamError(error, "Couldn't assign the newcomers.") };
+  pushTeams(eventId, data);
+  return { placed: Array.isArray(data) ? data.length : 0 };
+}
+
+/** Move a member to another team, or take them off their team (teamId null). */
+export async function moveTeamMember(eventId: string, userId: string, teamId: string | null): TeamResult {
+  await requireOfficerAction();
+  if (!isUuid(eventId) || !isUuid(userId) || (teamId !== null && !isUuid(teamId))) return { error: "Unknown member or team." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("move_event_team_member", { p_event_id: eventId, p_user_id: userId, p_team_id: teamId });
+  if (error) return { error: teamError(error, "Couldn't move them.") };
+  if (teamId) pushTeams(eventId, [userId]);
+  return {};
+}
+
+/** Owner only: mark someone attended (manual entry) and put them on a team, in one step. */
+export async function ownerAddToTeam(eventId: string, userId: string, teamId: string): Promise<{ error?: string; status?: "added" | "already" }> {
+  await requireOwnerAction();
+  if (!isUuid(eventId) || !isUuid(userId) || !isUuid(teamId)) return { error: "Unknown member or team." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("owner_add_to_team", { p_event_id: eventId, p_user_id: userId, p_team_id: teamId });
+  if (error) {
+    if (error.code === "22023") return { error: "That event hasn't started yet." };
+    return { error: teamError(error, "Couldn't add them to the team.") };
+  }
+  pushTeams(eventId, [userId]);
+  refresh(); // the attendance list changed too
+  return { status: data === "added" ? "added" : "already" };
+}
+
+export async function deleteTeams(eventId: string): TeamResult {
+  await requireOfficerAction();
+  if (!isUuid(eventId)) return { error: "Unknown event." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("delete_event_teams", { p_event_id: eventId });
+  return error ? { error: teamError(error, "Couldn't remove the teams.") } : {};
 }

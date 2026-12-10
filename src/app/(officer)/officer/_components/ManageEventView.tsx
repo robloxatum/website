@@ -23,6 +23,8 @@ import { GameServersControl } from "./GameServersControl";
 import { LivePollsPanel } from "./LivePollsPanel";
 import { LiveQuestionsPanel } from "./LiveQuestionsPanel";
 import { RaffleSection } from "./RaffleSection";
+import { TeamsPanel } from "./TeamsPanel";
+import type { TeamsOverview } from "@/lib/teams";
 
 const th = "px-4 py-3 text-xs font-semibold tracking-wider text-fg-3 uppercase";
 
@@ -35,6 +37,7 @@ export function ManageEventView({
   raffleWheels,
   questions,
   polls,
+  teams,
   saved,
   isOwner,
 }: {
@@ -46,6 +49,7 @@ export function ManageEventView({
   raffleWheels: RaffleWheelRow[];
   questions: EventQuestionRow[];
   polls: EventPollRow[];
+  teams: TeamsOverview;
   saved: boolean;
   /** The owner can mark members as attended and undo those entries. */
   isOwner: boolean;
@@ -112,6 +116,9 @@ export function ManageEventView({
         </p>
         <GameServersControl eventId={event.id} servers={gameServers} />
       </section>
+
+      {/* Teams: random, balanced teams of checked-in members, each with its own private server link */}
+      <TeamsPanel eventId={event.id} eventTitle={event.title} initial={teams} isOwner={isOwner} />
 
       {/* Live questions: members checked in answer anonymously; Show puts an answer on the projector */}
       <LiveQuestionsPanel eventId={event.id} initial={questions} />

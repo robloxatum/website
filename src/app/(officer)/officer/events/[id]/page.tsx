@@ -9,7 +9,7 @@ import { getOfficer } from "@/lib/auth";
 import { isUuid } from "@/lib/events";
 import { headshotsFor } from "@/lib/roblox";
 import { ManageEventView } from "../../_components/ManageEventView";
-import { getAttendees, getEventPolls, getEventQuestions, getGameServers, getOfficerEvent, getRaffleWheels, getRsvps } from "../../data";
+import { getAttendees, getEventPolls, getEventQuestions, getEventTeams, getGameServers, getOfficerEvent, getRaffleWheels, getRsvps } from "../../data";
 
 export const metadata: Metadata = { title: "Manage event" };
 
@@ -33,7 +33,7 @@ async function ManageEvent({ params, searchParams }: PageProps<"/officer/events/
   if (!officer) return <OfficersOnly />;
   if (!isUuid(id)) notFound();
 
-  const [data, attendees, gameServers, rsvps, raffleWheels, questions, polls] = await Promise.all([
+  const [data, attendees, gameServers, rsvps, raffleWheels, questions, polls, teams] = await Promise.all([
     getOfficerEvent(id),
     getAttendees(id),
     getGameServers(id),
@@ -41,6 +41,7 @@ async function ManageEvent({ params, searchParams }: PageProps<"/officer/events/
     getRaffleWheels(id),
     getEventQuestions(id),
     getEventPolls(id),
+    getEventTeams(id),
   ]);
   if (!data) notFound();
   // Roblox headshots (cached ~1 hour; null → initial-letter icon).
@@ -58,6 +59,7 @@ async function ManageEvent({ params, searchParams }: PageProps<"/officer/events/
       raffleWheels={raffleWheels}
       questions={questions}
       polls={polls}
+      teams={teams}
       saved={!!saved}
       isOwner={officer.is_owner}
     />
