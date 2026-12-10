@@ -13,6 +13,7 @@ import { COVER_MIN_HEIGHT, COVER_MIN_WIDTH, COVER_PATH, FLYER_BUCKET, FLYER_MAX_
 import { claimRaffleWins, notifyGameLinkLive, sendRaffleWins } from "@/lib/push/send";
 import { cleanWheelName, wheelNameError, type DrawResult, type Entrant } from "@/lib/raffle";
 import { cleanText, questionError } from "@/lib/live-questions";
+import { checkPoll, type PollDraft, type PollKind } from "@/lib/live-polls";
 import { officerName, shortName } from "@/lib/names";
 import { createClient } from "@/lib/supabase/server";
 import { fromClubInputValue } from "@/lib/time";
@@ -615,5 +616,66 @@ export async function setAnswerShown(answerId: string, show: boolean): Promise<{
   const supabase = await createClient();
   const { error } = await supabase.rpc(show ? "show_question_answer" : "hide_question_answer", { p_answer_id: answerId });
   if (error) return { error: `Couldn't ${show ? "show" : "hide"} that answer. Please try again.` };
+  return {};
+}
+
+export type PollFormState = { error?: string; created?: number; draft?: PollDraft };
+
+/**
+ * Create a poll at an event, as a draft (officers only; create_event_poll()
+ * enforces it and every rule). Form fields: question, kind, option (repeated),
+ * max_picks ("" = any number), correct (the correct option's index, quiz only).
+ */
+export async function createPoll(eventId: string, _prev: PollFormState, formData: FormData): Promise<PollFormState> {
+  await requireOfficerAction();
+  if (!isUuid(eventId)) return { error: "Unknown event." };
+  const maxRaw = String(formData.get("max_picks") ?? "");
+  const correctRaw = String(formData.get("correct") ?? "");
+  const { poll, error: problem } = checkPoll({
+    question: String(formData.get("question") ?? ""),
+    kind: String(formData.get("kind") ?? "") as PollKind,
+    options: formData.getAll("option").map(String),
+    maxPicks: maxRaw === "" ? null : Number(maxRaw),
+    correct: correctRaw === "" ? null : Number(correctRaw),
+  });
+  if (problem) return { error: problem, draft: poll };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("create_event_poll", {
+    p_event_id: eventId,
+    p_question: poll.question,
+    p_kind: poll.kind,
+    p_options: poll.kind === "rating" ? null : poll.options,
+    p_max_picks: poll.maxPicks,
+    // The database counts options from 1.
+    p_correct: poll.correct === null ? null : poll.correct + 1,
+  });
+  if (error) {
+    if (error.code === "22023") return { error: `${error.message}.`, draft: poll };
+    return { error: "Couldn't create the poll. Please try again.", draft: poll };
+  }
+  refresh();
+  return { created: Date.now() };
+}
+
+type PollAction = "open" | "close" | "reveal" | "delete";
+const POLL_RPC: Record<PollAction, string> = {
+  open: "open_event_poll",
+  close: "close_event_poll",
+  reveal: "reveal_event_poll",
+  delete: "delete_event_poll",
+};
+
+/** Open, close, reveal (quiz) or delete a poll. The database checks it's an officer. */
+export async function pollAction(pollId: string, action: PollAction): Promise<{ error?: string }> {
+  await requireOfficerAction();
+  if (!isUuid(pollId) || !(action in POLL_RPC)) return { error: "Unknown poll." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc(POLL_RPC[action], { p_poll_id: pollId });
+  if (error) {
+    // The database's own messages are written for people (no ids or data in them).
+    if (error.code === "P0001") return { error: `${error.message}.` };
+    return { error: `Couldn't ${action} the poll. It may have changed; refresh the page.` };
+  }
+  refresh();
   return {};
 }

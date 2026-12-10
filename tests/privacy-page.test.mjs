@@ -37,6 +37,8 @@ const COVERED = {
   "public.raffle_draws": ["Raffle draws you're part of", "only your first name and last initial"],
   // Member data the page doesn't list.
   "public.question_answers": NOT_LISTED, // answers, with who sent them (never shown)
+  "public.poll_voters": NOT_LISTED, // who voted in a poll (never shown; no picks)
+  "public.poll_votes": NOT_LISTED, // poll picks (no voter; counts only to officers)
   "public.push_subscriptions": NOT_LISTED, // device notification addresses
   "private.checkin_failures": NOT_LISTED, // times of wrong check-in codes
   "private.roblox_lookups": NOT_LISTED, // times of Roblox username changes
@@ -45,6 +47,8 @@ const COVERED = {
   "public.events": null,
   "public.raffle_wheels": null,
   "public.event_questions": null,
+  "public.event_polls": null,
+  "public.event_poll_options": null,
   "public.site_content_edits": null,
   "public.event_game_servers": null,
   "public.event_codes": null,

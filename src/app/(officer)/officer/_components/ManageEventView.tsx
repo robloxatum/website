@@ -18,8 +18,9 @@ import { AddAttendee } from "./AddAttendee";
 import { CheckinToggle } from "./CheckinControls";
 import { EventForm } from "./EventForm";
 import { CapacityMeter } from "./OfficerEventCards";
-import type { AttendeeRow, EventQuestionRow, RaffleWheelRow, RsvpRow } from "../data";
+import type { AttendeeRow, EventPollRow, EventQuestionRow, RaffleWheelRow, RsvpRow } from "../data";
 import { GameServersControl } from "./GameServersControl";
+import { LivePollsPanel } from "./LivePollsPanel";
 import { LiveQuestionsPanel } from "./LiveQuestionsPanel";
 import { RaffleSection } from "./RaffleSection";
 
@@ -33,6 +34,7 @@ export function ManageEventView({
   rsvps,
   raffleWheels,
   questions,
+  polls,
   saved,
   isOwner,
 }: {
@@ -43,6 +45,7 @@ export function ManageEventView({
   rsvps: (RsvpRow & { avatar?: string | null })[];
   raffleWheels: RaffleWheelRow[];
   questions: EventQuestionRow[];
+  polls: EventPollRow[];
   saved: boolean;
   /** The owner can mark members as attended and undo those entries. */
   isOwner: boolean;
@@ -112,6 +115,9 @@ export function ManageEventView({
 
       {/* Live questions: members checked in answer anonymously; Show puts an answer on the projector */}
       <LiveQuestionsPanel eventId={event.id} initial={questions} />
+
+      {/* Live polls: members checked in vote anonymously; results are for officers only */}
+      <LivePollsPanel eventId={event.id} initial={polls} />
 
       {/* Attendance */}
       <section>

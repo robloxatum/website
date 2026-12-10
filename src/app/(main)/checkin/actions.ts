@@ -49,3 +49,27 @@ export async function answerQuestion(questionId: string, rawText: string): Promi
   if (error.code === "42501") return { error: "Only members checked in to this event can answer." };
   return { error: "Couldn't send your answer. Please try again." };
 }
+
+export type VoteResult = { ok?: true; error?: string; already?: true; closed?: true };
+
+/**
+ * Vote ONCE in a live poll. public.vote_event_poll() checks you're checked in
+ * to the event, the poll is open, every option is from this poll and how many
+ * you picked. Votes are anonymous, and members never see results or counts.
+ */
+export async function votePoll(pollId: string, optionIds: string[]): Promise<VoteResult> {
+  const user = await getUser();
+  if (!user) return { error: "Sign in first." };
+  if (!isUuid(pollId)) return { error: "Unknown poll." };
+  const picks = Array.isArray(optionIds) ? optionIds.map(String).slice(0, 8) : [];
+  if (picks.length === 0) return { error: "Pick an option first." };
+  if (!picks.every(isUuid)) return { error: "Unknown option." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("vote_event_poll", { p_poll_id: pollId, p_option_ids: picks });
+  if (!error) return { ok: true };
+  if (/already voted/i.test(error.message)) return { error: "You already voted in this poll.", already: true };
+  if (/closed/i.test(error.message)) return { error: "This poll just closed.", closed: true };
+  if (error.code === "42501") return { error: "Only members checked in to this event can vote." };
+  if (error.code === "22023") return { error: `${error.message}.` };
+  return { error: "Couldn't send your vote. Please try again." };
+}

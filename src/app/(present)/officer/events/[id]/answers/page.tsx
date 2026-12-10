@@ -5,6 +5,7 @@ import { OfficersOnly } from "@/components/OfficersOnly";
 import { getOfficer } from "@/lib/auth";
 import { isUuid } from "@/lib/events";
 import { createClient } from "@/lib/supabase/server";
+import { projectorAnswers } from "@/lib/live-questions";
 import { AnswersClient, type ProjectorQuestion } from "./AnswersClient";
 
 export const metadata: Metadata = { title: "Answers" };
@@ -33,7 +34,10 @@ async function Answers({ params }: { params: PageProps<"/officer/events/[id]/ans
   return <AnswersClient eventId={event.id} eventTitle={event.title} initial={await loadProjector(supabase, event.id)} />;
 }
 
-/** The open question (or the latest one) and only the answers an officer tapped Show. */
+/**
+ * The open question (or the latest one), only the answers an officer tapped
+ * Show, and (for the word cloud) the text of every answer that isn't hidden.
+ */
 async function loadProjector(supabase: Awaited<ReturnType<typeof createClient>>, eventId: string): Promise<ProjectorQuestion | null> {
   const { data: q } = await supabase
     .from("event_questions")
@@ -45,6 +49,5 @@ async function loadProjector(supabase: Awaited<ReturnType<typeof createClient>>,
     .maybeSingle<{ id: string; text: string; is_open: boolean }>();
   if (!q) return null;
   const { data } = await supabase.rpc("list_question_answers", { p_question_id: q.id });
-  const answers = (Array.isArray(data) ? (data as { id: string; text: string; shown: boolean }[]) : []).filter((a) => a.shown);
-  return { ...q, answers: answers.map(({ id, text }) => ({ id, text })) };
+  return { ...q, ...projectorAnswers(data) };
 }
