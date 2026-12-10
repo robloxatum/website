@@ -4542,6 +4542,320 @@ do $$ begin
     'teams: deleting an event deletes its teams';
 end $$;
 
+-------------------------------------------------------------------------------
+-- Team capacity: an optional limit per team (officers set it, 1–200);
+-- Randomly assign / Reshuffle stays as even as the limits allow and never goes
+-- over one, extra people stay unassigned (dont_fit); officers are placed
+-- first, one per team before any team gets two, and count toward the limit;
+-- newcomers and auto-assign go to the smallest team with room; moving into a
+-- full team needs the override; a full or failing team never blocks a check-in.
+-------------------------------------------------------------------------------
+
+-- Setup: 801–804 officers and 811–81c twelve members, all checked in to
+-- "Capacity night"; 821 a walk-in who checks in with the code.
+insert into auth.users (id, email, raw_user_meta_data)
+select ('00000000-0000-0000-0000-000000000' || x)::uuid, 'cap' || x || '@umich.edu',
+       jsonb_build_object('full_name', 'Cap ' || upper(x) || ' Person')
+  from unnest(array['801', '802', '803', '804', '811', '812', '813', '814', '815', '816',
+                    '817', '818', '819', '81a', '81b', '81c', '821', '822']) as x;
+insert into auth.identities (user_id, provider, provider_id, identity_data)
+select u.id, 'google', u.id::text, u.raw_user_meta_data || jsonb_build_object('email', u.email)
+  from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
+update public.profiles set is_officer = true
+ where id in ('00000000-0000-0000-0000-000000000801', '00000000-0000-0000-0000-000000000802',
+              '00000000-0000-0000-0000-000000000803', '00000000-0000-0000-0000-000000000804');
+do $$
+declare v_e uuid;
+begin
+  insert into public.events (title, starts_at, ends_at, checkin_open)
+  values ('Capacity night', now() - interval '1 hour', now() + interval '1 hour', true) returning id into v_e;
+  insert into public.attendance (event_id, user_id)
+  select v_e, ('00000000-0000-0000-0000-000000000' || x)::uuid
+    from unnest(array['801', '802', '803', '804', '811', '812', '813', '814', '815', '816',
+                      '817', '818', '819', '81a', '81b', '81c']) as x;
+  perform set_config('test.c_event', v_e::text, true);
+  perform set_config('test.c_code', (select code from public.event_codes where event_id = v_e), true);
+end $$;
+
+-- Test helpers (dropped at the end): team sizes and officer counts, in team order.
+create function pg_temp.cap_sizes(p_event uuid) returns int[] language sql security definer set search_path = '' as $$
+  select array_agg((select count(*) from public.event_team_members m where m.team_id = t.id)::int order by t.position)
+    from public.event_teams t where t.event_id = p_event $$;
+create function pg_temp.cap_officers(p_event uuid) returns int[] language sql security definer set search_path = '' as $$
+  select array_agg((select count(*) from public.event_team_members m join public.profiles p on p.id = m.user_id
+                     where m.team_id = t.id and p.is_officer)::int order by t.position)
+    from public.event_teams t where t.event_id = p_event $$;
+create function pg_temp.cap_team(p_event uuid, p_position int) returns uuid language sql security definer set search_path = '' as $$
+  select id from public.event_teams where event_id = p_event and position = p_position $$;
+grant execute on function pg_temp.cap_sizes(uuid), pg_temp.cap_officers(uuid), pg_temp.cap_team(uuid, int) to authenticated;
+
+-- The share-out (pure): as even as possible, never over a limit, low limits filled first.
+do $$ begin
+  assert private.team_targets('{null,null,null}', 10) = '{4,3,3}', 'capacity: no limits, sizes differ by at most 1';
+  assert private.team_targets('{5,null,null}', 30) = '{5,13,12}', 'capacity: a low limit is filled, the rest spread evenly';
+  assert private.team_targets('{3,8,8}', 15) = '{3,6,6}', 'capacity: limits that bind and limits that don''t';
+  assert private.team_targets('{20,20,20}', 70) = '{20,20,20}', 'capacity: more people than room fills every team to its limit';
+  assert private.team_targets('{2,3,null,null}', 3) = '{1,1,1,0}', 'capacity: fewer people than teams';
+  assert private.team_targets('{1,1}', 0) = '{0,0}', 'capacity: nobody';
+end $$;
+
+-- Access: officers only; 1–200; no grants on the helpers; members can't call it.
+do $$ begin
+  assert has_function_privilege('authenticated', 'public.set_event_team_max(uuid, integer)', 'execute')
+     and not has_function_privilege('anon', 'public.set_event_team_max(uuid, integer)', 'execute')
+     and not has_function_privilege('anon', 'public.move_event_team_member(uuid, uuid, uuid, boolean)', 'execute')
+     and not has_function_privilege('anon', 'public.owner_add_to_team(uuid, uuid, uuid, boolean)', 'execute')
+     and not has_function_privilege('authenticated', 'private.team_targets(integer[], integer)', 'execute')
+     and not has_function_privilege('authenticated', 'private.check_team_room(uuid, uuid)', 'execute'),
+    'capacity: grants';
+  assert to_regprocedure('public.move_event_team_member(uuid, uuid, uuid)') is null
+     and to_regprocedure('public.owner_add_to_team(uuid, uuid, uuid)') is null,
+    'capacity: the old three-argument functions are gone (no ambiguous overloads)';
+  assert pg_get_functiondef('public.shuffle_event_teams(uuid)'::regprocedure) ~ 'private\.secure_shuffle'
+     and pg_get_functiondef('public.shuffle_event_teams(uuid)'::regprocedure) !~* '[^_]random\(|gen_random_uuid',
+    'capacity: the reshuffle still only uses secure randomness';
+end $$;
+
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-000000000801","email":"cap801@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+select public.set_event_team_count(current_setting('test.c_event')::uuid, 3);
+reset role;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-000000000811","email":"cap811@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  begin perform public.set_event_team_max(pg_temp.cap_team(current_setting('test.c_event')::uuid, 0), 5);
+    raise exception 'FAIL capacity: a member set a limit';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+-- As an officer from here on.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-000000000801","email":"cap801@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_e uuid := current_setting('test.c_event')::uuid; v_o jsonb;
+begin
+  begin perform public.set_event_team_max(pg_temp.cap_team(v_e, 0), 0); raise exception 'FAIL capacity: limit 0';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.set_event_team_max(pg_temp.cap_team(v_e, 0), 201); raise exception 'FAIL capacity: limit 201';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.set_event_team_max(gen_random_uuid(), 5); raise exception 'FAIL capacity: unknown team';
+  exception when no_data_found then null; end;
+
+  -- Limits: 2, none, none. Twelve members (officers not included) → 2, 5, 5.
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 0), 2);
+  assert cardinality(public.shuffle_event_teams(v_e)) = 12, 'capacity: everyone placed when there is room';
+  assert pg_temp.cap_sizes(v_e) = '{2,5,5}', format('capacity: low limit filled, the rest even (%s)', pg_temp.cap_sizes(v_e));
+  assert pg_temp.cap_officers(v_e) = '{0,0,0}', 'capacity: officers left out unless included';
+  v_o := public.event_teams_overview(v_e);
+  assert (v_o -> 'teams' -> 0 ->> 'max_size')::int = 2 and v_o -> 'teams' -> 1 -> 'max_size' = 'null'::jsonb,
+    'capacity: the overview shows each team''s limit';
+  assert (v_o ->> 'dont_fit')::int = 0, 'capacity: nobody is short of room while a team has no limit';
+
+  -- Overflow: limits 3, 3, 3 → 9 placed, 3 unassigned, "3 people don't fit".
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 1), 3);
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 2), 3);
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 0), 3);
+  assert cardinality(public.shuffle_event_teams(v_e)) = 9, 'capacity: only as many as fit are placed';
+  assert pg_temp.cap_sizes(v_e) = '{3,3,3}', 'capacity: no team goes over its limit';
+  v_o := public.event_teams_overview(v_e);
+  assert jsonb_array_length(v_o -> 'unassigned') = 3 + 4, 'capacity: the extra 3 (and the 4 officers) are unassigned';
+  assert (v_o ->> 'dont_fit')::int = 3, format('capacity: 3 people don''t fit (%s)', v_o ->> 'dont_fit');
+
+  -- Lowering a limit below a team's size takes nobody off (shown as over).
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 0), 1);
+  assert pg_temp.cap_sizes(v_e) = '{3,3,3}', 'capacity: lowering a limit takes nobody off';
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 0), null);
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 1), null);
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 2), null);
+  assert (public.event_teams_overview(v_e) ->> 'dont_fit')::int = 0, 'capacity: clearing the limits';
+end $$;
+
+-- Officer spreading: officers first, one per team before any team gets two.
+do $$
+declare v_e uuid := current_setting('test.c_event')::uuid; v_off int[];
+begin
+  perform public.update_event_team_settings(v_e, p_include_officers => true);
+  -- 4 teams, 4 officers → 1, 1, 1, 1 (every time).
+  perform public.set_event_team_count(v_e, 4);
+  for i in 1..15 loop
+    perform public.shuffle_event_teams(v_e);
+    assert pg_temp.cap_officers(v_e) = '{1,1,1,1}', format('capacity: 4 teams / 4 officers → one each (%s)', pg_temp.cap_officers(v_e));
+    assert pg_temp.cap_sizes(v_e) = '{4,4,4,4}', format('capacity: 16 people in 4 teams (%s)', pg_temp.cap_sizes(v_e));
+  end loop;
+  -- 3 teams, 4 officers → 2, 1, 1 (in some order), sizes still even.
+  perform public.set_event_team_count(v_e, 3);
+  for i in 1..15 loop
+    perform public.shuffle_event_teams(v_e);
+    select array_agg(x order by x desc) into v_off from unnest(pg_temp.cap_officers(v_e)) x;
+    assert v_off = '{2,1,1}', format('capacity: 3 teams / 4 officers → 2, 1, 1 (%s)', v_off);
+    select array_agg(x order by x) into v_off from unnest(pg_temp.cap_sizes(v_e)) x;
+    assert v_off = '{5,5,6}', format('capacity: 16 people in 3 teams (%s)', v_off);
+  end loop;
+  -- Officers count toward the limit, and are placed before members: limits 2, 2, 2
+  -- hold 6: all 4 officers and 2 members; 10 don't fit.
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 0), 2);
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 1), 2);
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 2), 2);
+  assert cardinality(public.shuffle_event_teams(v_e)) = 6, 'capacity: 6 places';
+  assert (select sum(x) from unnest(pg_temp.cap_officers(v_e)) x) = 4, 'capacity: officers count toward the limit and go first';
+  assert pg_temp.cap_sizes(v_e) = '{2,2,2}', 'capacity: officers never push a team over';
+  assert (public.event_teams_overview(v_e) ->> 'dont_fit')::int = 10, 'capacity: 10 don''t fit';
+  perform public.update_event_team_settings(v_e, p_include_officers => false);
+end $$;
+
+-- Newcomers: the smallest team that still has room; none placed when all are full.
+do $$
+declare v_e uuid := current_setting('test.c_event')::uuid; v_placed uuid[];
+begin
+  -- Limits 2, 4, none. Team 1: 811 812 (full), team 2: 813–815, team 3: 816–819.
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 1), 4);
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 2), null);
+  perform public.move_event_team_member(v_e, a.user_id, null) from public.attendance a where a.event_id = v_e;
+  perform public.move_event_team_member(v_e, ('00000000-0000-0000-0000-000000000' || x)::uuid, pg_temp.cap_team(v_e, 0))
+    from unnest(array['811', '812']) x;
+  perform public.move_event_team_member(v_e, ('00000000-0000-0000-0000-000000000' || x)::uuid, pg_temp.cap_team(v_e, 1))
+    from unnest(array['813', '814', '815']) x;
+  perform public.move_event_team_member(v_e, ('00000000-0000-0000-0000-000000000' || x)::uuid, pg_temp.cap_team(v_e, 2))
+    from unnest(array['816', '817', '818', '819']) x;
+  assert pg_temp.cap_sizes(v_e) = '{2,3,4}', 'capacity: newcomer setup';
+  -- 81a goes to team 2 (team 1 is smaller but full), filling it; 81b and 81c to team 3.
+  v_placed := public.assign_event_team_newcomers(v_e);
+  assert cardinality(v_placed) = 3, 'capacity: every newcomer placed (team 3 has no limit)';
+  assert pg_temp.cap_sizes(v_e) = '{2,4,6}', format('capacity: newcomers skip full teams (%s)', pg_temp.cap_sizes(v_e));
+  assert exists (select 1 from jsonb_array_elements(public.event_teams_overview(v_e) -> 'teams' -> 1 -> 'members') m
+                  where m ->> 'user_id' = '00000000-0000-0000-0000-00000000081a'),
+    'capacity: the smallest team WITH ROOM, not the smallest team';
+  -- Every team limited and full: a newcomer stays unassigned, "1 person doesn't fit".
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 2), 5);
+  perform public.move_event_team_member(v_e, '00000000-0000-0000-0000-00000000081c', null);
+  assert cardinality(public.assign_event_team_newcomers(v_e)) = 0, 'capacity: nobody placed when every team is full';
+  assert (public.event_teams_overview(v_e) ->> 'dont_fit')::int = 1, 'capacity: the one left over doesn''t fit';
+  -- A place opens: they're placed.
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 2), 6);
+  assert cardinality(public.assign_event_team_newcomers(v_e)) = 1, 'capacity: placed once there is room';
+  assert pg_temp.cap_sizes(v_e) = '{2,4,6}' and (public.event_teams_overview(v_e) ->> 'dont_fit')::int = 0,
+    'capacity: everyone fits again';
+end $$;
+
+-- Moving into a full team: refused with "<Team> is full (n/max)" unless overridden.
+do $$
+declare v_e uuid := current_setting('test.c_event')::uuid; v_msg text; v_hint text; v_name text;
+begin
+  v_name := public.event_teams_overview(v_e) -> 'teams' -> 0 ->> 'name';
+  begin
+    perform public.move_event_team_member(v_e, '00000000-0000-0000-0000-000000000813', pg_temp.cap_team(v_e, 0));
+    raise exception 'FAIL capacity: moved into a full team';
+  exception when raise_exception then
+    get stacked diagnostics v_msg = message_text, v_hint = pg_exception_hint;
+  end;
+  assert v_msg = v_name || ' is full (2/2)' and v_hint = 'team_full', format('capacity: the full message (%s / %s)', v_msg, v_hint);
+  assert pg_temp.cap_sizes(v_e) = '{2,4,6}', 'capacity: a refused move changes nothing';
+  -- Someone already on the full team: no change, no error.
+  perform public.move_event_team_member(v_e, '00000000-0000-0000-0000-000000000811', pg_temp.cap_team(v_e, 0));
+  -- Override: Move anyway.
+  perform public.move_event_team_member(v_e, '00000000-0000-0000-0000-000000000813', pg_temp.cap_team(v_e, 0), true);
+  assert pg_temp.cap_sizes(v_e) = '{3,3,6}', 'capacity: the override goes over the limit';
+  assert (public.event_teams_overview(v_e) ->> 'dont_fit')::int = 0, 'capacity: nobody waiting, so nobody short';
+end $$;
+reset role;
+
+-- The owner's Add to team: the same full check, before anything is recorded.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007e1","email":"teamowner@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_e uuid := current_setting('test.c_event')::uuid;
+begin
+  begin
+    perform public.owner_add_to_team(v_e, '00000000-0000-0000-0000-000000000822', pg_temp.cap_team(v_e, 2));
+    raise exception 'FAIL capacity: owner added to a full team';
+  exception when raise_exception then null; end;
+  assert not exists (select 1 from public.attendance where event_id = v_e and user_id = '00000000-0000-0000-0000-000000000822'),
+    'capacity: a refused add records no attendance';
+  assert public.owner_add_to_team(v_e, '00000000-0000-0000-0000-000000000822', pg_temp.cap_team(v_e, 2), true) = 'added',
+    'capacity: the owner can add anyway';
+  assert pg_temp.cap_sizes(v_e) = '{3,3,7}', 'capacity: and they are on that team';
+end $$;
+reset role;
+
+-- Check-in safety: with auto-assign on and every team full, a check-in
+-- succeeds and the member is left unassigned ("doesn't fit").
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-000000000801","email":"cap801@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_e uuid := current_setting('test.c_event')::uuid;
+begin
+  perform public.set_event_team_max(pg_temp.cap_team(v_e, 1), 3);
+  perform public.update_event_team_settings(v_e, p_auto_assign => true);
+end $$;
+reset role;
+savepoint capacity_full;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-000000000821","email":"cap821@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert public.check_in(current_setting('test.c_code')) ->> 'status' = 'ok', 'capacity: a check-in succeeds when every team is full';
+  assert (select team_id is null from public.my_event_teams() where event_id = current_setting('test.c_event')::uuid),
+    'capacity: (and the member is left unassigned)';
+end $$;
+reset role;
+do $$ begin
+  assert exists (select 1 from public.attendance where event_id = current_setting('test.c_event')::uuid
+                  and user_id = '00000000-0000-0000-0000-000000000821'), 'capacity: the check-in was recorded';
+end $$;
+rollback to savepoint capacity_full;
+-- With room, auto-assign uses it.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-000000000801","email":"cap801@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+select public.set_event_team_max(pg_temp.cap_team(current_setting('test.c_event')::uuid, 1), 4);
+reset role;
+savepoint capacity_room;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-000000000821","email":"cap821@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert public.check_in(current_setting('test.c_code')) ->> 'status' = 'ok', 'capacity: check-in with room';
+  assert (select team_id = pg_temp.cap_team(current_setting('test.c_event')::uuid, 1)
+            from public.my_event_teams() where event_id = current_setting('test.c_event')::uuid),
+    'capacity: auto-assign takes the one team with room';
+end $$;
+reset role;
+rollback to savepoint capacity_room;
+-- Forced failure inside the new placement code: the check-in still succeeds.
+savepoint capacity_fail;
+create or replace function private.assign_to_smallest_team(p_event_id uuid, p_user_id uuid)
+returns uuid language plpgsql set search_path = '' as $$
+begin
+  raise exception 'forced failure (capacity test)';
+end $$;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-000000000821","email":"cap821@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert public.check_in(current_setting('test.c_code')) ->> 'status' = 'ok',
+    'capacity: a check-in succeeds when placing on a team fails';
+  assert (select team_id is null from public.my_event_teams() where event_id = current_setting('test.c_event')::uuid),
+    'capacity: (and the member is left unassigned)';
+end $$;
+reset role;
+rollback to savepoint capacity_fail;
+do $$ begin
+  assert pg_get_functiondef('private.auto_assign_team()'::regprocedure)
+           ~ 'begin.*assign_to_smallest_team.*exception when others',
+    'capacity: auto-assign still places people inside the error-swallowing block';
+  assert not exists (select 1 from realtime.messages where topic like 'team:%' and (payload - 'id') <> '{}'::jsonb),
+    'capacity: every live message was empty';
+end $$;
+drop function pg_temp.cap_sizes(uuid);
+drop function pg_temp.cap_officers(uuid);
+drop function pg_temp.cap_team(uuid, int);
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

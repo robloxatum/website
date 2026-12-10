@@ -34,10 +34,25 @@ export const TEAM_PALETTE: readonly { name: string; color: string }[] = [
 ];
 
 export type TeamPerson = { user_id: string; full_name: string; nickname: string | null; uniqname: string; is_officer: boolean };
-export type Team = { id: string; position: number; name: string; color: string; url: string | null; members: TeamPerson[] };
+export type Team = {
+  id: string;
+  position: number;
+  name: string;
+  color: string;
+  url: string | null;
+  /** The team's size limit (null = no limit). */
+  max_size: number | null;
+  members: TeamPerson[];
+};
 export type TeamSettings = { locked: boolean; auto_assign: boolean; include_officers: boolean };
 /** What event_teams_overview() returns (officers only). */
-export type TeamsOverview = { settings: TeamSettings; teams: Team[]; unassigned: TeamPerson[] };
+export type TeamsOverview = {
+  settings: TeamSettings;
+  teams: Team[];
+  unassigned: TeamPerson[];
+  /** People who would be placed but can't fit in the room left (0 while any team has no limit). */
+  dont_fit: number;
+};
 
 /** One row of my_event_teams(): the member's own team at an event (team fields null when not on one). */
 export type MyTeam = {
@@ -56,6 +71,7 @@ export const EMPTY_OVERVIEW: TeamsOverview = {
   settings: { locked: false, auto_assign: false, include_officers: false },
   teams: [],
   unassigned: [],
+  dont_fit: 0,
 };
 
 /** A checked value from the database (anything unexpected becomes "no teams"). */
@@ -64,9 +80,45 @@ export function parseOverview(data: unknown): TeamsOverview {
   const d = data as Partial<TeamsOverview>;
   return {
     settings: { ...EMPTY_OVERVIEW.settings, ...(d.settings ?? {}) },
-    teams: Array.isArray(d.teams) ? d.teams : [],
+    teams: Array.isArray(d.teams) ? d.teams.map((t) => ({ ...t, max_size: maxOrNull(t?.max_size) })) : [],
     unassigned: Array.isArray(d.unassigned) ? d.unassigned : [],
+    dont_fit: typeof d.dont_fit === "number" && Number.isInteger(d.dont_fit) && d.dont_fit > 0 ? d.dont_fit : 0,
   };
+}
+
+const maxOrNull = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 1 ? v : null);
+
+/** A team's limit is 1 to this. Keep in step with event_teams_max_size_check. */
+export const TEAM_MAX_SIZE = 200;
+
+/** The limit typed by an officer: empty = no limit, else a whole number 1–200. */
+export function parseTeamMax(raw: string | number | null | undefined): { max: number | null } | { error: string } {
+  const text = String(raw ?? "").trim();
+  if (!text) return { max: null };
+  if (!/^\d+$/.test(text)) return { error: `Enter a whole number from 1 to ${TEAM_MAX_SIZE}, or leave it empty for no limit.` };
+  const n = Number(text);
+  if (n < 1 || n > TEAM_MAX_SIZE) return { error: `A team's limit is 1 to ${TEAM_MAX_SIZE} people.` };
+  return { max: n };
+}
+
+/** "12/20" with a limit, "12" without. */
+export function teamSizeText(team: Pick<Team, "max_size" | "members">): string {
+  return team.max_size == null ? `${team.members.length}` : `${team.members.length}/${team.max_size}`;
+}
+
+/** At or over its limit. */
+export function isTeamFull(team: Pick<Team, "max_size" | "members">): boolean {
+  return team.max_size != null && team.members.length >= team.max_size;
+}
+
+/** "Red is full (20/20). Move anyway?" (the database refuses the move without the override). */
+export function fullTeamQuestion(team: Pick<Team, "name" | "max_size" | "members">): string {
+  return `${team.name} is full (${teamSizeText(team)}). Move anyway?`;
+}
+
+/** "1 person doesn't fit" / "3 people don't fit". */
+export function dontFitText(n: number): string {
+  return n === 1 ? "1 person doesn’t fit" : `${n} people don’t fit`;
 }
 
 /** "Team Red" for "Red"; a name that already starts with "Team" stays as is ("Team 9"). */

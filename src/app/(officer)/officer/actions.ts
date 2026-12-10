@@ -11,7 +11,7 @@ import { normalizeLink, normalizeMessage } from "@/lib/announcement";
 import { GAME_SERVERS_MAX, defaultServerLabel, moveId, normalizeGameLabel, normalizeGameLink, sortServers } from "@/lib/game-links";
 import { COVER_MIN_HEIGHT, COVER_MIN_WIDTH, COVER_PATH, FLYER_BUCKET, FLYER_MAX_DIMENSION, FLYER_PATH } from "@/lib/flyers";
 import { claimRaffleWins, notifyGameLinkLive, notifyTeams, sendRaffleWins } from "@/lib/push/send";
-import { normalizeTeamName, TEAMS_MAX, TEAMS_MIN } from "@/lib/teams";
+import { normalizeTeamName, parseTeamMax, TEAMS_MAX, TEAMS_MIN } from "@/lib/teams";
 import { cleanWheelName, wheelNameError, type DrawResult, type Entrant } from "@/lib/raffle";
 import { cleanText, questionError } from "@/lib/live-questions";
 import { checkPoll, type PollDraft, type PollKind } from "@/lib/live-polls";
@@ -736,6 +736,20 @@ export async function setTeamLink(teamId: string, rawUrl: string): TeamResult {
   return error ? { error: teamError(error, "Couldn't save the link.") } : {};
 }
 
+/** Set a team's size limit (1–200), or clear it with an empty value. Takes nobody off. */
+export async function setTeamMax(teamId: string, raw: string): TeamResult {
+  await requireOfficerAction();
+  if (!isUuid(teamId)) return { error: "Unknown team." };
+  const parsed = parseTeamMax(raw);
+  if ("error" in parsed) return { error: parsed.error };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_event_team_max", { p_team_id: teamId, p_max: parsed.max });
+  return error ? { error: teamError(error, "Couldn't save the limit.") } : {};
+}
+
+/** The database refused because the team is at its limit (ask "Move anyway?"). */
+const isTeamFullError = (error: { code?: string; hint?: string }) => error.code === "P0001" && error.hint === "team_full";
+
 export async function updateTeamSettings(
   eventId: string,
   patch: { locked?: boolean; auto_assign?: boolean; include_officers?: boolean },
@@ -774,24 +788,48 @@ export async function assignNewcomers(eventId: string): Promise<{ error?: string
   return { placed: Array.isArray(data) ? data.length : 0 };
 }
 
-/** Move a member to another team, or take them off their team (teamId null). */
-export async function moveTeamMember(eventId: string, userId: string, teamId: string | null): TeamResult {
+/**
+ * Move a member to another team, or take them off their team (teamId null).
+ * Into a full team only with override (else `full`, to ask "Move anyway?").
+ */
+export async function moveTeamMember(
+  eventId: string,
+  userId: string,
+  teamId: string | null,
+  override = false,
+): Promise<{ error?: string; full?: boolean }> {
   await requireOfficerAction();
   if (!isUuid(eventId) || !isUuid(userId) || (teamId !== null && !isUuid(teamId))) return { error: "Unknown member or team." };
   const supabase = await createClient();
-  const { error } = await supabase.rpc("move_event_team_member", { p_event_id: eventId, p_user_id: userId, p_team_id: teamId });
-  if (error) return { error: teamError(error, "Couldn't move them.") };
+  const { error } = await supabase.rpc("move_event_team_member", {
+    p_event_id: eventId,
+    p_user_id: userId,
+    p_team_id: teamId,
+    p_override: override === true,
+  });
+  if (error) return { error: teamError(error, "Couldn't move them."), full: isTeamFullError(error) || undefined };
   if (teamId) pushTeams(eventId, [userId]);
   return {};
 }
 
 /** Owner only: mark someone attended (manual entry) and put them on a team, in one step. */
-export async function ownerAddToTeam(eventId: string, userId: string, teamId: string): Promise<{ error?: string; status?: "added" | "already" }> {
+export async function ownerAddToTeam(
+  eventId: string,
+  userId: string,
+  teamId: string,
+  override = false,
+): Promise<{ error?: string; full?: boolean; status?: "added" | "already" }> {
   await requireOwnerAction();
   if (!isUuid(eventId) || !isUuid(userId) || !isUuid(teamId)) return { error: "Unknown member or team." };
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("owner_add_to_team", { p_event_id: eventId, p_user_id: userId, p_team_id: teamId });
+  const { data, error } = await supabase.rpc("owner_add_to_team", {
+    p_event_id: eventId,
+    p_user_id: userId,
+    p_team_id: teamId,
+    p_override: override === true,
+  });
   if (error) {
+    if (isTeamFullError(error)) return { error: teamError(error, "That team is full."), full: true };
     if (error.code === "22023") return { error: "That event hasn't started yet." };
     return { error: teamError(error, "Couldn't add them to the team.") };
   }
