@@ -218,6 +218,54 @@ test("members see only their own team, its link and teammates, on Play and Check
   await page2.close();
 });
 
+test("Play: on a team, the team card replaces the event's Game servers card; not on a team, it's there as before; live both ways", async ({ page, browser }) => {
+  const event = await createEvent({ open: true, title: "Server Swap Night" });
+  const { error } = await admin
+    .from("event_game_servers")
+    .insert({ event_id: event.id, url: "https://www.roblox.com/share?code=eventwide999&type=Server", label: "Server 1", position: 0, is_full: false });
+  expect(error).toBeNull();
+  const people: TestUser[] = [];
+  for (const name of NAMES.slice(0, 4)) {
+    const u = await createUser({ fullName: name });
+    expect(await checkInAs(u, event.code)).toBe("ok");
+    people.push(u);
+  }
+  await rpc("set_event_team_count", { p_event_id: event.id, p_count: 2 });
+  await rpc("shuffle_event_teams", { p_event_id: event.id });
+  const [teamed, loner] = people;
+  await rpc("move_event_team_member", { p_event_id: event.id, p_user_id: loner.id, p_team_id: null });
+  const o = await overview(event.id);
+
+  const servers = (p: Page) => p.getByTestId("event-servers");
+  const eventJoin = (p: Page) => p.locator('a[href*="eventwide999"]');
+
+  // On a team: the team card, and no Game servers card, from the first HTML on (no flash).
+  await signIn(page, teamed, "/play");
+  await expect(page.getByTestId("my-team")).toBeVisible();
+  await expect(servers(page)).toHaveCount(0);
+  await expect(eventJoin(page)).toHaveCount(0);
+  expect(await (await page.request.get("/play")).text()).not.toContain('data-testid="event-servers"');
+
+  // Not on a team: the Game servers card as before, and no team card.
+  const page2 = await browser.newPage();
+  await signIn(page2, loner, "/play");
+  await expect(servers(page2)).toBeVisible();
+  await expect(servers(page2)).toContainText("Server Swap Night");
+  await expect(eventJoin(page2)).toBeVisible();
+  await expect(page2.getByTestId("my-team")).toHaveCount(0);
+  expect(await (await page2.request.get("/play")).text()).toContain('data-testid="event-servers"');
+
+  // Live: the loner is put on a team (their card swaps), the teamed member taken off (theirs comes back).
+  await rpc("move_event_team_member", { p_event_id: event.id, p_user_id: loner.id, p_team_id: o.teams[1].id });
+  await expect(page2.getByTestId("my-team")).toBeVisible();
+  await expect(servers(page2)).toHaveCount(0);
+  await rpc("move_event_team_member", { p_event_id: event.id, p_user_id: teamed.id, p_team_id: null });
+  await expect(page.getByTestId("my-team")).toHaveCount(0);
+  await expect(servers(page)).toBeVisible();
+  await expect(eventJoin(page)).toBeVisible();
+  await page2.close();
+});
+
 test("auto-assign: 30 people checking in at once stay balanced, and check-in stays fast", async ({}, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "database load test: once");
   test.setTimeout(180_000);

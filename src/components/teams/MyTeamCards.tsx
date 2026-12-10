@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { CHECKED_IN_EVENT, teamLabel, textOn, type MyTeam } from "@/lib/teams";
 import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
+import { publishTeamEvents } from "./team-events-store";
 
 /**
  * The member's own team at each event they're checked in to. Live: an EMPTY
@@ -21,8 +22,14 @@ export function MyTeamCards({ eventIds, className = "" }: { eventIds: string[]; 
     const isNewest = begin();
     const supabase = await loadClient();
     const { data, error } = await supabase.rpc("my_event_teams");
-    if (!error && Array.isArray(data) && isNewest()) setRows(data as MyTeam[]);
+    if (!error && Array.isArray(data) && isNewest()) {
+      const next = data as MyTeam[];
+      setRows(next);
+      // Play hides an event's Game servers card while you're on a team there.
+      publishTeamEvents(next.filter((r) => r.team_id).map((r) => r.event_id));
+    }
   }, [begin]);
+  useEffect(() => () => publishTeamEvents(null), []);
 
   // Listen on every event they're checked in to (a team can be assigned any time).
   const topics = [...new Set([...eventIds, ...rows.map((r) => r.event_id)])].map((id) => `team:${id}`);
