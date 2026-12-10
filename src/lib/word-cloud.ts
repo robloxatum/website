@@ -58,3 +58,72 @@ export function cloudOrder<T>(words: T[]): T[] {
   words.forEach((w, i) => (i % 2 === 0 ? out.push(w) : out.unshift(w)));
   return out;
 }
+
+// --- Packed word cloud (the live presenter) --------------------------------
+// Pure helpers for the packed layout (d3-cloud places the words in the
+// browser): a seeded random source so the same answers always give the same
+// cloud, which words stand on end, their colors and their sizes.
+
+/** The club palette for the packed cloud: maize for the top words, then white, light blue, steel blue. */
+export const CLOUD_COLORS = {
+  top: "#F2C40F",
+  high: "#FFFFFF",
+  mid: "#A9CFF5",
+  // Steel blue, a shade lighter than #4682B4 so small words keep 4.5:1 on the background.
+  low: "#5B95C8",
+} as const;
+
+/** A 32-bit hash of a string (FNV-1a). */
+export function hashString(s: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/** Numbers in [0, 1), the same sequence every time for the same seed (mulberry32). */
+export function seededRandom(seed: string): () => number {
+  let a = hashString(seed);
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * 0 (across) or 90 (on end), about 30% on end. Fixed per word and question,
+ * so a word doesn't flip as answers arrive. The top word is always across.
+ */
+export function wordRotation(seed: string, word: string, rank: number): 0 | 90 {
+  if (rank === 0) return 0;
+  return hashString(`${seed}\u0000${word}`) % 100 < 30 ? 90 : 0;
+}
+
+/**
+ * A color per word (most common first): maize for the top tenth (and any word
+ * tied with them, unless every word ties), then by rank white, light blue and
+ * steel blue, so the many words used once still get a mix. Never brighter for
+ * a rarer word.
+ */
+export function cloudColors(words: { count: number }[]): string[] {
+  const n = words.length;
+  if (n === 0) return [];
+  const minCount = words[n - 1].count;
+  const topCut = Math.max(1, Math.ceil(n * 0.1));
+  const lastTop = words[topCut - 1].count;
+  return words.map((w, i) => {
+    if (i < topCut || (w.count > minCount && w.count >= lastTop)) return CLOUD_COLORS.top;
+    const f = i / n;
+    return f < 0.3 ? CLOUD_COLORS.high : f < 0.6 ? CLOUD_COLORS.mid : CLOUD_COLORS.low;
+  });
+}
+
+/** Font size for a word: `max` for the most common, `min` for the least, in between by count. */
+export function cloudFontSize(weight: number, max: number, min: number): number {
+  return Math.max(1, Math.round(min + (max - min) * Math.min(1, Math.max(0, weight))));
+}

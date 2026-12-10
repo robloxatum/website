@@ -119,12 +119,28 @@ test("text question: Present → question and how to answer; R shows the word cl
   await expect(cloud).toHaveCount(0);
   await expect(main.getByText("Type your answer on your phone (up to 50 characters)")).toBeVisible();
 
-  // Off by default after a reload, even if it was on.
+  // The packed cloud: SVG text, sizes by count, only 0° or 90°, all inside the cloud.
   await page.keyboard.press("r");
   await expect(cloud).toBeVisible();
+  await expect(cloud.getByRole("listitem")).toHaveCount(4); // obby, fun, rules, lava: every word placed
+  const layoutOf = () =>
+    cloud.getByRole("listitem").evaluateAll((els) =>
+      els.map((e) => `${e.textContent}@${e.getAttribute("transform")}:${(e as SVGTextElement).style.fontSize}`).sort(),
+    );
+  const before = await layoutOf();
+  for (const t of before) expect(t).toMatch(/rotate\((0|90)\)/);
+  const obbySize = await cloud.getByRole("listitem").filter({ hasText: /^obby$/ }).evaluate((e) => parseFloat((e as SVGTextElement).style.fontSize));
+  const lavaSize = await cloud.getByRole("listitem").filter({ hasText: /^lava$/ }).evaluate((e) => parseFloat((e as SVGTextElement).style.fontSize));
+  expect(obbySize).toBeGreaterThan(lavaSize);
+
+  // Off by default after a reload, even if it was on; and the same answers lay out the same way (seeded by the question).
   await page.reload();
   await expect(resultsToggle(page)).toHaveAttribute("aria-pressed", "false");
   await expect(main.getByRole("list", { name: "Word cloud" })).toHaveCount(0);
+  await page.keyboard.press("r");
+  await expect(cloud.getByRole("listitem")).toHaveCount(4);
+  expect(await layoutOf()).toEqual(before);
+  await page.keyboard.press("r");
 
   // Closed while on screen: it says so (and can still show its cloud).
   await rpc("close_event_question", { p_question_id: questionId });

@@ -10,7 +10,7 @@ import { CodeTiles } from "@/components/present/CodeTiles";
 import { FitBox } from "@/components/present/FitBox";
 import { useHideCount, useKeyShortcut, writeHideCount } from "@/components/present/hide-count";
 import { ProjectorShell } from "@/components/present/ProjectorShell";
-import { WordCloud } from "@/components/questions/WordCloud";
+import { PackedWordCloud } from "@/components/questions/PackedWordCloud";
 import { button } from "@/components/ui/styles";
 import { kindLabel, starLabel, type PollResultRow } from "@/lib/live-polls";
 import { ANSWER_MAX, projectorAnswers } from "@/lib/live-questions";
@@ -37,8 +37,8 @@ type State =
  * RESULTS ARE HIDDEN until an officer turns on Show results (button or R),
  * and again every time the view loads; counts and answers are only read while
  * they're on screen. Then: the bars, stars or quiz bars exactly as officers
- * see them (with Reveal answer), or for a text question the word cloud of the
- * answers an officer tapped Show. Live: the same empty "changed" broadcasts
+ * see them (with Reveal answer), or for a text question a packed word cloud
+ * (d3-cloud) of the answers an officer tapped Show, filling the column. Live: the same empty "changed" broadcasts
  * the officer page listens to, then a re-read. Closed or deleted while on
  * screen: it says so. Everything fits one screen (FitBox), with no scrolling.
  */
@@ -122,9 +122,25 @@ export function LivePresenterClient({ base, item }: { base: PresenterBase; item:
         <FitBox className="shrink-0 max-sm:max-h-[26%] sm:h-full" testId="presenter-checkin">
           <CheckinSide base={base} countHidden={countHidden} />
         </FitBox>
-        <FitBox className="flex-1 border-line/60 max-sm:border-t max-sm:pt-3 sm:h-full sm:border-l sm:pl-10" testId="presenter-item">
-          {state.type === "question" ? <QuestionSide state={state} shown={shown} eventTitle={base.eventTitle} /> : <PollSide state={state} shown={shown} eventTitle={base.eventTitle} reload={reload} />}
-        </FitBox>
+        {state.type === "question" && state.question && shown ? (
+          // The word cloud fills the column under the title (it packs itself to fit).
+          <div className={`flex min-h-0 flex-col ${ITEM_COLUMN}`} data-testid="presenter-item">
+            <FitBox className="max-h-[45%] shrink-0">
+              <QuestionHeader question={state.question} shown eventTitle={base.eventTitle} />
+            </FitBox>
+            <div className="mt-3 min-h-0 flex-1 sm:mt-6" data-testid="presenter-body">
+              {state.cloud ? (
+                <PackedWordCloud texts={state.cloud} seed={state.question.id} empty="Tap Show on answers to put their words here." />
+              ) : (
+                <Loading />
+              )}
+            </div>
+          </div>
+        ) : (
+          <FitBox className={ITEM_COLUMN} testId="presenter-item">
+            {state.type === "question" ? <QuestionSide state={state} shown={shown} eventTitle={base.eventTitle} /> : <PollSide state={state} shown={shown} eventTitle={base.eventTitle} reload={reload} />}
+          </FitBox>
+        )}
       </div>
     </ProjectorShell>
   );
@@ -211,25 +227,28 @@ function Removed({ what, Icon }: { what: string; Icon: typeof MessageCircleQuest
   );
 }
 
+const ITEM_COLUMN = "flex-1 border-line/60 max-sm:border-t max-sm:pt-3 sm:h-full sm:border-l sm:pl-10";
+
+function QuestionHeader({ question, shown, eventTitle }: { question: PresenterQuestion; shown: boolean; eventTitle: string }) {
+  return (
+    <>
+      <Kicker eventTitle={eventTitle} kind="Live question" status={question.is_open ? "Open" : "Closed"} />
+      <h1 className={title(shown)}>{question.text}</h1>
+    </>
+  );
+}
+
+/** Results off: the question and how to answer. (Results on is the word cloud, laid out above.) */
 function QuestionSide({ state, shown, eventTitle }: { state: Extract<State, { type: "question" }>; shown: boolean; eventTitle: string }) {
   const q = state.question;
   if (!q) return <Removed what="This question was removed" Icon={MessageCircleQuestion} />;
   return (
     <div>
-      <Kicker eventTitle={eventTitle} kind="Live question" status={q.is_open ? "Open" : "Closed"} />
-      <h1 className={title(shown)}>{q.text}</h1>
+      <QuestionHeader question={q} shown={shown} eventTitle={eventTitle} />
       <div className="mt-3 sm:mt-8" data-testid="presenter-body">
-        {shown ? (
-          state.cloud ? (
-            <WordCloud texts={state.cloud} empty="Tap Show on answers to put their words here." />
-          ) : (
-            <Loading />
-          )
-        ) : (
-          <p className="rounded-3xl border border-line bg-surface px-5 py-4 text-center font-display text-xl font-extrabold text-fg sm:px-8 sm:py-8 sm:text-4xl">
-            Type your answer on your phone (up to {ANSWER_MAX} characters)
-          </p>
-        )}
+        <p className="rounded-3xl border border-line bg-surface px-5 py-4 text-center font-display text-xl font-extrabold text-fg sm:px-8 sm:py-8 sm:text-4xl">
+          Type your answer on your phone (up to {ANSWER_MAX} characters)
+        </p>
       </div>
     </div>
   );

@@ -509,15 +509,53 @@ test("live presenter fits one screen: a quiz of 8 long options and a text questi
                   "last option": main.getByRole("list", { name: "Options" }).getByRole("listitem").last(),
                 }
             : shown
-              ? {
-                  "top word": main.getByRole("list", { name: "Word cloud" }).getByRole("listitem").filter({ hasText: /^obby$/ }),
-                  "long word": main.getByRole("list", { name: "Word cloud" }).getByRole("listitem").filter({ hasText: /^supercalifragilisticexpialidocious$/ }),
-                }
+              ? // The cloud box; its words are checked letter by letter below.
+                { cloud: main.getByRole("list", { name: "Word cloud" }) }
               : { instructions: main.getByText("Type your answer on your phone (up to 50 characters)") };
         for (const s of PRESENTER_SIZES) {
           await resize(page, s);
           const label = `${s.width}×${s.height} ${item} results ${shown ? "on" : "off"}, check-in ${checkin}`;
+          if (item === "question" && shown) {
+            // A resize lays the cloud out again (with a fade): wait until it's laid out for this size.
+            await expect
+              .poll(
+                () =>
+                  main.getByTestId("presenter-body").evaluate((b) => {
+                    const svgs = b.querySelectorAll("svg");
+                    const w = svgs[0]?.getBoundingClientRect().width ?? 0;
+                    return svgs.length === 1 && Math.abs(w - b.getBoundingClientRect().width) < 2;
+                  }),
+                { message: `${label}: cloud laid out` },
+              )
+              .toBe(true);
+          }
           await fitsOneScreen(page, label, { ...common(s), ...side(), ...body });
+          if (item === "question" && shown) {
+            // The packed cloud: every word placed (none dropped or cut off), each inside the cloud.
+            const cloud = main.getByRole("list", { name: "Word cloud" });
+            await expect(cloud.getByRole("listitem"), `${label}: every word placed`).toHaveCount(11);
+            // The letters themselves (ink, from canvas text metrics in the same font,
+            // size, position and rotation), not the taller line box, stay inside the cloud.
+            const outside = await cloud.evaluate((svg) => {
+              const [vx, vy, vw, vh] = svg.getAttribute("viewBox")!.split(" ").map(Number);
+              const ctx = document.createElement("canvas").getContext("2d")!;
+              ctx.textAlign = "center";
+              ctx.textBaseline = "alphabetic";
+              return [...svg.querySelectorAll("text")]
+                .filter((t) => {
+                  const [, x, y, r] = t.getAttribute("transform")!.match(/translate\(([-\d.]+),([-\d.]+)\) rotate\((\d+)\)/)!.map(Number);
+                  const cs = getComputedStyle(t);
+                  ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+                  const m = ctx.measureText(t.textContent!);
+                  // Ink box around the anchor, then turned (90°: (dx, dy) → (-dy, dx)).
+                  const box = { l: -m.actualBoundingBoxLeft, r: m.actualBoundingBoxRight, t: -m.actualBoundingBoxAscent, b: m.actualBoundingBoxDescent };
+                  const [l, rr, tt, bb] = r === 90 ? [x - box.b, x - box.t, y + box.l, y + box.r] : [x + box.l, x + box.r, y + box.t, y + box.b];
+                  return l < vx - 0.5 || rr > vx + vw + 0.5 || tt < vy - 0.5 || bb > vy + vh + 0.5;
+                })
+                .map((t) => t.textContent);
+            });
+            expect(outside, `${label}: words cut off`).toEqual([]);
+          }
           // Readable, not shrunk to nothing: the title is at least 12px on screen
           // (the worst case here, 8 long options with results on a 375×667 phone, is about 13px).
           const titleHeight = await main.getByRole("heading", { level: 1 }).evaluate((el) => {
