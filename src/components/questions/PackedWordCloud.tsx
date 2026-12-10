@@ -1,5 +1,6 @@
 "use client";
 
+import type { Word } from "d3-cloud";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cloudColors, cloudFontSize, seededRandom, wordCloud, wordRotation, type CloudWord } from "@/lib/word-cloud";
 
@@ -12,7 +13,7 @@ const PHONE_WORDS = 18;
 const WORDS = 45;
 
 /**
- * A packed word cloud (d3-cloud): the words of the answers an officer tapped
+ * A packed word cloud (d3-cloud 1.2.7): the words of the answers an officer tapped
  * Show, packed tightly into the box, the most common word biggest and in the
  * middle; about 30% stand on end (never other angles); club colors only.
  * Montserrat, measured once the font has loaded. Seeded by the question, so
@@ -52,9 +53,9 @@ export function PackedWordCloud({ texts, seed, empty }: { texts: string[]; seed:
       // Measure with Montserrat itself, not a fallback.
       await document.fonts?.load(`800 32px ${family}`).catch(() => {});
       await document.fonts?.ready;
-      const { default: CloudLayout } = await import("d3-cloud");
+      const { default: cloud } = await import("d3-cloud");
       if (cancelled) return;
-      const placed = layout(CloudLayout, words, size.width, size.height, seed, family);
+      const placed = layout(cloud, words, size.width, size.height, seed, family);
       const key = ++keyRef.current;
       setLayers((prev) => [...prev.filter((l) => !l.leaving).map((l) => ({ ...l, leaving: true })), { key, words: placed, ...size, leaving: false }]);
       setTimeout(() => !cancelled && setLayers((prev) => prev.filter((l) => !l.leaving)), FADE_MS);
@@ -103,13 +104,25 @@ export function PackedWordCloud({ texts, seed, empty }: { texts: string[]; seed:
   );
 }
 
+type CloudWord1 = Word & { count: number; color: string };
+
+/**
+ * The seeded random source, except that the first two draws (where d3-cloud
+ * starts the first, biggest word) are the exact middle.
+ */
+function centerFirst(random: () => number): () => number {
+  let calls = 0;
+  return () => (calls++ < 2 ? 0.5 : random());
+}
+
 /**
  * Places the words (most common first, the first in the middle) at the
  * biggest sizes where every one of them fits; if they never all fit, the
- * attempt that placed the most.
+ * attempt that placed the most. d3-cloud 1.x runs the whole layout inside
+ * start() when timeInterval is Infinity, so this is synchronous.
  */
 function layout(
-  CloudLayout: typeof import("d3-cloud").default,
+  cloud: typeof import("d3-cloud"),
   words: CloudWord[],
   width: number,
   height: number,
@@ -123,19 +136,31 @@ function layout(
   let best: Placed[] = [];
   for (let attempt = 0; attempt < 20 && max >= 8; attempt++) {
     const min = Math.max(10, max * 0.17);
-    const cloud = new CloudLayout().size([width, height]).overflow(false).random(seededRandom(seed)).strategy("archimedean");
-    const placed: Placed[] = [];
-    words.forEach((w, rank) => {
-      const size = cloudFontSize(w.weight, max, Math.min(min, max));
-      const rotate = wordRotation(seed, w.word, rank);
+    const input: CloudWord1[] = words.map((w, rank) => ({
+      text: w.word,
+      count: w.count,
+      color: colors[rank],
+      size: cloudFontSize(w.weight, max, Math.min(min, max)),
+      rotate: wordRotation(seed, w.word, rank),
+    }));
+    let placed: CloudWord1[] = [];
+    cloud<CloudWord1>()
+      .size([width, height])
+      .words(input)
+      .font(family)
+      .fontWeight(800)
+      .fontSize((d) => d.size!)
+      .rotate((d) => d.rotate!)
       // A gap that grows with the word, so big neighbors never read as one word.
-      const sprite = cloud.getSprite(w.word, { font: family, weight: 800, size, rotate, padding: Math.max(2, Math.round(size * 0.07)) });
-      if (!sprite) return;
-      const at = cloud.place(sprite, rank === 0 ? { x: 0, y: 0 } : undefined);
-      if (at) placed.push({ word: w.word, count: w.count, x: at.x, y: at.y, size, rotate, color: colors[rank] });
-    });
-    if (placed.length > best.length) best = placed;
-    if (placed.length === words.length) return placed;
+      .padding((d) => Math.max(2, Math.round(d.size! * 0.07)))
+      .spiral("archimedean")
+      .random(centerFirst(seededRandom(seed)))
+      .timeInterval(Infinity)
+      .on("end", (tags) => (placed = tags))
+      .start();
+    const out = placed.map((d) => ({ word: d.text!, count: d.count, x: d.x!, y: d.y!, size: d.size!, rotate: d.rotate!, color: d.color }));
+    if (out.length > best.length) best = out;
+    if (out.length === words.length) return out;
     max *= 0.92;
   }
   return best;
