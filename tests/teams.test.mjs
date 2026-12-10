@@ -6,15 +6,21 @@ import { teamMessage } from "../src/lib/push/subscription.ts";
 import {
   assignmentOf,
   contrastRatio,
+  dontFitText,
   fitNames,
+  fullTeamQuestion,
   gridColumns,
   isReshuffle,
+  isTeamFull,
   normalizeTeamName,
   parseOverview,
+  parseTeamMax,
+  TEAM_MAX_SIZE,
   TEAM_NAME_MAX,
   TEAM_PALETTE,
   teamLabel,
   TEAMS_MAX,
+  teamSizeText,
   textOn,
 } from "../src/lib/teams.ts";
 
@@ -81,6 +87,49 @@ describe("overview", () => {
     assert.equal(isReshuffle(before, moved), false);
     assert.equal(isReshuffle(before, shuffled), true);
     assert.equal(isReshuffle({}, shuffled), false, "first assignment isn't a reshuffle");
+  });
+});
+
+describe("team limits", () => {
+  const capacity = readFileSync(new URL("../supabase/migrations/20261222000000_team_capacity.sql", import.meta.url), "utf8");
+  const team = (n, max_size, name = "Red") => ({ name, max_size, members: Array.from({ length: n }, (_, i) => ({ user_id: `${i}` })) });
+
+  it("parses each team's limit and how many don't fit; anything odd is no limit / 0", () => {
+    const o = parseOverview({ teams: [{ id: "a", max_size: 20, members: [] }, { id: "b", max_size: null, members: [] }, { id: "c", max_size: "9", members: [] }], dont_fit: 3 });
+    assert.deepEqual(o.teams.map((t) => t.max_size), [20, null, null]);
+    assert.equal(o.dont_fit, 3);
+    assert.equal(parseOverview({ dont_fit: -2 }).dont_fit, 0);
+    assert.equal(parseOverview({ dont_fit: "4" }).dont_fit, 0);
+    assert.equal(parseOverview(null).dont_fit, 0);
+  });
+
+  it("reads a typed limit: empty is no limit, else a whole number 1–200 (same as the database)", () => {
+    assert.deepEqual(parseTeamMax(""), { max: null });
+    assert.deepEqual(parseTeamMax("  "), { max: null });
+    assert.deepEqual(parseTeamMax(null), { max: null });
+    assert.deepEqual(parseTeamMax("20"), { max: 20 });
+    assert.deepEqual(parseTeamMax(" 1 "), { max: 1 });
+    assert.deepEqual(parseTeamMax(200), { max: 200 });
+    for (const bad of ["0", "201", "-3", "2.5", "1e2", "ten", "12abc"]) assert.ok("error" in parseTeamMax(bad), bad);
+    assert.equal(TEAM_MAX_SIZE, 200);
+    assert.match(capacity, /max_size between 1 and 200/);
+  });
+
+  it("shows 12/20 with a limit and 12 without; full at or over the limit", () => {
+    assert.equal(teamSizeText(team(12, 20)), "12/20");
+    assert.equal(teamSizeText(team(12, null)), "12");
+    assert.equal(isTeamFull(team(19, 20)), false);
+    assert.equal(isTeamFull(team(20, 20)), true);
+    assert.equal(isTeamFull(team(22, 20)), true);
+    assert.equal(isTeamFull(team(500, null)), false);
+  });
+
+  it("words the prompt and the warning", () => {
+    assert.equal(fullTeamQuestion(team(20, 20)), "Red is full (20/20). Move anyway?");
+    assert.equal(dontFitText(1), "1 person doesn’t fit");
+    assert.equal(dontFitText(3), "3 people don’t fit");
+    // The database's refusal matches the prompt's first sentence ("Red is full (20/20)").
+    assert.match(capacity, /raise exception '% is full \(%\/%\)'.*hint = 'team_full'/);
   });
 });
 

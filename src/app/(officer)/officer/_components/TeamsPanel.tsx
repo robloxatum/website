@@ -1,13 +1,27 @@
 "use client";
 
-import { Check, Link2, Lock, LockOpen, MonitorPlay, Pencil, Search, Shuffle, Swords, Trash2, UserPlus, X } from "lucide-react";
+import { Check, Link2, Lock, LockOpen, MonitorPlay, Pencil, Search, Shuffle, Swords, Trash2, TriangleAlert, UserPlus, UsersRound, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState, useTransition } from "react";
 import { button, card, field, label as labelStyle } from "@/components/ui/styles";
 import { GAME_LINK_MAX } from "@/lib/game-links";
 import { officerName } from "@/lib/names";
 import { loadClient } from "@/lib/supabase/client-lazy";
-import { parseOverview, TEAM_NAME_MAX, teamLabel, TEAMS_MAX, TEAMS_MIN, type Team, type TeamPerson, type TeamsOverview } from "@/lib/teams";
+import {
+  dontFitText,
+  fullTeamQuestion,
+  isTeamFull,
+  parseOverview,
+  TEAM_MAX_SIZE,
+  TEAM_NAME_MAX,
+  teamLabel,
+  teamSizeText,
+  TEAMS_MAX,
+  TEAMS_MIN,
+  type Team,
+  type TeamPerson,
+  type TeamsOverview,
+} from "@/lib/teams";
 import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
 import {
   assignNewcomers,
@@ -18,6 +32,7 @@ import {
   searchMembersForAttendance,
   setTeamCount,
   setTeamLink,
+  setTeamMax,
   shuffleTeams,
   updateTeamSettings,
   type MemberMatch,
@@ -32,8 +47,10 @@ const COUNTS = Array.from({ length: TEAMS_MAX - TEAMS_MIN + 1 }, (_, i) => i + T
  * Teams on the officer event page: choose how many, randomly assign everyone
  * checked in (balanced; the database does the random draw), reshuffle, lock,
  * place newcomers (by hand or automatically on check-in), move people, set
- * each team's private server link, and (owner) add someone who isn't checked
- * in straight onto a team. Updates live (team:<event id>).
+ * each team's private server link and size limit ("12/20"), and (owner) add
+ * someone who isn't checked in straight onto a team. Assignment never goes
+ * over a limit ("N people don't fit"); moving someone into a full team asks
+ * "Move anyway?". Updates live (team:<event id>).
  */
 export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId: string; eventTitle: string; initial: TeamsOverview; isOwner: boolean }) {
   const [overview, setOverview] = useState(initial);
@@ -63,7 +80,28 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
     });
   }
 
-  const { teams, settings, unassigned } = overview;
+  const { teams, settings, unassigned, dont_fit: dontFit } = overview;
+
+  /** Move someone (or take them off, teamId null); into a full team only after "Move anyway?". */
+  function moveTo(userId: string, teamId: string | null) {
+    const target = teams.find((t) => t.id === teamId);
+    const alreadyThere = !!target?.members.some((m) => m.user_id === userId);
+    if (target && !alreadyThere && isTeamFull(target)) {
+      if (!window.confirm(fullTeamQuestion(target))) return;
+      return run(() => moveTeamMember(eventId, userId, teamId, true));
+    }
+    setMessage(null);
+    start(async () => {
+      let result = await moveTeamMember(eventId, userId, teamId);
+      // It filled up since this page last updated: ask now.
+      if (result.full && target) {
+        result = window.confirm(`${result.error ?? `${target.name} is full`}. Move anyway?`) ? await moveTeamMember(eventId, userId, teamId, true) : {};
+      }
+      if (result.error) setMessage({ tone: "bad", text: result.error });
+      await reload();
+    });
+  }
+
   const assigned = teams.reduce((n, t) => n + t.members.length, 0);
   const newcomers = unassigned.filter((p) => settings.include_officers || !p.is_officer);
 
@@ -74,8 +112,9 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
         Teams
       </h2>
       <p className="mb-4 text-sm text-fg-2">
-        Split everyone checked in into random, even teams (sizes differ by at most 1). Each team can have its own private
-        server link: members see only their own team, its link and their teammates, on Play and Check In.
+        Split everyone checked in into random, even teams (sizes differ by at most 1, unless a team has a size limit). Each
+        team can have its own private server link: members see only their own team, its link and their teammates, on Play
+        and Check In.
       </p>
 
       <div className={`${card} space-y-5 p-5 sm:p-6`}>
@@ -167,14 +206,14 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
                 disabled={pending}
                 onChange={(v) => run(() => updateTeamSettings(eventId, { include_officers: v }))}
                 label="Include officers"
-                hint="in random assignment and newcomers"
+                hint="spread one per team first, in random assignment and newcomers"
               />
               <Toggle
                 checked={settings.auto_assign}
                 disabled={pending}
                 onChange={(v) => run(() => updateTeamSettings(eventId, { auto_assign: v }))}
                 label="Auto-assign new check-ins"
-                hint="to the smallest team"
+                hint="to the smallest team with room"
               />
             </div>
 
@@ -188,6 +227,16 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
               )}
             </div>
 
+            {dontFit > 0 && (
+              <p data-testid="teams-dont-fit" className="flex items-start gap-2 rounded-xl border border-maize/50 bg-maize/10 px-4 py-3 text-sm text-fg">
+                <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-maize" />
+                <span>
+                  <strong className="font-semibold">{dontFitText(dontFit)}.</strong> Every team is at its limit. Raise a limit or
+                  clear it, then Assign newcomers; or move someone in by hand.
+                </span>
+              </p>
+            )}
+
             {isOwner && <AddToTeam eventId={eventId} eventTitle={eventTitle} teams={teams} onDone={reload} />}
 
             {unassigned.length > 0 && (
@@ -197,7 +246,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
                 </h3>
                 <ul className="mt-2 divide-y divide-line/40">
                   {unassigned.map((p) => (
-                    <PersonRow key={p.user_id} person={p} teams={teams} current={null} pending={pending} onMove={(to) => run(() => moveTeamMember(eventId, p.user_id, to))} />
+                    <PersonRow key={p.user_id} person={p} teams={teams} current={null} pending={pending} onMove={(to) => moveTo(p.user_id, to)} />
                   ))}
                 </ul>
               </div>
@@ -205,7 +254,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
 
             <ul className="grid gap-4 lg:grid-cols-2" aria-label="Teams">
               {teams.map((t) => (
-                <TeamCard key={t.id} eventId={eventId} team={t} teams={teams} pending={pending} run={run} />
+                <TeamCard key={t.id} team={t} teams={teams} pending={pending} run={run} onMove={moveTo} />
               ))}
             </ul>
 
@@ -283,20 +332,23 @@ function Swatch({ color }: { color: string }) {
 }
 
 function TeamCard({
-  eventId,
   team,
   teams,
   pending,
   run,
+  onMove,
 }: {
-  eventId: string;
   team: Team;
   teams: Team[];
   pending: boolean;
   run: (action: () => Result, ok?: string) => void;
+  onMove: (userId: string, teamId: string | null) => void;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [editingLink, setEditingLink] = useState(false);
+  const [editingMax, setEditingMax] = useState(false);
+  const full = isTeamFull(team);
+  const over = team.max_size != null && team.members.length > team.max_size;
   const name = teamLabel(team.name);
   const id = useId();
 
@@ -332,8 +384,16 @@ function TeamCard({
           <div className="flex items-center gap-2.5">
             <Swatch color={team.color} />
             <h3 className="min-w-0 flex-1 truncate text-lg font-bold text-fg">{name}</h3>
-            <span className="rounded-md bg-elevated px-2 py-0.5 text-sm font-bold text-fg tabular-nums" aria-label={`${team.members.length} members`}>
-              {team.members.length}
+            <span
+              data-testid="team-size"
+              className={`rounded-md px-2 py-0.5 text-sm font-bold tabular-nums ${over ? "bg-bad/15 text-bad" : full ? "bg-maize/15 text-maize" : "bg-elevated text-fg"}`}
+              aria-label={
+                team.max_size == null
+                  ? `${team.members.length} ${team.members.length === 1 ? "member" : "members"}`
+                  : `${team.members.length} of ${team.max_size} places${over ? ", over the limit" : full ? ", full" : ""}`
+              }
+            >
+              {teamSizeText(team)}
             </span>
             <button type="button" aria-label={`Rename ${name}`} title={`Rename ${name}`} onClick={() => setRenaming(true)} className={button({ variant: "ghost", size: "sm", className: "px-2.5" })}>
               <Pencil />
@@ -397,12 +457,66 @@ function TeamCard({
           </div>
         )}
 
+        {editingMax ? (
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const value = String(new FormData(e.currentTarget).get("max") ?? "");
+              run(() => setTeamMax(team.id, value), value.trim() ? `${name} is limited to ${value.trim()}.` : `${name} has no limit.`);
+              setEditingMax(false);
+            }}
+          >
+            <div>
+              <label htmlFor={`${id}-max`} className={labelStyle}>
+                Max size for {name}
+              </label>
+              <input
+                id={`${id}-max`}
+                name="max"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={TEAM_MAX_SIZE}
+                step={1}
+                defaultValue={team.max_size ?? ""}
+                placeholder="No limit"
+                autoFocus
+                aria-describedby={`${id}-max-hint`}
+                className={`${field} w-32`}
+              />
+            </div>
+            <button type="submit" disabled={pending} className={button({ size: "sm" })}>
+              <Check aria-hidden="true" />
+              Save limit
+            </button>
+            <button type="button" onClick={() => setEditingMax(false)} className={button({ variant: "ghost", size: "sm" })}>
+              <X aria-hidden="true" />
+              Cancel
+            </button>
+            <p id={`${id}-max-hint`} className="w-full text-xs text-fg-3">
+              1 to {TEAM_MAX_SIZE}, officers included. Leave empty for no limit. Lowering it takes nobody off.
+            </p>
+          </form>
+        ) : (
+          <div className="flex items-center gap-2">
+            <UsersRound aria-hidden="true" className="size-4 shrink-0 text-fg-3" />
+            <span className="min-w-0 flex-1 text-sm text-fg-2">
+              {team.max_size == null ? <span className="text-fg-3">No size limit</span> : <>Limit {team.max_size}{over ? " (over)" : full ? " (full)" : ""}</>}
+            </span>
+            <button type="button" onClick={() => setEditingMax(true)} className={button({ variant: "secondary", size: "sm" })}>
+              {team.max_size == null ? "Set limit" : "Edit limit"}
+              <span className="sr-only"> for {name}</span>
+            </button>
+          </div>
+        )}
+
         {team.members.length === 0 ? (
           <p className="text-sm text-fg-3">Nobody on this team yet.</p>
         ) : (
           <ul className="divide-y divide-line/40" aria-label={`${name} members`}>
             {team.members.map((p) => (
-              <PersonRow key={p.user_id} person={p} teams={teams} current={team.id} pending={pending} onMove={(to) => run(() => moveTeamMember(eventId, p.user_id, to))} />
+              <PersonRow key={p.user_id} person={p} teams={teams} current={team.id} pending={pending} onMove={(to) => onMove(p.user_id, to)} />
             ))}
           </ul>
         )}
@@ -436,6 +550,7 @@ function PersonRow({ person, teams, current, pending, onMove }: { person: TeamPe
           .map((t) => (
             <option key={t.id} value={t.id}>
               {teamLabel(t.name)}
+              {t.max_size != null ? ` (${teamSizeText(t)}${isTeamFull(t) ? ", full" : ""})` : ""}
             </option>
           ))}
         {current && <option value="none">Remove from team</option>}
@@ -525,6 +640,7 @@ function AddToTeam({ eventId, eventTitle, teams, onDone }: { eventId: string; ev
               {teams.map((t) => (
                 <option key={t.id} value={t.id}>
                   {teamLabel(t.name)}
+                  {t.max_size != null ? ` (${teamSizeText(t)}${isTeamFull(t) ? ", full" : ""})` : ""}
                 </option>
               ))}
             </select>
@@ -539,7 +655,16 @@ function AddToTeam({ eventId, eventTitle, teams, onDone }: { eventId: string; ev
               disabled={saving}
               onClick={() =>
                 startSave(async () => {
-                  const res = await ownerAddToTeam(eventId, picked.id, team.id);
+                  // A full team: ask first (and again if it filled up meanwhile).
+                  let override = false;
+                  if (isTeamFull(team)) {
+                    if (!window.confirm(fullTeamQuestion(team))) return;
+                    override = true;
+                  }
+                  let res = await ownerAddToTeam(eventId, picked.id, team.id, override);
+                  if (res.full && window.confirm(`${res.error ?? `${team.name} is full`}. Move anyway?`)) {
+                    res = await ownerAddToTeam(eventId, picked.id, team.id, true);
+                  }
                   if (res.error) return setMessage({ tone: "bad", text: res.error });
                   setMessage({ tone: "ok", text: `Added ${picked.short} to ${teamLabel(team.name)}.` });
                   close();

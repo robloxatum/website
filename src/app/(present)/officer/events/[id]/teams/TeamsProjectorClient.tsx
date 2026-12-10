@@ -191,21 +191,24 @@ function TeamCard({ team, index }: { team: Team; index: number }) {
   }, [bodyRef, body.width, fontSize, key, by]);
   return (
     <li
-      aria-label={`${label}: ${names.length} ${names.length === 1 ? "member" : "members"}`}
+      aria-label={`${label}: ${names.length} ${names.length === 1 ? "member" : "members"}${team.max_size != null ? ` of ${team.max_size}` : ""}`}
       data-testid="team-card"
       className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border-2 [container-type:size]"
       style={{ borderColor: team.color, background: `color-mix(in srgb, ${team.color} 14%, #102c46)` }}
     >
       <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-1 sm:px-4 sm:py-1.5" style={{ backgroundColor: team.color, color: textOn(team.color) }}>
-        {/* Narrow cards (16 teams on a phone) drop "Team ": "Red", "9". The card's aria-label has it all. */}
+        {/* Narrow cards (16 teams on a phone) drop "Team ": "Red", "9"; sooner when a "12/20" badge shares the
+            header. The card's aria-label has it all. */}
         <span aria-hidden="true" className="min-w-0 overflow-hidden whitespace-nowrap font-display font-extrabold" style={{ fontSize: "clamp(10px, min(13cqh, 9cqw), 44px)" }}>
           <span className="inline-block" data-team-name>
-            <span className="@max-[10rem]:hidden">Team </span>
+            <span className={team.max_size != null ? "@max-[15rem]:hidden" : "@max-[10rem]:hidden"}>Team </span>
             {label.replace(/^team\s+/i, "")}
           </span>
         </span>
-        <span className="shrink-0 rounded-md bg-black/20 px-1.5 font-bold tabular-nums" style={{ fontSize: "clamp(10px, min(10cqh, 7cqw), 34px)" }} aria-hidden="true">
+        <span className="shrink-0 rounded-md bg-black/20 px-1.5 font-bold tabular-nums" style={{ fontSize: "clamp(10px, min(10cqh, 7cqw), 34px)" }} aria-hidden="true" data-team-size>
           {names.length}
+          {/* "12/20"; the tiniest cards (16 teams on a phone) show just the count. */}
+          {team.max_size != null && <span className="@max-[8rem]:hidden">/{team.max_size}</span>}
         </span>
       </div>
       {/* A grid, not CSS columns: columns overflow sideways unpredictably in a fixed-height box. */}

@@ -13,8 +13,13 @@ import { decrypt } from "http_ece";
 import { admin, attendanceCount, checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname, type TestUser } from "./support/db";
 import { expect, expectAccessible, signIn, test } from "./support/fixtures";
 
-type Person = { user_id: string; full_name: string };
-type Overview = { settings: { locked: boolean }; teams: { id: string; name: string; url: string | null; members: Person[] }[]; unassigned: Person[] };
+type Person = { user_id: string; full_name: string; is_officer?: boolean };
+type Overview = {
+  settings: { locked: boolean };
+  teams: { id: string; name: string; url: string | null; max_size?: number | null; members: Person[] }[];
+  unassigned: Person[];
+  dont_fit?: number;
+};
 
 async function officerClient() {
   return clientAs(await userByUniqname(SEEDED.officer));
@@ -122,6 +127,170 @@ test("officer: set up, randomly assign (balanced, no officers), rename, links, m
 
   await expectAccessible(page, "officer teams panel");
   await page.screenshot({ path: testInfo.outputPath("officer-teams.png"), fullPage: true });
+});
+
+test("team limits: set and clear a limit (12/20), “N people don’t fit”, Move anyway?, officers spread first, auto-assign when full, projector", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "officer tools: desktop");
+  const event = await createEvent({ open: true, title: "Capacity Night" });
+  for (const name of NAMES) expect(await checkInAs(await createUser({ fullName: name }), event.code)).toBe("ok");
+  const officers = [await createUser({ fullName: "Olive Officer", officer: true }), await createUser({ fullName: "Otto Officer", officer: true })];
+  for (const o of officers) expect(await checkInAs(o, event.code)).toBe("ok");
+  await rpc("set_event_team_count", { p_event_id: event.id, p_count: 3 });
+
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}`);
+  const panel = page.getByRole("region", { name: "Teams" });
+  const teams = panel.getByRole("list", { name: "Teams" });
+  const card = (name: string) => teams.getByRole("listitem", { name: `Team ${name}`, exact: true });
+  const [red, blue, green] = [card("Red"), card("Blue"), card("Green")];
+  const setLimit = async (name: string, value: string) => {
+    const c = card(name);
+    await c.getByRole("button", { name: new RegExp(`^(Set|Edit) limit for Team ${name}$`) }).click();
+    await c.getByLabel(`Max size for Team ${name}`).fill(value);
+    await c.getByRole("button", { name: "Save limit" }).click();
+  };
+
+  // Limits by hand: Red 2, Blue 3, Green 2 = room for 7 of the 8 members (officers not included yet).
+  await expect(red.getByText("No size limit")).toBeVisible();
+  await setLimit("Red", "2");
+  await expect(panel.getByRole("status")).toHaveText("Team Red is limited to 2.");
+  await expect(red.getByTestId("team-size")).toHaveText("0/2");
+  await setLimit("Blue", "3");
+  await expect(blue.getByTestId("team-size")).toHaveText("0/3");
+  await setLimit("Green", "2");
+  await expect(green.getByTestId("team-size")).toHaveText("0/2");
+  const warning = panel.getByTestId("teams-dont-fit");
+  await expect(warning).toContainText("1 person doesn’t fit.");
+
+  // Randomly assign fills each team to its limit and no further.
+  await panel.getByRole("button", { name: "Randomly assign" }).click();
+  await expect(panel.getByRole("status")).toHaveText("Teams assigned.");
+  await expect(red.getByLabel("2 of 2 places, full")).toHaveText("2/2");
+  await expect(blue.getByLabel("3 of 3 places, full")).toHaveText("3/3");
+  await expect(green.getByLabel("2 of 2 places, full")).toHaveText("2/2");
+  await expect(panel.getByRole("heading", { name: "Not on a team (3)" })).toBeVisible(); // 1 member + 2 officers
+  await expect(warning).toContainText("1 person doesn’t fit.");
+  let o = await overview(event.id);
+  expect(sizes(o)).toEqual([2, 3, 2]);
+  expect(o.dont_fit).toBe(1);
+
+  // Moving into a full team asks first. Cancel: nothing moves.
+  const mover = o.teams[1].members[0].full_name;
+  let asked = "";
+  page.once("dialog", (d) => {
+    asked = d.message();
+    void d.dismiss();
+  });
+  await blue.getByLabel(`Move ${mover}`).selectOption({ label: "Team Red (2/2, full)" });
+  await expect.poll(() => asked).toBe("Red is full (2/2). Move anyway?");
+  await page.waitForTimeout(400);
+  expect(sizes(await overview(event.id))).toEqual([2, 3, 2]);
+  // Move anyway: Red goes over its limit, and says so.
+  page.once("dialog", (d) => void d.accept());
+  await blue.getByLabel(`Move ${mover}`).selectOption({ label: "Team Red (2/2, full)" });
+  await expect(red.getByLabel("3 of 2 places, over the limit")).toHaveText("3/2");
+  await expect(red.getByText(mover)).toBeVisible();
+  await expect(red.getByText("Limit 2 (over)")).toBeVisible();
+
+  // Into a team with room: no question. The member left over goes to Blue (2/3).
+  let dialogs = 0;
+  const countDialog = (d: { dismiss: () => Promise<void> }) => {
+    dialogs++;
+    void d.dismiss();
+  };
+  page.on("dialog", countDialog);
+  const waiting = (await overview(event.id)).unassigned.find((p) => !p.is_officer)!.full_name;
+  await panel.getByLabel(`Move ${waiting}`).selectOption({ label: "Team Blue (2/3)" });
+  await expect(blue.getByLabel("3 of 3 places, full")).toBeVisible();
+  page.off("dialog", countDialog);
+  expect(dialogs).toBe(0);
+  await expect(warning).toHaveCount(0); // everyone who should be placed is
+
+  // The database refuses a move into a full team without the override (a stale page can't slip one in).
+  o = await overview(event.id);
+  const greenTeam = o.teams.find((t) => t.name === "Green")!;
+  const { error } = await (await officerClient()).rpc("move_event_team_member", {
+    p_event_id: event.id,
+    p_user_id: o.teams[0].members[0].user_id,
+    p_team_id: greenTeam.id,
+  });
+  expect(error?.hint).toBe("team_full");
+  expect(error?.message).toBe("Green is full (2/2)");
+
+  // Clear Green's limit: back to a plain count.
+  await setLimit("Green", "");
+  await expect(panel.getByRole("status")).toHaveText("Team Green has no limit.");
+  await expect(green.getByLabel("2 members")).toHaveText("2");
+  await expect(green.getByText("No size limit")).toBeVisible();
+
+  // Include officers + Reshuffle: officers go first, one per team, and count toward the limits
+  // (Red 2, Blue 3, Green none → 2, 3, 5 for 10 people).
+  await panel.getByRole("switch", { name: /Include officers/ }).click(); // saved first, then shown
+  await expect(panel.getByRole("switch", { name: /Include officers/ })).toBeChecked();
+  page.once("dialog", (d) => void d.accept());
+  await panel.getByRole("button", { name: "Reshuffle" }).click();
+  await expect(panel.getByRole("status")).toHaveText("Teams reshuffled.");
+  o = await overview(event.id);
+  expect(sizes(o)).toEqual([2, 3, 5]);
+  const officerTeams = o.teams.map((t) => t.members.filter((m) => m.is_officer).length);
+  expect(officerTeams.reduce((a, b) => a + b, 0)).toBe(2);
+  expect(Math.max(...officerTeams)).toBe(1); // never two on a team while another has none
+  await expect(panel.getByRole("heading", { name: /^Not on a team/ })).toHaveCount(0);
+
+  // Every team full, auto-assign on: a walk-in still checks in, waits unassigned, and the warning says so.
+  // (No team changed, so no team broadcast: the panel's regular 15 s refresh picks it up.)
+  await setLimit("Green", "5");
+  await expect(green.getByLabel("5 of 5 places, full")).toBeVisible();
+  await panel.getByRole("switch", { name: /Auto-assign new check-ins/ }).click(); // saved first, then shown
+  await expect(panel.getByRole("switch", { name: /Auto-assign new check-ins/ })).toBeChecked();
+  expect(await checkInAs(await createUser({ fullName: "Walt Walkin" }), event.code)).toBe("ok");
+  await expect(panel.getByRole("heading", { name: "Not on a team (1)" })).toBeVisible({ timeout: 20_000 });
+  await expect(warning).toContainText("1 person doesn’t fit.");
+  expect(sizes(await overview(event.id))).toEqual([2, 3, 5]);
+
+  await expectAccessible(page, "officer teams panel with limits");
+  await page.screenshot({ path: testInfo.outputPath("officer-teams-limits.png"), fullPage: true });
+
+  // The projector shows 2/2, 3/3, 5/5.
+  await page.goto(`/officer/events/${event.id}/teams`);
+  const main = page.getByRole("main");
+  for (const [name, n, max] of [["Red", 2, 2], ["Blue", 3, 3], ["Green", 5, 5]] as const) {
+    const projected = main.getByRole("listitem", { name: `Team ${name}: ${n} members of ${max}` });
+    await expect(projected).toBeVisible();
+    await expect(projected.locator("[data-team-size]")).toHaveText(`${n}/${max}`);
+  }
+});
+
+test("owner: Add to team asks before going over a team's limit", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "officer tools: desktop");
+  const event = await createEvent({ open: true, title: "Full House Night" });
+  const here = await createUser({ fullName: "Hana Here" });
+  expect(await checkInAs(here, event.code)).toBe("ok");
+  const late = await createUser({ fullName: "Lars Latecomer", uniqname: `lars${randomUUID().slice(0, 6)}` });
+  await rpc("set_event_team_count", { p_event_id: event.id, p_count: 2 });
+  const [redTeam] = (await overview(event.id)).teams;
+  await rpc("set_event_team_max", { p_team_id: redTeam.id, p_max: 1 });
+  await rpc("move_event_team_member", { p_event_id: event.id, p_user_id: here.id, p_team_id: redTeam.id });
+
+  await signIn(page, SEEDED.owner, `/officer/events/${event.id}`);
+  const panel = page.getByRole("region", { name: "Teams" });
+  await panel.getByRole("button", { name: "Add to team" }).click();
+  await panel.getByLabel("Search members").fill(late.uniqname);
+  await panel.getByRole("button", { name: `Pick Lars Latecomer (${late.uniqname})` }).click();
+  await panel.getByLabel("Team", { exact: true }).selectOption({ label: "Team Red (1/1, full)" });
+  let asked = "";
+  page.once("dialog", (d) => {
+    asked = d.message();
+    void d.dismiss();
+  });
+  await panel.getByRole("button", { name: "Add to team" }).click();
+  await expect.poll(() => asked).toBe("Red is full (1/1). Move anyway?");
+  await page.waitForTimeout(400);
+  expect(await attendanceCount(event.id)).toBe(1); // nothing recorded
+  page.once("dialog", (d) => void d.accept());
+  await panel.getByRole("button", { name: "Add to team" }).click();
+  await expect(panel.getByRole("status")).toHaveText("Added Lars L. to Team Red.");
+  await expect(panel.getByRole("list", { name: "Teams" }).getByRole("listitem", { name: "Team Red", exact: true }).getByLabel("2 of 1 places, over the limit")).toBeVisible();
+  expect(await attendanceCount(event.id)).toBe(2);
 });
 
 test("owner: Add to team marks someone attended and puts them on the team in one step; officers don't get the button", async ({ page }, testInfo) => {

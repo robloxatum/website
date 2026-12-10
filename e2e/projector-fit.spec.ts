@@ -588,6 +588,11 @@ test("teams view fits one screen: 4 and 16 teams of ~20 players, every name whol
   const main = page.getByRole("main");
   for (const teams of [4, 16]) {
     expect((await officerClient.rpc("set_event_team_count", { p_event_id: event.id, p_count: teams })).error).toBeNull();
+    // Every team has a limit, so each header shows "n/max" (200: the widest limit there is).
+    const { data: ov } = await officerClient.rpc("event_teams_overview", { p_event_id: event.id });
+    for (const t of (ov as { teams: { id: string }[] }).teams) {
+      expect((await officerClient.rpc("set_event_team_max", { p_team_id: t.id, p_max: 200 })).error).toBeNull();
+    }
     expect((await officerClient.rpc("shuffle_event_teams", { p_event_id: event.id })).error).toBeNull();
     const cards = page.getByTestId("team-card");
     await expect(cards).toHaveCount(teams);
@@ -619,6 +624,17 @@ test("teams view fits one screen: 4 and 16 teams of ~20 players, every name whol
           .map((h) => h.textContent),
       );
       expect(headers, `${label}: team names cut off`).toEqual([]);
+      // The "n/200" badge is whole and inside its card.
+      const badges = await page.evaluate(() =>
+        [...document.querySelectorAll("[data-team-size]")]
+          .filter((b) => {
+            const r = b.getBoundingClientRect();
+            const card = b.closest('[data-testid="team-card"]')!.getBoundingClientRect();
+            return !/^\d+\/200$/.test(b.textContent ?? "") || r.right > card.right + 0.5 || r.left < card.left - 0.5 || b.scrollWidth > b.clientWidth + 1;
+          })
+          .map((b) => b.textContent),
+      );
+      expect(badges, `${label}: size badges cut off`).toEqual([]);
       await page.screenshot({ path: testInfo.outputPath(`teams-${teams}-${size.width}×${size.height}.png`) });
     }
   }
