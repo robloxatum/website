@@ -3,9 +3,9 @@
 import { Cloud, List, MessageCircleQuestion } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ProjectorShell } from "@/components/present/ProjectorShell";
+import { WordCloud } from "@/components/questions/WordCloud";
 import { button } from "@/components/ui/styles";
 import { projectorAnswers } from "@/lib/live-questions";
-import { cloudOrder, wordCloud } from "@/lib/word-cloud";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
 
@@ -15,20 +15,24 @@ export type ProjectorQuestion = {
   is_open: boolean;
   /** Only the answers an officer tapped Show. */
   answers: { id: string; text: string }[];
-  /** Every answer that isn't hidden, for the word cloud (text only). */
+  /** The same Shown answers' text, for the word cloud. */
   cloud: string[];
 };
 
 /**
  * Projector view: the event's open question (or the latest one) and ONLY the
  * answers an officer tapped Show, newest first, big. Or, with Word cloud on,
- * the words of every answer that isn't hidden (bigger = more common; anonymous
- * like the answers). Live: an empty "changed" on answers:<event id> (officers
+ * the words of those same Shown answers (bigger = more common; anonymous like
+ * the answers). Word cloud starts off, and turns off again whenever the
+ * projected question changes. Live: an empty "changed" on answers:<event id> (officers
  * only), then a re-read. Plain text only.
  */
 export function AnswersClient({ eventId, eventTitle, initial }: { eventId: string; eventTitle: string; initial: ProjectorQuestion | null }) {
   const [question, setQuestion] = useState(initial);
-  const [cloudOn, setCloudOn] = useState(false);
+  // Word cloud is on only for the question it was turned on for: a new
+  // question starts with it off.
+  const [cloudFor, setCloudFor] = useState<string | null>(null);
+  const cloudOn = !!question && cloudFor === question.id;
 
   const begin = useNewestOnly();
   const reload = useCallback(async () => {
@@ -75,7 +79,7 @@ export function AnswersClient({ eventId, eventTitle, initial }: { eventId: strin
           type="button"
           aria-pressed={cloudOn}
           aria-label="Word cloud"
-          onClick={() => setCloudOn((c) => !c)}
+          onClick={() => setCloudFor(cloudOn ? null : (question?.id ?? null))}
           className={button({ variant: cloudOn ? "primary" : "secondary", size: "sm" })}
         >
           {cloudOn ? <List aria-hidden="true" /> : <Cloud aria-hidden="true" />}
@@ -117,33 +121,5 @@ export function AnswersClient({ eventId, eventTitle, initial }: { eventId: strin
         )}
       </div>
     </ProjectorShell>
-  );
-}
-
-/** Words from the answers (not hidden ones), sized by how many answers use them. */
-function WordCloud({ texts }: { texts: string[] }) {
-  const words = cloudOrder(wordCloud(texts));
-  if (words.length === 0) {
-    return <p className="mt-6 text-center text-lg text-fg-2 sm:mt-10 sm:text-3xl">Words from the answers appear here.</p>;
-  }
-  return (
-    <ul
-      className="flex min-h-full flex-wrap content-center items-center justify-center gap-x-4 gap-y-1 py-2 sm:gap-x-8 sm:gap-y-3"
-      aria-label="Word cloud"
-      data-testid="word-cloud"
-    >
-      {words.map((w) => (
-        <li
-          key={w.word}
-          data-count={w.count}
-          title={`${w.word}: ${w.count}`}
-          className={`font-display leading-tight font-extrabold break-all motion-safe:animate-pop ${w.weight >= 0.75 ? "text-maize" : w.weight >= 0.35 ? "text-fg" : "text-fg-2"}`}
-          // 1rem → 2.75rem on phones, 1.5rem → 6rem on big screens.
-          style={{ fontSize: `clamp(${1 + w.weight * 1.75}rem, ${1.6 + w.weight * 5}vmin, ${1.5 + w.weight * 4.5}rem)` }}
-        >
-          {w.word}
-        </li>
-      ))}
-    </ul>
   );
 }

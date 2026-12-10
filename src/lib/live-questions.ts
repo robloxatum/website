@@ -54,12 +54,15 @@ type AnswerRow = { id: string; text: string; shown: boolean; hidden: boolean };
 
 /**
  * For the projector, from list_question_answers(): the answers an officer
- * tapped Show, and the text of every answer that isn't hidden (the word cloud).
+ * tapped Show, and their text for the word cloud. Only Shown answers ever
+ * reach the screen: an answer nobody has looked at yet (not shown, not
+ * hidden) stays off it, in the cloud too.
  */
 export function projectorAnswers(data: unknown): { answers: { id: string; text: string }[]; cloud: string[] } {
   const rows = Array.isArray(data) ? (data as AnswerRow[]) : [];
+  const shown = rows.filter((a) => a.shown && !a.hidden);
   return {
-    answers: rows.filter((a) => a.shown).map(({ id, text }) => ({ id, text })),
-    cloud: rows.filter((a) => !a.hidden).map((a) => a.text),
+    answers: shown.map(({ id, text }) => ({ id, text })),
+    cloud: shown.map((a) => a.text),
   };
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, EyeOff, MessageCircleQuestion, MonitorPlay, Send, Square, Trash2 } from "lucide-react";
+import { Eye, EyeOff, MessageCircleQuestion, MonitorPlay, Presentation, Send, Square, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { button, card, field, label } from "@/components/ui/styles";
@@ -66,7 +66,7 @@ export function LiveQuestionsPanel({ eventId, initial }: { eventId: string; init
 
       <div className="space-y-4">
         {open ? (
-          <OpenQuestion question={open} onChanged={reload} />
+          <OpenQuestion eventId={eventId} question={open} onChanged={reload} />
         ) : (
           <div className={`${card} p-5`}>
             <AskForm eventId={eventId} onAsked={reload} />
@@ -151,7 +151,7 @@ function AskForm({ eventId, onAsked }: { eventId: string; onAsked: () => Promise
   );
 }
 
-function OpenQuestion({ question, onChanged }: { question: EventQuestionRow; onChanged: () => Promise<void> }) {
+function OpenQuestion({ eventId, question, onChanged }: { eventId: string; question: EventQuestionRow; onChanged: () => Promise<void> }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   return (
@@ -170,6 +170,11 @@ function OpenQuestion({ question, onChanged }: { question: EventQuestionRow; onC
         </div>
         <span className="inline-flex flex-col items-end gap-1">
           <span className="flex flex-wrap justify-end gap-2">
+            {/* Full screen: the question, the check-in QR, and its word cloud when you choose. */}
+            <Link href={`/officer/events/${eventId}/present/question/${question.id}`} className={button({ size: "sm" })}>
+              <Presentation aria-hidden="true" />
+              Present
+            </Link>
             <DeleteQuestion question={question} onDeleted={onChanged} />
             <button
               type="button"
