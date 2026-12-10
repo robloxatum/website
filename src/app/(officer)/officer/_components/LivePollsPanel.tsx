@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, Eye, MonitorPlay, Play, Plus, Square, Trash2, X } from "lucide-react";
+import { BarChart3, Eye, MonitorPlay, Play, Plus, Presentation, Square, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { PollResults } from "@/components/polls/PollResults";
@@ -277,6 +277,11 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
           </h3>
         </div>
         <span className="flex flex-wrap justify-end gap-2">
+          {/* Full screen: the poll and its options beside the check-in QR; results only when you choose. */}
+          <Link href={`/officer/events/${eventId}/present/poll/${poll.id}`} className={button({ size: "sm" })}>
+            <Presentation aria-hidden="true" />
+            Present
+          </Link>
           <Link href={`/officer/events/${eventId}/polls/${poll.id}`} className={button({ variant: "secondary", size: "sm" })}>
             <MonitorPlay aria-hidden="true" />
             Present results

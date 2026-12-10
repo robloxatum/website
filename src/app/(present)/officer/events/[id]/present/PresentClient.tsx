@@ -1,48 +1,17 @@
 "use client";
 
 import { Eye, EyeOff, Lock, LockOpen } from "lucide-react";
-import QRCode from "qrcode";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback } from "react";
+import { checkinHost, useCheckinLive, useCheckinQr, useWakeLock } from "@/components/present/checkin-live";
+import { CodeTiles } from "@/components/present/CodeTiles";
+import { useHideCount, useKeyShortcut, writeHideCount } from "@/components/present/hide-count";
 import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { ProgressBar } from "@/components/ui/Primitives";
 import { button } from "@/components/ui/styles";
-import { createClient } from "@/lib/supabase/client";
 import { useGameServers } from "@/lib/use-game-servers";
 import { GameServersControl } from "@/app/(officer)/officer/_components/GameServersControl";
 import type { CheckinFlags } from "@/app/(officer)/officer/actions";
 import { statusText, useCheckinFlags } from "@/app/(officer)/officer/_components/CheckinControls";
-
-// Show/hide the "N checked in" count, remembered on this device. Kept in
-// memory too, so the toggle still works where storage is blocked.
-const HIDE_COUNT_KEY = "present:hide-count";
-const HIDE_COUNT_EVENT = "present-hide-count";
-let hideCountFallback = false;
-
-function readHideCount() {
-  try {
-    return localStorage.getItem(HIDE_COUNT_KEY) === "1";
-  } catch {
-    return hideCountFallback;
-  }
-}
-
-function writeHideCount(hidden: boolean) {
-  hideCountFallback = hidden;
-  try {
-    if (hidden) localStorage.setItem(HIDE_COUNT_KEY, "1");
-    else localStorage.removeItem(HIDE_COUNT_KEY);
-  } catch {}
-  window.dispatchEvent(new Event(HIDE_COUNT_EVENT));
-}
-
-function subscribeHideCount(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(HIDE_COUNT_EVENT, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(HIDE_COUNT_EVENT, onChange);
-  };
-}
 
 export function PresentClient({
   eventId,
@@ -64,100 +33,17 @@ export function PresentClient({
   initialFlags: CheckinFlags;
 }) {
   const { flags, setFlags, isOpen, ended, pending, error, toggle } = useCheckinFlags(eventId, initialFlags);
-  const [count, setCount] = useState(initialCount);
-  const countRef = useRef(initialCount);
-  const [bump, setBump] = useState(0);
-  const [qr, setQr] = useState<string | null>(null);
+  const { count, bump } = useCheckinLive(eventId, initialCount, setFlags);
+  const qr = useCheckinQr(checkinUrl);
   // Only HOW MANY game servers are up: this screen is projected, so the links
   // themselves are never loaded or shown here.
   const game = useGameServers(eventId, startsAt, flags.ends_at, false);
-  // Server/hydration snapshot: hidden, so a hidden count never flashes on screen.
-  const countHidden = useSyncExternalStore(subscribeHideCount, readHideCount, () => true);
-
+  const countHidden = useHideCount();
   // H toggles the count (not while typing, e.g. in the game-server form).
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key.toLowerCase() !== "h" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
-      const t = e.target;
-      if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select"))) return;
-      e.preventDefault();
-      writeHideCount(!readHideCount());
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  useKeyShortcut("h", useCallback(() => writeHideCount(!countHidden), [countHidden]));
+  useWakeLock();
 
-  // QR code that opens /checkin?code=XXXXX on the public site.
-  useEffect(() => {
-    QRCode.toString(checkinUrl, {
-      type: "svg",
-      margin: 1,
-      errorCorrectionLevel: "M",
-      color: { dark: "#081f40", light: "#ffffff" },
-    }).then((svg) => setQr(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`));
-  }, [checkinUrl]);
-
-  // Live count: a database trigger broadcasts the new count on a private
-  // channel that only officers can join (covers check-ins AND removals).
-  // A slow poll keeps the count and check-in state right if the socket drops.
-  useEffect(() => {
-    const supabase = createClient();
-    let cancelled = false;
-
-    function applyCount(c: number) {
-      if (cancelled) return;
-      if (c > countRef.current) setBump((b) => b + 1);
-      countRef.current = c;
-      setCount(c);
-    }
-
-    async function refetch() {
-      const [{ count: c }, { data: row }] = await Promise.all([
-        supabase.from("attendance").select("*", { count: "exact", head: true }).eq("event_id", eventId),
-        supabase.from("events").select("checkin_open, checkin_reopened, ends_at").eq("id", eventId).single<CheckinFlags>(),
-      ]);
-      if (typeof c === "number") applyCount(c);
-      if (row && !cancelled) setFlags(row);
-    }
-
-    const channel = supabase.channel(`attendance:${eventId}`, { config: { private: true } });
-    void (async () => {
-      // Private channels authorize with the user's JWT.
-      await supabase.realtime.setAuth();
-      if (cancelled) return;
-      channel
-        .on("broadcast", { event: "count" }, ({ payload }) => {
-          if (typeof payload?.count === "number") applyCount(payload.count);
-        })
-        .subscribe((status) => {
-          // Catch up on anything missed while (re)connecting.
-          if (status === "SUBSCRIBED") void refetch();
-        });
-    })();
-
-    const poll = setInterval(() => void refetch(), 15000);
-    return () => {
-      cancelled = true;
-      clearInterval(poll);
-      void supabase.removeChannel(channel);
-    };
-  }, [eventId, setFlags]);
-
-  // Keep the projector laptop's screen awake.
-  useEffect(() => {
-    let lock: WakeLockSentinel | null = null;
-    const request = () =>
-      navigator.wakeLock?.request("screen").then((l) => (lock = l)).catch(() => {});
-    void request();
-    const onVisible = () => document.visibilityState === "visible" && void request();
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisible);
-      void lock?.release();
-    };
-  }, []);
-
-  const host = checkinUrl.replace(/^https?:\/\//, "").replace(/\?code=.*$/, "");
+  const host = checkinHost(checkinUrl);
 
   return (
     <ProjectorShell
@@ -208,16 +94,11 @@ export function PresentClient({
             <p className="font-display text-lg font-bold break-all text-fg sm:text-4xl lg:text-[min(2.25rem,5cqh)]">{host}</p>
             <p className="text-xs font-semibold tracking-[0.2em] text-fg-2 uppercase sm:mt-2 sm:text-2xl lg:mt-1 lg:text-[min(1.5rem,3.2cqh)]">and enter</p>
           </div>
-          <div className="flex gap-2 sm:gap-3" aria-label={`Code ${code.split("").join(" ")}`}>
-            {code.split("").map((ch, i) => (
-              <span
-                key={i}
-                className="grid size-12 place-items-center rounded-xl bg-maize font-display text-4xl font-extrabold text-navy shadow-[0_6px_0_0_#8a6f05] sm:size-24 sm:rounded-2xl sm:text-7xl sm:shadow-[0_8px_0_0_#8a6f05] lg:size-[min(8rem,13cqh)] lg:text-[min(6rem,10cqh)]"
-              >
-                {ch}
-              </span>
-            ))}
-          </div>
+          <CodeTiles
+            code={code}
+            className="gap-2 sm:gap-3"
+            tileClassName="size-12 rounded-xl text-4xl shadow-[0_6px_0_0_#8a6f05] sm:size-24 sm:rounded-2xl sm:text-7xl sm:shadow-[0_8px_0_0_#8a6f05] lg:size-[min(8rem,13cqh)] lg:text-[min(6rem,10cqh)]"
+          />
 
           {/* Hidden: gone from the page (the column re-centers), not just invisible. */}
           {!countHidden && (

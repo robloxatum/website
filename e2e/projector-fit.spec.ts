@@ -1,11 +1,11 @@
 // 21. Projector views fit one screen: the check-in Present page, the raffle
 //     wheel (and its Epic mode), the live-question answers view (and its word
-//     cloud) and the poll results view, at phone sizes (390×844, 375×667) and on a laptop. No page
+//     cloud), the poll results view and the live presenter, at phone sizes (390×844, 375×667) and on a laptop. No page
 //     scrolling; Exit, the title, the wheel, Spin and the winner message are all
 //     on screen at once. (Safe areas: env(safe-area-inset-*) is 0 here; the
 //     padding uses max(…, env(…)), checked in the class list.)
 import type { Locator, Page } from "@playwright/test";
-import { checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname } from "./support/db";
+import { admin, checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname } from "./support/db";
 import { expect, signIn, test } from "./support/fixtures";
 
 test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== "desktop", "sets its own screen sizes"));
@@ -264,13 +264,13 @@ test("live-question answers view fits one screen; Exit stays on screen with many
   for (const side of ["top", "right", "bottom", "left"]) expect(shell).toContain(`env(safe-area-inset-${side})`);
 });
 
-test("answers word cloud fits one screen, built from answers that aren't hidden", async ({ page }, testInfo) => {
+test("answers word cloud fits one screen, built only from answers an officer tapped Show", async ({ page }, testInfo) => {
   const event = await createEvent({ open: true, title: "Cloud Night" });
   const officerClient = await clientAs(await userByUniqname(SEEDED.officer));
   const { data: questionId } = await officerClient.rpc("ask_event_question", { p_event_id: event.id, p_text: "One word for this club?" });
   const texts = [
     "Obby", "obby builders", "Fun obby", "Creative", "creative people", "Friendly", "Lava", "Scripting", "Tycoons rule",
-    "Racing", "Obby forever", "Supercalifragilisticexpialidocious", "Hidden secret",
+    "Racing", "Obby forever", "Supercalifragilisticexpialidocious", "Hidden secret", "Unreviewed thought",
   ];
   for (const [i, text] of texts.entries()) {
     const u = await createUser({ fullName: `Cloud Person${i}` });
@@ -278,17 +278,22 @@ test("answers word cloud fits one screen, built from answers that aren't hidden"
     expect((await (await clientAs(u)).rpc("answer_event_question", { p_question_id: questionId, p_text: text })).error).toBeNull();
   }
   const { data: answers } = await officerClient.rpc("list_question_answers", { p_question_id: questionId });
-  const secret = (answers as { id: string; text: string }[]).find((a) => a.text === "Hidden secret")!;
-  await officerClient.rpc("hide_question_answer", { p_answer_id: secret.id });
+  // Shown: all but two. One hidden, one nobody has looked at yet: neither may reach the cloud.
+  for (const a of answers as { id: string; text: string }[]) {
+    if (a.text === "Hidden secret") await officerClient.rpc("hide_question_answer", { p_answer_id: a.id });
+    else if (a.text !== "Unreviewed thought") await officerClient.rpc("show_question_answer", { p_answer_id: a.id });
+  }
 
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}/answers`);
   const main = page.getByRole("main");
   await main.getByRole("button", { name: "Word cloud" }).click();
   const cloud = main.getByRole("list", { name: "Word cloud" });
-  // Bigger = more common; hidden answers are left out.
+  // Bigger = more common; hidden and unreviewed answers are left out.
   await expect(cloud.getByRole("listitem").filter({ hasText: /^obby$/ })).toHaveAttribute("data-count", "4");
   await expect(cloud.getByRole("listitem").filter({ hasText: /^creative$/ })).toHaveAttribute("data-count", "2");
   await expect(cloud).not.toContainText("secret");
+  await expect(cloud).not.toContainText("unreviewed");
+  await expect(cloud).not.toContainText("thought");
   const size = (w: string) => cloud.getByRole("listitem").filter({ hasText: new RegExp(`^${w}$`) }).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(await size("obby")).toBeGreaterThan(await size("lava"));
 
@@ -426,6 +431,144 @@ test("check-in Present page fits one screen: QR, code, count and the check-in bu
     await page.screenshot({ path: testInfo.outputPath(`present-count-hidden-${size.width}×${size.height}.png`) });
   }
 
+  const shell = await main.locator("> div").first().getAttribute("class");
+  for (const side of ["top", "right", "bottom", "left"]) expect(shell).toContain(`env(safe-area-inset-${side})`);
+});
+
+const PRESENTER_SIZES = [...SIZES, { width: 1920, height: 1080 }];
+
+test("live presenter fits one screen: a quiz of 8 long options and a text question, results off and on, check-in open and closed, at 4 sizes", async ({ page }, testInfo) => {
+  test.setTimeout(240_000);
+  const event = await createEvent({ open: true, title: "Presenter Fit Night at the Michigan Union Ballroom" });
+  const officerClient = await clientAs(await userByUniqname(SEEDED.officer));
+  const options = [
+    "A really long option name that goes on for a while", "Tycoon", "Horror escape room", "Racing",
+    "Tower defense with a long name too", "Simulator", "Roleplay town with friends", "Something else entirely",
+  ];
+  const { data: pollId, error } = await officerClient.rpc("create_event_poll", {
+    p_event_id: event.id,
+    p_question: "Which kind of game should the club build together next semester? Pick the one you'd play the most, honestly",
+    p_kind: "quiz",
+    p_options: options,
+    p_correct: 7,
+  });
+  expect(error).toBeNull();
+  expect((await officerClient.rpc("open_event_poll", { p_poll_id: pollId })).error).toBeNull();
+  const { data: questionId } = await officerClient.rpc("ask_event_question", {
+    p_event_id: event.id,
+    p_text: "In one or two words, what should the club build next semester, and why would you play it every week?",
+  });
+  const words = ["Obby", "obby builders", "Fun obby", "Creative", "creative people", "Friendly", "Lava", "Scripting", "Tycoons rule", "Supercalifragilisticexpialidocious"];
+  for (let i = 0; i < 10; i++) {
+    const u = await createUser({ fullName: `Fit Person${i}` });
+    expect(await checkInAs(u, event.code)).toBe("ok");
+    const c = await clientAs(u);
+    const mine = ((await c.rpc("my_open_polls")).data as { options: { id: string }[] }[])[0];
+    expect((await c.rpc("vote_event_poll", { p_poll_id: pollId, p_option_ids: [mine.options[i % 8].id] })).error).toBeNull();
+    expect((await c.rpc("answer_event_question", { p_question_id: questionId, p_text: words[i] })).error).toBeNull();
+  }
+  for (const a of (await officerClient.rpc("list_question_answers", { p_question_id: questionId })).data as { id: string }[]) {
+    await officerClient.rpc("show_question_answer", { p_answer_id: a.id });
+  }
+
+  const main = page.getByRole("main");
+  const results = main.getByRole("button", { name: "Show results" });
+  const common = (s: { width: number }): Record<string, Locator> => ({
+    exit: main.getByRole("link", { name: "Exit" }),
+    ...(s.width >= 640 ? { fullscreen: main.getByRole("button", { name: "Fullscreen" }) } : {}),
+    "show results": results,
+    "hide count": main.getByRole("button", { name: /^(Hide|Show) count$/ }),
+    title: main.getByRole("heading", { level: 1 }),
+    directions: main.getByTestId("presenter-directions"),
+  });
+
+  for (const checkin of ["open", "closed"] as const) {
+    if (checkin === "closed") await admin.from("events").update({ checkin_open: false }).eq("id", event.id);
+    const side = (): Record<string, Locator> =>
+      checkin === "open"
+        ? { qr: main.getByRole("img", { name: /^QR code for / }), code: main.getByLabel(/^Code /), count: main.getByTestId("checkin-count") }
+        : { closed: main.getByText("Check-in closed", { exact: true }) };
+
+    for (const item of ["poll", "question"] as const) {
+      await signIn(page, SEEDED.officer, `/officer/events/${event.id}/present/${item}/${item === "poll" ? pollId : questionId}`);
+      await expect(main.getByRole("heading", { level: 1 })).toBeVisible();
+      for (const shown of [false, true]) {
+        if ((await results.getAttribute("aria-pressed")) !== String(shown)) await results.click();
+        await expect(results).toHaveAttribute("aria-pressed", String(shown));
+        const body: Record<string, Locator> =
+          item === "poll"
+            ? shown
+              ? {
+                  "first bar": main.getByRole("list", { name: "Results" }).getByRole("listitem").first(),
+                  "last bar": main.getByRole("list", { name: "Results" }).getByRole("listitem").last(),
+                  voters: main.getByTestId("voter-count"),
+                  "reveal answer": main.getByRole("button", { name: "Reveal answer" }),
+                }
+              : {
+                  "first option": main.getByRole("list", { name: "Options" }).getByRole("listitem").first(),
+                  "last option": main.getByRole("list", { name: "Options" }).getByRole("listitem").last(),
+                }
+            : shown
+              ? // The cloud box; its words are checked letter by letter below.
+                { cloud: main.getByRole("list", { name: "Word cloud" }) }
+              : { instructions: main.getByText("Type your answer on your phone (up to 50 characters)") };
+        for (const s of PRESENTER_SIZES) {
+          await resize(page, s);
+          const label = `${s.width}×${s.height} ${item} results ${shown ? "on" : "off"}, check-in ${checkin}`;
+          if (item === "question" && shown) {
+            // A resize lays the cloud out again (with a fade): wait until it's laid out for this size.
+            await expect
+              .poll(
+                () =>
+                  main.getByTestId("presenter-body").evaluate((b) => {
+                    const svgs = b.querySelectorAll("svg");
+                    const w = svgs[0]?.getBoundingClientRect().width ?? 0;
+                    return svgs.length === 1 && Math.abs(w - b.getBoundingClientRect().width) < 2;
+                  }),
+                { message: `${label}: cloud laid out` },
+              )
+              .toBe(true);
+          }
+          await fitsOneScreen(page, label, { ...common(s), ...side(), ...body });
+          if (item === "question" && shown) {
+            // The packed cloud: every word placed (none dropped or cut off), each inside the cloud.
+            const cloud = main.getByRole("list", { name: "Word cloud" });
+            await expect(cloud.getByRole("listitem"), `${label}: every word placed`).toHaveCount(11);
+            // The letters themselves (ink, from canvas text metrics in the same font,
+            // size, position and rotation), not the taller line box, stay inside the cloud.
+            const outside = await cloud.evaluate((svg) => {
+              const [vx, vy, vw, vh] = svg.getAttribute("viewBox")!.split(" ").map(Number);
+              const ctx = document.createElement("canvas").getContext("2d")!;
+              ctx.textAlign = "center";
+              ctx.textBaseline = "alphabetic";
+              return [...svg.querySelectorAll("text")]
+                .filter((t) => {
+                  const [, x, y, r] = t.getAttribute("transform")!.match(/translate\(([-\d.]+),([-\d.]+)\) rotate\((\d+)\)/)!.map(Number);
+                  const cs = getComputedStyle(t);
+                  ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+                  const m = ctx.measureText(t.textContent!);
+                  // Ink box around the anchor, then turned (90°: (dx, dy) → (-dy, dx)).
+                  const box = { l: -m.actualBoundingBoxLeft, r: m.actualBoundingBoxRight, t: -m.actualBoundingBoxAscent, b: m.actualBoundingBoxDescent };
+                  const [l, rr, tt, bb] = r === 90 ? [x - box.b, x - box.t, y + box.l, y + box.r] : [x + box.l, x + box.r, y + box.t, y + box.b];
+                  return l < vx - 0.5 || rr > vx + vw + 0.5 || tt < vy - 0.5 || bb > vy + vh + 0.5;
+                })
+                .map((t) => t.textContent);
+            });
+            expect(outside, `${label}: words cut off`).toEqual([]);
+          }
+          // Readable, not shrunk to nothing: the title is at least 12px on screen
+          // (the worst case here, 8 long options with results on a 375×667 phone, is about 13px).
+          const titleHeight = await main.getByRole("heading", { level: 1 }).evaluate((el) => {
+            const zoom = Number(el.closest("[data-zoom]")?.getAttribute("data-zoom") ?? 1);
+            return parseFloat(getComputedStyle(el).fontSize) * zoom;
+          });
+          expect(titleHeight, `${label}: title size`).toBeGreaterThanOrEqual(12);
+          console.log(`${label}: title ${titleHeight.toFixed(1)}px`);
+          await page.screenshot({ path: testInfo.outputPath(`presenter-${item}-results-${shown ? "on" : "off"}-checkin-${checkin}-${s.width}×${s.height}.png`) });
+        }
+      }
+    }
+  }
   const shell = await main.locator("> div").first().getAttribute("class");
   for (const side of ["top", "right", "bottom", "left"]) expect(shell).toContain(`env(safe-area-inset-${side})`);
 });

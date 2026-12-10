@@ -19,7 +19,8 @@ import {
   resultBars,
   RATING_STARS,
 } from "../src/lib/live-polls.ts";
-import { answerWords, cloudOrder, wordCloud } from "../src/lib/word-cloud.ts";
+import { answerWords, CLOUD_COLORS, cloudColors, cloudFontSize, cloudOrder, hashString, seededRandom, wordCloud, wordRotation } from "../src/lib/word-cloud.ts";
+import { contrastRatio } from "../src/lib/teams.ts";
 
 const sql = readFileSync(new URL("../supabase/migrations/20261220000000_live_polls.sql", import.meta.url), "utf8");
 
@@ -165,5 +166,49 @@ describe("votes are anonymous and results are for officers", () => {
     const ui = all.filter((f) => /poll|Poll|word-cloud|answers\/AnswersClient/.test(f.p) && f.p.endsWith(".tsx"));
     assert.ok(ui.length >= 5, `found the poll screens (${ui.length})`);
     for (const f of ui) assert.doesNotMatch(f.text, /dangerouslySetInnerHTML|innerHTML/, f.p);
+  });
+});
+
+describe("packed word cloud (presenter)", () => {
+  it("the seeded random source repeats for the same question and differs between questions", () => {
+    const a = seededRandom("question-a");
+    const b = seededRandom("question-a");
+    const c = seededRandom("question-b");
+    const first = Array.from({ length: 50 }, () => a());
+    assert.deepEqual(Array.from({ length: 50 }, () => b()), first);
+    assert.notDeepEqual(Array.from({ length: 50 }, () => c()), first);
+    for (const n of first) assert.ok(n >= 0 && n < 1, `in [0, 1): ${n}`);
+    assert.equal(hashString("x"), hashString("x"));
+  });
+  it("about 30% of words stand on end, only 0 or 90 degrees, fixed per word; the top word is always across", () => {
+    const words = Array.from({ length: 2000 }, (_, i) => `word${i}`);
+    const turned = words.filter((w, i) => wordRotation("q1", w, i + 1) === 90).length / words.length;
+    assert.ok(turned > 0.25 && turned < 0.35, `share on end: ${turned}`);
+    for (const [i, w] of words.entries()) assert.ok([0, 90].includes(wordRotation("q1", w, i)));
+    assert.equal(wordRotation("q1", "obby", 3), wordRotation("q1", "obby", 3));
+    for (const w of words.slice(0, 50)) assert.equal(wordRotation("q1", w, 0), 0);
+  });
+  it("colors: club palette only, maize for the top words, then white, light blue, steel blue; readable on the background", () => {
+    const words = wordCloud(["obby", "obby tycoon", "obby tycoon horror", "horror", "racing", "lava", "space", "pizza", "tower", "sim", "escape", "room", "race"]);
+    const colors = cloudColors(words);
+    const order = [CLOUD_COLORS.top, CLOUD_COLORS.high, CLOUD_COLORS.mid, CLOUD_COLORS.low];
+    assert.equal(colors[0], CLOUD_COLORS.top);
+    assert.ok(colors.every((c) => order.includes(c)), "palette only");
+    // Never brighter for a rarer word; every tier is used.
+    for (let i = 1; i < colors.length; i++) assert.ok(order.indexOf(colors[i]) >= order.indexOf(colors[i - 1]), `tier order at ${i}`);
+    for (const c of order) assert.ok(colors.includes(c), `uses ${c}`);
+    // A word tied with a maize word is maize too.
+    const tied = cloudColors([{ count: 5 }, { count: 5 }, { count: 2 }, ...Array.from({ length: 17 }, () => ({ count: 1 }))]);
+    assert.deepEqual(tied.slice(0, 2), [CLOUD_COLORS.top, CLOUD_COLORS.top]);
+    // Everything tied: only the top tenth is maize.
+    assert.equal(cloudColors(Array.from({ length: 20 }, () => ({ count: 1 }))).filter((c) => c === CLOUD_COLORS.top).length, 2);
+    assert.deepEqual(cloudColors([]), []);
+    for (const c of Object.values(CLOUD_COLORS)) assert.ok(contrastRatio(c, "#061525") >= 4.5, `${c} on the background`);
+  });
+  it("font size runs from min (rarest) to max (most common)", () => {
+    assert.equal(cloudFontSize(1, 120, 20), 120);
+    assert.equal(cloudFontSize(0, 120, 20), 20);
+    assert.equal(cloudFontSize(0.5, 120, 20), 70);
+    assert.equal(cloudFontSize(2, 120, 20), 120);
   });
 });

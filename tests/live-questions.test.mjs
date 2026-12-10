@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ANSWER_MAX, answerError, cleanText, counter, QUESTION_MAX, questionError } from "../src/lib/live-questions.ts";
+import { ANSWER_MAX, answerError, cleanText, counter, projectorAnswers, QUESTION_MAX, questionError } from "../src/lib/live-questions.ts";
 
 describe("question and answer limits", () => {
   it("match the database (140 and 50)", () => {
@@ -43,6 +43,25 @@ function files(dir) {
   });
 }
 const all = files(src).map((p) => ({ p, text: readFileSync(p, "utf8") }));
+
+describe("projector: only answers an officer tapped Show", () => {
+  const rows = [
+    { id: "1", text: "shown one", shown: true, hidden: false },
+    { id: "2", text: "not looked at yet", shown: false, hidden: false },
+    { id: "3", text: "hidden one", shown: false, hidden: true },
+    { id: "4", text: "shown two", shown: true, hidden: false },
+  ];
+  it("the answers on screen are the Shown ones, in order", () => {
+    assert.deepEqual(projectorAnswers(rows).answers, [{ id: "1", text: "shown one" }, { id: "4", text: "shown two" }]);
+  });
+  it("the word cloud uses only Shown answers: never unreviewed or hidden ones", () => {
+    assert.deepEqual(projectorAnswers(rows).cloud, ["shown one", "shown two"]);
+  });
+  it("nothing in, nothing out", () => {
+    assert.deepEqual(projectorAnswers(null), { answers: [], cloud: [] });
+    assert.deepEqual(projectorAnswers([{ id: "2", text: "x", shown: false, hidden: false }]), { answers: [], cloud: [] });
+  });
+});
 
 describe("answers are anonymous everywhere in the site", () => {
   it("no code reads sender_id", () => {
