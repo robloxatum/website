@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { JoinGamePanel } from "@/components/events/JoinGame";
 import { LiveQuestions } from "@/components/questions/LiveQuestions";
+import { MyTeams } from "@/components/teams/MyTeams";
 import { Skeleton } from "@/components/ui/Primitives";
 import { button, card, container } from "@/components/ui/styles";
 import { getProfile } from "@/lib/auth";
@@ -28,6 +29,9 @@ export default function PlayPage() {
       </p>
       <h1 className="mt-2 text-4xl text-fg">Join the game</h1>
       <div className="mt-6">
+        <Suspense>
+          <MyTeams className="mb-4" />
+        </Suspense>
         <Suspense fallback={<Skeleton className="h-48" />}>
           <PlayContent />
         </Suspense>

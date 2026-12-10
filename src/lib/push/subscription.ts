@@ -77,6 +77,20 @@ export function gameLinkMessage(event: { id: string; title: string }, label: str
 }
 
 /**
+ * "You're on Team Red": to a member put on a team. NEVER contains the server
+ * link: tapping opens /play, which shows it only to that team's members, only
+ * while the event is live. `team` is the full label ("Team Red").
+ */
+export function teamMessage(event: { id: string; title: string }, team: string): PushMessage {
+  return {
+    title: event.title,
+    body: `You're on ${team}. Open the site to join your server.`,
+    url: "/play",
+    tag: `team-${event.id}`,
+  };
+}
+
+/**
  * "You won <wheel> at <event>!" to a raffle winner. Nothing private: no names,
  * just the wheel and event, which the winner already knows.
  */

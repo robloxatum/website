@@ -429,3 +429,59 @@ test("check-in Present page fits one screen: QR, code, count and the check-in bu
   const shell = await main.locator("> div").first().getAttribute("class");
   for (const side of ["top", "right", "bottom", "left"]) expect(shell).toContain(`env(safe-area-inset-${side})`);
 });
+
+const FIRST = ["Ava", "Ben", "Cam", "Dani", "Eli", "Fatima", "Gus", "Hana", "Isaac", "Jade", "Kofi", "Lena", "Mateo", "Nia", "Omar", "Priya", "Quinn", "Rosa", "Sam", "Tariq", "Uma", "Viktor"];
+const LAST = ["Anderson", "Brooks", "Chen", "Diaz", "Evans", "Fischer", "Garcia", "Haddad", "Ito", "Johnson", "Kim", "Lopez", "Martinez", "Nguyen", "Okafor", "Patel", "Quinn", "Rossi", "Singh", "Thompson", "Ueda", "Vasquez"];
+
+test("teams view fits one screen: 4 and 16 teams of ~20 players, every name whole, on phones and laptops", async ({ page }, testInfo) => {
+  const event = await createEvent({ open: true, title: "Tournament Night at the Union" });
+  for (let i = 0; i < 20; i++) {
+    const u = await createUser({ fullName: `${FIRST[i]} ${LAST[i]}` });
+    expect(await checkInAs(u, event.code)).toBe("ok");
+  }
+  const officerClient = await clientAs(await userByUniqname(SEEDED.officer));
+
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/teams`);
+  const main = page.getByRole("main");
+  for (const teams of [4, 16]) {
+    expect((await officerClient.rpc("set_event_team_count", { p_event_id: event.id, p_count: teams })).error).toBeNull();
+    expect((await officerClient.rpc("shuffle_event_teams", { p_event_id: event.id })).error).toBeNull();
+    const cards = page.getByTestId("team-card");
+    await expect(cards).toHaveCount(teams);
+    await expect(main.getByText(`20 players · ${teams} teams`)).toBeVisible();
+
+    for (const size of SIZES) {
+      await resize(page, size);
+      const label = `${size.width}×${size.height} ${teams} teams`;
+      const parts: Record<string, Locator> = {
+        exit: main.getByRole("link", { name: "Exit" }),
+        title: main.getByRole("heading", { level: 1, name: "Teams" }),
+      };
+      for (let i = 0; i < teams; i++) {
+        parts[`card ${i + 1}`] = cards.nth(i);
+        const names = cards.nth(i).getByRole("list").getByRole("listitem");
+        if (await names.count()) parts[`card ${i + 1} last name`] = names.last();
+      }
+      await fitsOneScreen(page, label, parts);
+      // Every name is whole: none wider than its column (each name is a span inside its li).
+      const truncated = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-testid="team-card"] ul li')]
+          .filter((li) => (li.firstElementChild?.getBoundingClientRect().width ?? 0) > li.clientWidth + 1)
+          .map((li) => li.textContent),
+      );
+      expect(truncated, `${label}: names cut off`).toEqual([]);
+      const headers = await page.evaluate(() =>
+        [...document.querySelectorAll("[data-team-name]")]
+          .filter((h) => h.getBoundingClientRect().width > h.parentElement!.clientWidth + 1)
+          .map((h) => h.textContent),
+      );
+      expect(headers, `${label}: team names cut off`).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath(`teams-${teams}-${size.width}×${size.height}.png`) });
+    }
+  }
+
+  // Names as "First L." only; never a link.
+  await expect(main.getByText("Ava A.", { exact: true })).toBeVisible();
+  await expect(main.getByText("Ava Anderson")).toHaveCount(0);
+  await expect(main.locator("a[href*='roblox.com']")).toHaveCount(0);
+});

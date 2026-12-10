@@ -3972,6 +3972,576 @@ do $$ begin
   ), 'polls: every live message was empty';
 end $$;
 
+-------------------------------------------------------------------------------
+-- Event teams: officers manage (count, names, links, random assignment,
+-- newcomers, moves, lock); only the owner adds someone who isn't checked in;
+-- members see ONLY their own team (name, color, teammates as "First L.", the
+-- link only while the event is live), never another team's link or members;
+-- assignment is balanced and uses secure randomness; the auto-assign trigger
+-- never blocks or fails a check-in; live updates are empty.
+-------------------------------------------------------------------------------
+
+-- Setup (as the test runner): e1 owner, e2 officer, e3–ec ten members checked
+-- in to "Team night", ed not checked in (the owner adds them), ee checked in
+-- to another event only, ef and f1 walk-ins who check in with the code.
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-0000000007e1', 'teamowner@umich.edu',   '{"full_name":"Tess Owner"}'),
+  ('00000000-0000-0000-0000-0000000007e2', 'teamofficer@umich.edu', '{"full_name":"Theo Officer"}'),
+  ('00000000-0000-0000-0000-0000000007e3', 'teama@umich.edu', '{"full_name":"Ann Alpha"}'),
+  ('00000000-0000-0000-0000-0000000007e4', 'teamb@umich.edu', '{"full_name":"Ben Bravo"}'),
+  ('00000000-0000-0000-0000-0000000007e5', 'teamc@umich.edu', '{"full_name":"Cal Charlie"}'),
+  ('00000000-0000-0000-0000-0000000007e6', 'teamd@umich.edu', '{"full_name":"Dee Delta"}'),
+  ('00000000-0000-0000-0000-0000000007e7', 'teame@umich.edu', '{"full_name":"Eve Echo"}'),
+  ('00000000-0000-0000-0000-0000000007e8', 'teamf@umich.edu', '{"full_name":"Fay Foxtrot"}'),
+  ('00000000-0000-0000-0000-0000000007e9', 'teamg@umich.edu', '{"full_name":"Gus Golf"}'),
+  ('00000000-0000-0000-0000-0000000007ea', 'teamh@umich.edu', '{"full_name":"Hal Hotel"}'),
+  ('00000000-0000-0000-0000-0000000007eb', 'teami@umich.edu', '{"full_name":"Ivy India"}'),
+  ('00000000-0000-0000-0000-0000000007ec', 'teamj@umich.edu', '{"full_name":"Jo Juliet"}'),
+  ('00000000-0000-0000-0000-0000000007ed', 'teamlate@umich.edu',  '{"full_name":"Lou Late"}'),
+  ('00000000-0000-0000-0000-0000000007ee', 'teamother@umich.edu', '{"full_name":"Oli Other"}'),
+  ('00000000-0000-0000-0000-0000000007ef', 'teamwalkin@umich.edu','{"full_name":"Wes Walkin"}'),
+  ('00000000-0000-0000-0000-0000000007f1', 'teamwalkin2@umich.edu','{"full_name":"Wren Walkin"}');
+insert into auth.identities (user_id, provider, provider_id, identity_data)
+select u.id, 'google', u.id::text, u.raw_user_meta_data || jsonb_build_object('email', u.email)
+  from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
+update public.profiles set is_officer = true, is_owner = true where id = '00000000-0000-0000-0000-0000000007e1';
+update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-0000000007e2';
+
+do $$
+declare v_e uuid; v_o uuid; v_f uuid;
+begin
+  insert into public.events (title, starts_at, ends_at, checkin_open)
+  values ('Team night', now() - interval '1 hour', now() + interval '1 hour', true) returning id into v_e;
+  insert into public.events (title, starts_at, ends_at, checkin_open)
+  values ('Other team night', now() - interval '1 hour', now() + interval '1 hour', true) returning id into v_o;
+  insert into public.events (title, starts_at, ends_at)
+  values ('Future team night', now() + interval '1 day', now() + interval '1 day 2 hours') returning id into v_f;
+  insert into public.attendance (event_id, user_id)
+  select v_e, ('00000000-0000-0000-0000-0000000007' || x)::uuid
+    from unnest(array['e2', 'e3', 'e4', 'e5', 'e6', 'e7', 'e8', 'e9', 'ea', 'eb', 'ec']) as x;
+  insert into public.attendance (event_id, user_id) values
+    (v_o, '00000000-0000-0000-0000-0000000007ee'),
+    (v_o, '00000000-0000-0000-0000-0000000007e2'),
+    (v_f, '00000000-0000-0000-0000-0000000007e3');
+  perform set_config('test.t_event', v_e::text, true);
+  perform set_config('test.t_other', v_o::text, true);
+  perform set_config('test.t_future', v_f::text, true);
+  perform set_config('test.t_code', (select code from public.event_codes where event_id = v_e), true);
+end $$;
+
+-- Secure randomness: the same as the raffle, never random() or uuids.
+do $$
+declare v_counts int[] := array[0, 0]; v uuid[]; i int;
+begin
+  assert pg_get_functiondef('private.secure_shuffle(uuid[])'::regprocedure) ~ 'private\.secure_random_below',
+    'teams: secure_shuffle draws with secure_random_below';
+  assert pg_get_functiondef('public.shuffle_event_teams(uuid)'::regprocedure) ~ 'private\.secure_shuffle',
+    'teams: shuffle_event_teams orders people and teams with secure_shuffle';
+  assert pg_get_functiondef('private.assign_to_smallest_team(uuid, uuid)'::regprocedure) ~ 'private\.secure_random_below',
+    'teams: a tie for the smallest team is broken with secure_random_below';
+  assert pg_get_functiondef('public.shuffle_event_teams(uuid)'::regprocedure) !~* '[^_]random\(|gen_random_uuid'
+     and pg_get_functiondef('private.secure_shuffle(uuid[])'::regprocedure) !~* '[^_]random\(|gen_random_uuid'
+     and pg_get_functiondef('private.assign_to_smallest_team(uuid, uuid)'::regprocedure) !~* '[^_]random\(|gen_random_uuid',
+    'teams: no random() or gen_random_uuid() in the assignment';
+  -- A shuffle is a permutation, and the first place is roughly uniform.
+  for i in 1..2000 loop
+    v := private.secure_shuffle(array['00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002']::uuid[]);
+    assert cardinality(v) = 2 and v @> array['00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002']::uuid[],
+      'teams: secure_shuffle keeps every item';
+    v_counts[(v[1] = '00000000-0000-0000-0000-000000000001')::int + 1] := v_counts[(v[1] = '00000000-0000-0000-0000-000000000001')::int + 1] + 1;
+  end loop;
+  assert v_counts[1] between 850 and 1150, format('teams: secure_shuffle is roughly uniform: %s', v_counts);
+  assert private.secure_shuffle('{}') = '{}' and private.secure_shuffle(null) = '{}', 'teams: shuffling nothing';
+end $$;
+
+-- No grants on the tables, for anyone.
+do $$ begin
+  assert not has_table_privilege('authenticated', 'public.event_teams', 'select')
+     and not has_table_privilege('authenticated', 'public.event_team_members', 'select')
+     and not has_table_privilege('authenticated', 'public.event_team_settings', 'select')
+     and not has_table_privilege('anon', 'public.event_teams', 'select')
+     and not has_table_privilege('anon', 'public.event_team_members', 'select')
+     and not has_table_privilege('authenticated', 'public.event_team_members', 'insert'),
+    'teams: no table grants (functions only)';
+  assert not has_function_privilege('anon', 'public.my_event_teams()', 'execute')
+     and not has_function_privilege('anon', 'public.event_teams_overview(uuid)', 'execute')
+     and not has_function_privilege('anon', 'public.shuffle_event_teams(uuid)', 'execute')
+     and not has_function_privilege('authenticated', 'private.assign_to_smallest_team(uuid, uuid)', 'execute')
+     and not has_function_privilege('authenticated', 'private.secure_shuffle(uuid[])', 'execute'),
+    'teams: anon calls nothing; private helpers are not callable';
+end $$;
+
+-- A member (not an officer): every officer function is refused.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007e3","email":"teama@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_e uuid := current_setting('test.t_event')::uuid;
+begin
+  begin perform public.set_event_team_count(v_e, 4); raise exception 'FAIL teams: member set the team count';
+  exception when insufficient_privilege then null; end;
+  begin perform public.update_event_team_settings(v_e, p_locked => true); raise exception 'FAIL teams: member changed settings';
+  exception when insufficient_privilege then null; end;
+  begin perform public.shuffle_event_teams(v_e); raise exception 'FAIL teams: member shuffled';
+  exception when insufficient_privilege then null; end;
+  begin perform public.assign_event_team_newcomers(v_e); raise exception 'FAIL teams: member assigned newcomers';
+  exception when insufficient_privilege then null; end;
+  begin perform public.move_event_team_member(v_e, '00000000-0000-0000-0000-0000000007e3', null); raise exception 'FAIL teams: member moved someone';
+  exception when insufficient_privilege then null; end;
+  begin perform public.delete_event_teams(v_e); raise exception 'FAIL teams: member removed teams';
+  exception when insufficient_privilege then null; end;
+  begin perform public.event_teams_overview(v_e); raise exception 'FAIL teams: member read every team';
+  exception when insufficient_privilege then null; end;
+  begin perform public.owner_add_to_team(v_e, '00000000-0000-0000-0000-0000000007ed', gen_random_uuid()); raise exception 'FAIL teams: member added to a team';
+  exception when insufficient_privilege then null; end;
+  begin perform public.rename_event_team(gen_random_uuid(), 'Hackers'); raise exception 'FAIL teams: member renamed a team';
+  exception when insufficient_privilege then null; end;
+  begin perform public.set_event_team_link(gen_random_uuid(), 'https://www.roblox.com/share?code=x'); raise exception 'FAIL teams: member set a link';
+  exception when insufficient_privilege then null; end;
+  begin perform count(*) from public.event_teams; raise exception 'FAIL teams: member read event_teams';
+  exception when insufficient_privilege then null; end;
+  begin perform count(*) from public.event_team_members; raise exception 'FAIL teams: member read event_team_members';
+  exception when insufficient_privilege then null; end;
+  -- Checked in, no teams yet: a row for the event, with no team.
+  assert (select count(*) from public.my_event_teams() where event_id = v_e and team_id is null) = 1,
+    'teams: a checked-in member with no team gets the event with no team';
+end $$;
+reset role;
+
+-- Officer (not the owner): set up, rename, links, settings, shuffle, lock.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007e2","email":"teamofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_e uuid := current_setting('test.t_event')::uuid;
+  v_o jsonb;
+  v_placed uuid[];
+  v_sizes int[];
+  v_team uuid;
+  v_before int;
+begin
+  begin perform public.shuffle_event_teams(v_e); raise exception 'FAIL teams: shuffled with no teams';
+  exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
+  begin perform public.set_event_team_count(v_e, 1); raise exception 'FAIL teams: 1 team';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.set_event_team_count(v_e, 17); raise exception 'FAIL teams: 17 teams';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.set_event_team_count(gen_random_uuid(), 4); raise exception 'FAIL teams: teams for no event';
+  exception when no_data_found then null; end;
+
+  perform public.set_event_team_count(v_e, 10);
+  v_o := public.event_teams_overview(v_e);
+  assert (select array_agg(t ->> 'name' order by (t ->> 'position')::int) from jsonb_array_elements(v_o -> 'teams') t)
+         = array['Red', 'Blue', 'Green', 'Yellow', 'Purple', 'Orange', 'Pink', 'Teal', 'Team 9', 'Team 10'],
+    'teams: default names are colors, then Team 9, Team 10';
+  assert (select count(distinct t ->> 'color') from jsonb_array_elements(v_o -> 'teams') t) = 10
+     and (v_o -> 'teams' -> 0 ->> 'color') = '#ef4444',
+    'teams: each team has its own color';
+  assert not (v_o -> 'settings' ->> 'include_officers')::boolean and not (v_o -> 'settings' ->> 'locked')::boolean,
+    'teams: officers are excluded and teams unlocked by default';
+  perform public.set_event_team_count(v_e, 16);
+  assert jsonb_array_length(public.event_teams_overview(v_e) -> 'teams') = 16, 'teams: up to 16';
+  perform public.set_event_team_count(v_e, 4);
+  v_o := public.event_teams_overview(v_e);
+  assert jsonb_array_length(v_o -> 'teams') = 4 and (v_o -> 'teams' -> 3 ->> 'name') = 'Yellow', 'teams: back to 4 (the last ones go)';
+
+  -- Rename
+  v_team := (v_o -> 'teams' -> 0 ->> 'id')::uuid;
+  perform public.rename_event_team(v_team, '  Red   Dragons ');
+  assert (public.event_teams_overview(v_e) -> 'teams' -> 0 ->> 'name') = 'Red Dragons', 'teams: rename (spaces tidied)';
+  begin perform public.rename_event_team(v_team, '   '); raise exception 'FAIL teams: empty name';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.rename_event_team(v_team, repeat('x', 31)); raise exception 'FAIL teams: 31-character name';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.rename_event_team(gen_random_uuid(), 'Ghosts'); raise exception 'FAIL teams: renamed no team';
+  exception when no_data_found then null; end;
+
+  -- Links: https roblox.com only, like the game servers.
+  perform public.set_event_team_link(v_team, 'https://www.roblox.com/share?code=red123&type=Server');
+  perform public.set_event_team_link((v_o -> 'teams' -> 1 ->> 'id')::uuid, 'https://roblox.com/games/1/x?privateServerLinkCode=blue456');
+  begin perform public.set_event_team_link(v_team, 'http://www.roblox.com/share?code=x'); raise exception 'FAIL teams: http link';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.set_event_team_link(v_team, 'https://roblox.com.evil.example/share'); raise exception 'FAIL teams: look-alike host';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.set_event_team_link(v_team, 'https://evilroblox.com/share'); raise exception 'FAIL teams: other host';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.set_event_team_link(v_team, 'javascript:alert(1)'); raise exception 'FAIL teams: javascript link';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.set_event_team_link(v_team, 'https://www.roblox.com/share?code="><script>'); raise exception 'FAIL teams: quotes in link';
+  exception when invalid_parameter_value then null; end;
+  assert (public.event_teams_overview(v_e) -> 'teams' -> 0 ->> 'url') = 'https://www.roblox.com/share?code=red123&type=Server',
+    'teams: a bad link leaves the saved one';
+  perform public.set_event_team_link((v_o -> 'teams' -> 3 ->> 'id')::uuid, 'https://www.roblox.com/share?code=yellow');
+  perform public.set_event_team_link((v_o -> 'teams' -> 3 ->> 'id')::uuid, '  ');
+  assert (public.event_teams_overview(v_e) -> 'teams' -> 3 ->> 'url') is null, 'teams: an empty link clears it';
+  perform public.set_event_team_link((v_o -> 'teams' -> 2 ->> 'id')::uuid, 'https://www.roblox.com/share?code=green789');
+
+  -- Random assignment: 10 members (the checked-in officer left out), balanced.
+  v_placed := public.shuffle_event_teams(v_e);
+  assert cardinality(v_placed) = 10 and not ('00000000-0000-0000-0000-0000000007e2' = any (v_placed)), 'teams: every member placed, officers excluded';
+  v_o := public.event_teams_overview(v_e);
+  select array_agg(jsonb_array_length(t -> 'members')) into v_sizes from jsonb_array_elements(v_o -> 'teams') t;
+  assert (select max(s) - min(s) from unnest(v_sizes) s) <= 1 and (select sum(s) from unnest(v_sizes) s) = 10,
+    format('teams: balanced (%s)', v_sizes);
+  assert jsonb_array_length(v_o -> 'unassigned') = 1 and (v_o -> 'unassigned' -> 0 ->> 'user_id') = '00000000-0000-0000-0000-0000000007e2',
+    'teams: the officer is listed as not on a team';
+
+  -- Including officers: 11 placed.
+  perform public.update_event_team_settings(v_e, p_include_officers => true);
+  assert cardinality(public.shuffle_event_teams(v_e)) = 11, 'teams: officers included when asked';
+  perform public.update_event_team_settings(v_e, p_include_officers => false);
+
+  -- Balanced every time, with every team count.
+  for i in 2..12 loop
+    perform public.set_event_team_count(v_e, i);
+    perform public.shuffle_event_teams(v_e);
+    select array_agg(jsonb_array_length(t -> 'members')) into v_sizes from jsonb_array_elements(public.event_teams_overview(v_e) -> 'teams') t;
+    assert (select max(s) - min(s) from unnest(v_sizes) s) <= 1 and (select sum(s) from unnest(v_sizes) s) = 10,
+      format('teams: balanced with %s teams (%s)', i, v_sizes);
+  end loop;
+  perform public.set_event_team_count(v_e, 4);
+  perform public.shuffle_event_teams(v_e);
+
+  -- A reshuffle sends a few empty messages, not one per member.
+  perform set_config('realtime.topic', 'team:' || v_e, true);
+  v_before := (select count(*) from realtime.messages where topic = realtime.topic());
+  perform public.shuffle_event_teams(v_e);
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) - v_before between 1 and 3,
+    'teams: a reshuffle broadcasts once per statement';
+
+  -- Lock: no reshuffle, no count change, no removing teams. Renames, links and moves still work.
+  perform public.update_event_team_settings(v_e, p_locked => true);
+  begin perform public.shuffle_event_teams(v_e); raise exception 'FAIL teams: reshuffled locked teams';
+  exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
+  begin perform public.set_event_team_count(v_e, 5); raise exception 'FAIL teams: changed the count while locked';
+  exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
+  begin perform public.delete_event_teams(v_e); raise exception 'FAIL teams: removed locked teams';
+  exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
+  v_o := public.event_teams_overview(v_e);
+  perform public.rename_event_team((v_o -> 'teams' -> 1 ->> 'id')::uuid, 'Blue Sharks');
+  perform public.move_event_team_member(v_e, '00000000-0000-0000-0000-0000000007e3', (v_o -> 'teams' -> 0 ->> 'id')::uuid);
+  assert exists (select 1 from jsonb_array_elements(public.event_teams_overview(v_e) -> 'teams' -> 0 -> 'members') m
+                  where m ->> 'user_id' = '00000000-0000-0000-0000-0000000007e3'),
+    'teams: moves work while locked';
+  assert (public.event_teams_overview(v_e) -> 'teams' -> 1 ->> 'name') = 'Blue Sharks', 'teams: renames work while locked';
+  perform public.update_event_team_settings(v_e, p_locked => false);
+  perform set_config('test.t_red', v_o -> 'teams' -> 0 ->> 'id', true);
+  perform set_config('test.t_blue', v_o -> 'teams' -> 1 ->> 'id', true);
+
+  -- Moves: only to a team of the same event, only checked-in members; null takes them off.
+  begin perform public.move_event_team_member(v_e, '00000000-0000-0000-0000-0000000007ed', v_team);
+    raise exception 'FAIL teams: moved someone who is not checked in';
+  exception when no_data_found then null; end;
+  begin perform public.move_event_team_member(current_setting('test.t_other')::uuid, '00000000-0000-0000-0000-0000000007ee', v_team);
+    raise exception 'FAIL teams: moved someone onto another event''s team';
+  exception when no_data_found then null; end;
+  begin perform public.owner_add_to_team(v_e, '00000000-0000-0000-0000-0000000007ed', v_team);
+    raise exception 'FAIL teams: an officer (not the owner) added to a team';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+do $$ begin
+  assert not exists (select 1 from public.attendance where user_id = '00000000-0000-0000-0000-0000000007ed'),
+    'teams: the refused add left no attendance';
+end $$;
+
+-- Newcomers (auto-assign off): a late arrival waits, then goes to the smallest team.
+insert into public.attendance (event_id, user_id)
+values (current_setting('test.t_event')::uuid, '00000000-0000-0000-0000-0000000007ef');
+do $$ begin
+  assert not exists (select 1 from public.event_team_members where user_id = '00000000-0000-0000-0000-0000000007ef'),
+    'teams: with auto-assign off, a check-in isn''t put on a team';
+end $$;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007e2","email":"teamofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_e uuid := current_setting('test.t_event')::uuid;
+  v_min int;
+  v_sizes int[];
+begin
+  select min(jsonb_array_length(t -> 'members')) into v_min from jsonb_array_elements(public.event_teams_overview(v_e) -> 'teams') t;
+  assert public.assign_event_team_newcomers(v_e) = array['00000000-0000-0000-0000-0000000007ef']::uuid[],
+    'teams: newcomers places only the newcomer (officers still excluded)';
+  assert (select jsonb_array_length(t -> 'members') from jsonb_array_elements(public.event_teams_overview(v_e) -> 'teams') t
+           where exists (select 1 from jsonb_array_elements(t -> 'members') m where m ->> 'user_id' = '00000000-0000-0000-0000-0000000007ef'))
+         = v_min + 1,
+    'teams: the newcomer went to a smallest team';
+  assert public.assign_event_team_newcomers(v_e) = '{}', 'teams: nobody new, nobody placed';
+  -- Newcomers works while locked.
+  perform public.update_event_team_settings(v_e, p_locked => true);
+  perform public.move_event_team_member(v_e, '00000000-0000-0000-0000-0000000007ef', null);
+  assert public.assign_event_team_newcomers(v_e) = array['00000000-0000-0000-0000-0000000007ef']::uuid[],
+    'teams: newcomers works while locked; removing takes them off';
+  perform public.update_event_team_settings(v_e, p_locked => false);
+end $$;
+reset role;
+
+-- The owner: add someone who isn't checked in, straight onto a team.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007e1","email":"teamowner@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_e uuid := current_setting('test.t_event')::uuid; v_blue uuid := current_setting('test.t_blue')::uuid;
+begin
+  begin perform public.owner_add_to_team(v_e, '00000000-0000-0000-0000-0000000007ed', current_setting('test.t_other')::uuid);
+    raise exception 'FAIL teams: added to a team that isn''t this event''s';
+  exception when no_data_found then null; end;
+  begin perform public.owner_add_to_team(current_setting('test.t_future')::uuid, '00000000-0000-0000-0000-0000000007ed', v_blue);
+    raise exception 'FAIL teams: added to another event with this event''s team';
+  exception when no_data_found then null; end;
+  assert public.owner_add_to_team(v_e, '00000000-0000-0000-0000-0000000007ed', v_blue) = 'added', 'teams: the owner adds and places';
+  assert exists (select 1 from jsonb_array_elements(public.event_teams_overview(v_e) -> 'teams' -> 1 -> 'members') m
+                  where m ->> 'user_id' = '00000000-0000-0000-0000-0000000007ed'),
+    'teams: they are on the chosen team';
+  -- Already attended: stays attended, moves to the chosen team.
+  assert public.owner_add_to_team(v_e, '00000000-0000-0000-0000-0000000007e4', v_blue) = 'already_attended',
+    'teams: someone already checked in is just placed';
+end $$;
+reset role;
+do $$ begin
+  assert (select is_manual and added_by = '00000000-0000-0000-0000-0000000007e1' from public.attendance
+           where event_id = current_setting('test.t_event')::uuid and user_id = '00000000-0000-0000-0000-0000000007ed'),
+    'teams: the owner''s add is a manual attendance entry, through owner_add_attendance';
+  assert not (select is_manual from public.attendance
+               where event_id = current_setting('test.t_event')::uuid and user_id = '00000000-0000-0000-0000-0000000007e4'),
+    'teams: a real check-in stays real';
+end $$;
+
+-- Members see only their own team.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007ed","email":"teamlate@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_e uuid := current_setting('test.t_event')::uuid;
+  v_row record;
+begin
+  select * into v_row from public.my_event_teams() where event_id = v_e;
+  assert v_row.team_id = current_setting('test.t_blue')::uuid and v_row.team_name = 'Blue Sharks' and v_row.team_color = '#3b82f6',
+    'teams: a member sees their own team''s name and color';
+  assert v_row.url = 'https://roblox.com/games/1/x?privateServerLinkCode=blue456', 'teams: and its link while the event is live';
+  assert not ('Lou L.' = any (v_row.teammates)), 'teams: teammates leave out the member themselves';
+  assert 'Ben B.' = any (v_row.teammates), 'teams: teammates are first name and last initial';
+  assert (select count(*) from public.my_event_teams()) = 1, 'teams: only events they are checked in to';
+end $$;
+reset role;
+do $$
+declare v_blue_names text[]; v_row record;
+begin
+  -- As the runner: Blue's real roster, to compare with what the member saw.
+  select array_agg(private.raffle_short_name(p.full_name)) into v_blue_names
+    from public.event_team_members m join public.profiles p on p.id = m.user_id
+   where m.team_id = current_setting('test.t_blue')::uuid and m.user_id <> '00000000-0000-0000-0000-0000000007ed';
+  perform set_config('test.t_blue_names', array_to_string(v_blue_names, '|'), true);
+end $$;
+-- Every member: exactly their team; never another team's link or names.
+do $$
+declare v_user text; v_row record; v_team uuid; v_roster text[]; v_all text;
+begin
+  foreach v_user in array array['e3', 'e4', 'e5', 'e6', 'e7', 'e8', 'e9', 'ea', 'eb', 'ec', 'ed', 'ef'] loop
+    select m.team_id into v_team from public.event_team_members m
+     where m.event_id = current_setting('test.t_event')::uuid and m.user_id = ('00000000-0000-0000-0000-0000000007' || v_user)::uuid;
+    select coalesce(array_agg(private.raffle_short_name(p.full_name) order by private.raffle_short_name(p.full_name)), '{}') into v_roster
+      from public.event_team_members m join public.profiles p on p.id = m.user_id
+     where m.team_id = v_team and m.user_id <> ('00000000-0000-0000-0000-0000000007' || v_user)::uuid;
+    perform set_config('request.jwt.claims', format('{"sub":"00000000-0000-0000-0000-0000000007%s","email":"x%s@umich.edu","role":"authenticated"}', v_user, v_user), true);
+    set local role authenticated;
+    select * into v_row from public.my_event_teams() where event_id = current_setting('test.t_event')::uuid;
+    v_all := (select string_agg(t::text, ' ') from public.my_event_teams() t);
+    reset role;
+    assert v_row.team_id = v_team, format('teams: %s sees their own team', v_user);
+    assert coalesce((select array_agg(x order by x) from unnest(v_row.teammates) x), '{}') = v_roster,
+      format('teams: %s sees exactly their teammates', v_user);
+    assert (select count(*) from public.event_teams t
+             where t.event_id = current_setting('test.t_event')::uuid and t.id <> v_team and t.url is not null
+               and position(t.url in v_all) > 0) = 0,
+      format('teams: %s never sees another team''s link', v_user);
+  end loop;
+end $$;
+
+-- Not checked in to this event: nothing about it, and no team changes.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007ee","email":"teamother@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert not exists (select 1 from public.my_event_teams() where event_id = current_setting('test.t_event')::uuid),
+    'teams: another event''s member sees nothing of this one';
+  perform set_config('realtime.topic', 'team:' || current_setting('test.t_event'), true);
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) = 0,
+    'teams: only checked-in members receive this event''s team changes';
+  perform set_config('realtime.topic', 'team:' || current_setting('test.t_other'), true);
+end $$;
+reset role;
+-- A checked-in member and an officer receive them.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007e3","email":"teama@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  perform set_config('realtime.topic', 'team:' || current_setting('test.t_event'), true);
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) > 0, 'teams: checked-in members receive team changes';
+end $$;
+reset role;
+do $$ begin
+  assert not exists (select 1 from realtime.messages where topic like 'team:%' and (payload - 'id') <> '{}'::jsonb),
+    'teams: every live message is empty';
+end $$;
+
+-- Links only while the event is live; ended events drop out.
+insert into public.event_teams (event_id, position, name, color, url)
+values (current_setting('test.t_future')::uuid, 0, 'Red', '#ef4444', 'https://www.roblox.com/share?code=future'),
+       (current_setting('test.t_future')::uuid, 1, 'Blue', '#3b82f6', null);
+insert into public.event_team_members (event_id, user_id, team_id)
+select current_setting('test.t_future')::uuid, '00000000-0000-0000-0000-0000000007e3', id
+  from public.event_teams where event_id = current_setting('test.t_future')::uuid and position = 0;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007e3","email":"teama@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert (select team_name = 'Red' and url is null from public.my_event_teams() where event_id = current_setting('test.t_future')::uuid),
+    'teams: before the event starts, the team shows but not its link';
+end $$;
+reset role;
+update public.events set starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour'
+ where id = current_setting('test.t_future')::uuid;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007e3","email":"teama@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert not exists (select 1 from public.my_event_teams() where event_id = current_setting('test.t_future')::uuid),
+    'teams: an ended event drops out';
+end $$;
+reset role;
+-- Not umich (a JWT without a umich.edu email): nothing.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007e3","email":"teama@gmail.com","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert not exists (select 1 from public.my_event_teams()), 'teams: nothing without a umich.edu session';
+end $$;
+reset role;
+
+-- Auto-assign: check-ins go straight to the smallest team; officers only if included.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007e2","email":"teamofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+select public.shuffle_event_teams(current_setting('test.t_event')::uuid); -- balanced to start
+select public.update_event_team_settings(current_setting('test.t_event')::uuid, p_auto_assign => true);
+select public.move_event_team_member(current_setting('test.t_event')::uuid, '00000000-0000-0000-0000-0000000007e2', null);
+reset role;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007f1","email":"teamwalkin2@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_result jsonb;
+begin
+  v_result := public.check_in(current_setting('test.t_code'));
+  assert v_result ->> 'status' = 'ok', 'teams: the walk-in checks in';
+  assert (select team_id is not null from public.my_event_teams() where event_id = current_setting('test.t_event')::uuid),
+    'teams: with auto-assign on, the check-in is put on a team';
+end $$;
+reset role;
+do $$
+declare v_sizes int[];
+begin
+  select array_agg((select count(*) from public.event_team_members m where m.team_id = t.id)::int) into v_sizes
+    from public.event_teams t where t.event_id = current_setting('test.t_event')::uuid;
+  assert (select max(s) - min(s) from unnest(v_sizes) s) <= 1, format('teams: auto-assign keeps them balanced (%s)', v_sizes);
+  -- An officer's check-in (include_officers off) isn't placed.
+  delete from public.attendance where event_id = current_setting('test.t_other')::uuid and user_id = '00000000-0000-0000-0000-0000000007e2';
+end $$;
+
+-- The trigger can NEVER block or fail a check-in: force each part to fail and
+-- the check-in still succeeds (the member is just left unassigned).
+--  1. Placing them fails.
+savepoint teams_trigger_fail;
+create or replace function private.assign_to_smallest_team(p_event_id uuid, p_user_id uuid)
+returns uuid language plpgsql set search_path = '' as $$
+begin
+  raise exception 'forced failure (test)';
+end $$;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007ee","email":"teamother@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_result jsonb;
+begin
+  v_result := public.check_in(current_setting('test.t_code'));
+  assert v_result ->> 'status' = 'ok', 'teams: a check-in succeeds when placing on a team fails';
+  assert (select team_id is null from public.my_event_teams() where event_id = current_setting('test.t_event')::uuid),
+    'teams: (and they are simply left unassigned)';
+end $$;
+reset role;
+do $$ begin
+  assert exists (select 1 from public.attendance where event_id = current_setting('test.t_event')::uuid
+                  and user_id = '00000000-0000-0000-0000-0000000007ee'), 'teams: the check-in was recorded';
+end $$;
+rollback to savepoint teams_trigger_fail;
+--  2. Reading the settings fails (the table is gone).
+savepoint teams_trigger_fail;
+alter table public.event_team_settings rename to event_team_settings_gone;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007ee","email":"teamother@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert public.check_in(current_setting('test.t_code')) ->> 'status' = 'ok',
+    'teams: a check-in succeeds when reading the team settings fails';
+end $$;
+reset role;
+rollback to savepoint teams_trigger_fail;
+--  3. Taking the lock fails.
+savepoint teams_trigger_fail;
+create or replace function private.lock_event_teams(p_event_id uuid)
+returns void language plpgsql set search_path = '' as $$
+begin
+  raise exception 'lock timeout (test)' using errcode = '55P03';
+end $$;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007ee","email":"teamother@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert public.check_in(current_setting('test.t_code')) ->> 'status' = 'ok',
+    'teams: a check-in succeeds when the team lock can''t be taken';
+end $$;
+reset role;
+rollback to savepoint teams_trigger_fail;
+do $$ begin
+  assert pg_get_functiondef('private.auto_assign_team()'::regprocedure) ~ 'lock_timeout',
+    'teams: the trigger waits at most a short lock_timeout';
+  assert pg_get_functiondef('private.lock_event_teams(uuid)'::regprocedure) ~ 'pg_advisory_xact_lock',
+    'teams: one lock per event serializes team changes';
+end $$;
+
+-- Removing a check-in takes them off their team; deleting the event deletes its teams.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000007e2","email":"teamofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_e uuid := current_setting('test.t_event')::uuid;
+begin
+  delete from public.attendance where event_id = v_e and user_id = '00000000-0000-0000-0000-0000000007e5';
+  assert not exists (select 1 from jsonb_array_elements(public.event_teams_overview(v_e) -> 'teams') t,
+                                   jsonb_array_elements(t -> 'members') m
+                      where m ->> 'user_id' = '00000000-0000-0000-0000-0000000007e5'),
+    'teams: removing a check-in takes them off their team';
+  -- Fewer teams: the removed team's members become unassigned.
+  perform public.set_event_team_count(v_e, 3);
+  assert jsonb_array_length(public.event_teams_overview(v_e) -> 'unassigned') >= 2, 'teams: fewer teams leaves their members unassigned';
+  perform public.delete_event_teams(v_e);
+  assert jsonb_array_length(public.event_teams_overview(v_e) -> 'teams') = 0, 'teams: remove teams';
+end $$;
+reset role;
+do $$ begin
+  assert not exists (select 1 from public.event_team_members where event_id = current_setting('test.t_event')::uuid)
+     and not exists (select 1 from public.event_team_settings where event_id = current_setting('test.t_event')::uuid),
+    'teams: removing teams removes everyone''s place and the settings';
+  delete from public.events where id = current_setting('test.t_future')::uuid;
+  assert not exists (select 1 from public.event_teams where event_id = current_setting('test.t_future')::uuid),
+    'teams: deleting an event deletes its teams';
+end $$;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

@@ -4,7 +4,8 @@ import { e2eEnabled } from "@/lib/e2e";
 import { siteUrl } from "@/lib/metadata";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CLUB_TIME_ZONE, formatTime } from "@/lib/time";
-import { dueForReminder, gameLinkMessage, isPushEndpoint, raffleWinMessage, reminderMessage, type PushMessage } from "./subscription";
+import { teamLabel } from "@/lib/teams";
+import { dueForReminder, gameLinkMessage, isPushEndpoint, raffleWinMessage, reminderMessage, teamMessage, type PushMessage } from "./subscription";
 
 // Sending push notifications (Web Push with VAPID). Needs, on the server:
 //   NEXT_PUBLIC_VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY   (npx web-push generate-vapid-keys)
@@ -111,6 +112,56 @@ export async function notifyGameLinkLive(eventId: string, label: string | null, 
     return { sent: 0, removed: 0, failed: 0 };
   }
   return sendToDevices((rows ?? []) as Row[], gameLinkMessage(event, label, replaced), { ttl: 60 * 60, urgency: "high" });
+}
+
+/**
+ * "You're on Team Red. Open the site to join your server." to members just put
+ * on a team (random assignment, newcomers, a move), on devices with game link
+ * notifications on. Only while the event is live, like the link itself. Reads
+ * each member's CURRENT team, so a quick second change never sends a stale one.
+ * The message never contains the link.
+ */
+export async function notifyTeams(eventId: string, userIds: string[]): Promise<SendResult> {
+  const total: SendResult = { sent: 0, removed: 0, failed: 0 };
+  const db = createAdminClient();
+  if (!db || !vapid() || !userIds.length) return total;
+  const { data: event } = await db.from("events").select("id, title, starts_at, ends_at").eq("id", eventId).maybeSingle();
+  const now = Date.now();
+  if (!event || new Date(event.starts_at).getTime() > now || new Date(event.ends_at).getTime() <= now) return total;
+  const { data: placed, error } = await db
+    .from("event_team_members")
+    .select("user_id, event_teams(name)")
+    .eq("event_id", eventId)
+    .in("user_id", [...new Set(userIds)])
+    .returns<{ user_id: string; event_teams: { name: string } | null }[]>();
+  if (error) {
+    console.error("Couldn't read teams", error.message);
+    return total;
+  }
+  const teamOf = new Map((placed ?? []).filter((p) => p.event_teams).map((p) => [p.user_id, p.event_teams!.name]));
+  if (!teamOf.size) return total;
+  const { data: rows, error: devicesError } = await db
+    .from("push_subscriptions")
+    .select(COLUMNS)
+    .eq("game_links", true)
+    .in("user_id", [...teamOf.keys()]);
+  if (devicesError) {
+    console.error("Couldn't read push devices", devicesError.message);
+    return total;
+  }
+  // One send per team (same message for everyone on it).
+  const byTeam = new Map<string, Row[]>();
+  for (const row of (rows ?? []) as Row[]) {
+    const team = teamOf.get(row.user_id);
+    if (team) byTeam.set(team, [...(byTeam.get(team) ?? []), row]);
+  }
+  for (const [team, devices] of byTeam) {
+    const r = await sendToDevices(devices, teamMessage(event, teamLabel(team)), { ttl: 60 * 60, urgency: "high" });
+    total.sent += r.sent;
+    total.removed += r.removed;
+    total.failed += r.failed;
+  }
+  return total;
 }
 
 export type RaffleWin = {

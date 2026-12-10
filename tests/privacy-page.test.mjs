@@ -39,6 +39,9 @@ const COVERED = {
   "public.question_answers": NOT_LISTED, // answers, with who sent them (never shown)
   "public.poll_voters": NOT_LISTED, // who voted in a poll (never shown; no picks)
   "public.poll_votes": NOT_LISTED, // poll picks (no voter; counts only to officers)
+  "public.event_team_members": NOT_LISTED, // which team a member is on (teammates and the projector see "First L.")
+  "public.event_teams": NOT_LISTED, // an event's teams and their private server links
+  "public.event_team_settings": NOT_LISTED, // an event's team settings
   "public.push_subscriptions": NOT_LISTED, // device notification addresses
   "private.checkin_failures": NOT_LISTED, // times of wrong check-in codes
   "private.roblox_lookups": NOT_LISTED, // times of Roblox username changes
