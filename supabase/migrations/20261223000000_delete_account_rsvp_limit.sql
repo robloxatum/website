@@ -1,9 +1,10 @@
 -- Two things:
 --
--- 1. "Delete my account" (profile page): public.delete_my_account() turns off
---    the caller's sign-in and removes their optional data. Their name,
---    uniqname, email and attendance stay: the club has to be able to verify
---    attendance with the university, so attendance is never deleted by this.
+-- 1. "Delete account" (officers' member page, owner only):
+--    public.owner_delete_account() turns off a member's sign-in and removes
+--    their optional data. Their name, uniqname, email and attendance stay: the
+--    club has to be able to verify attendance with the university, so
+--    attendance is never deleted by this. Members ask for it by email.
 -- 2. RSVP rate limit: at most 20 RSVP changes per member per 10 minutes.
 --
 -- WHY THE ROWS STAY: attendance -> profiles -> auth.users are foreign keys that
@@ -12,12 +13,13 @@
 --
 -- WHAT DELETING AN ACCOUNT DOES
 --   removed   nickname, Roblox username and ID, RSVPs, push devices,
---             live-question answers, team spots, raffle draws (won or skipped),
---             officer role, Google picture link, rate-limit times, sessions.
+--             live-question answers, team spots, skipped raffle draws, officer
+--             role, Google picture link, rate-limit times, sessions.
 --   unlinked  poll_voters: the row stays with no member, so a poll's "N voted"
 --             still matches its votes (which never had a voter).
 --   kept      name, uniqname, email, joined date, and attendance unchanged
---             (manual entries and who added them too), counted everywhere.
+--             (manual entries and who added them too), counted everywhere;
+--             raffle wins (prize records, for funding).
 --
 -- The code deployed before this keeps working: nothing it calls changes shape.
 
@@ -25,7 +27,7 @@
 -- 1. A deactivated profile
 -------------------------------------------------------------------------------
 
--- Set only by delete_my_account(): members have column-level update grants,
+-- Set only by owner_delete_account(): members have column-level update grants,
 -- and this column isn't in them.
 alter table public.profiles add column deactivated_at timestamptz;
 
@@ -70,12 +72,12 @@ left join public.attendance a on a.user_id = p.id
 group by p.id;
 
 -------------------------------------------------------------------------------
--- 2. Delete my account
+-- 2. Delete a member's account (owner only)
 -------------------------------------------------------------------------------
 
--- Takes no arguments: it can only ever act on the caller. Owners are refused,
--- so the club can't lose its owner (who is always an officer too) this way.
-create function public.delete_my_account()
+-- Owners only. An owner's account can't be deleted (their own or another
+-- owner's), so the club can't lose its owner this way.
+create function public.owner_delete_account(p_user_id uuid)
 returns void
 language plpgsql
 volatile
@@ -83,54 +85,53 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_uid uuid := (select auth.uid());
   v_is_owner boolean;
 begin
-  if v_uid is null then
-    raise exception 'Sign in first' using errcode = '42501';
+  if not private.is_owner() then
+    raise exception 'Only the owner can delete an account' using errcode = '42501';
   end if;
 
-  -- Locked, so they can't become the owner between this check and the update.
-  select p.is_owner into v_is_owner from public.profiles p where p.id = v_uid for update;
+  -- Locked, so they can't become an owner between this check and the update.
+  select p.is_owner into v_is_owner from public.profiles p where p.id = p_user_id for update;
   if not found then
-    raise exception 'Sign in first' using errcode = '42501';
+    raise exception 'Member not found' using errcode = 'P0002';
   end if;
   if v_is_owner then
-    raise exception 'The owner can''t delete their account here' using errcode = 'P0001';
+    raise exception 'The owner''s account can''t be deleted' using errcode = 'P0001';
   end if;
 
-  -- First: this also exempts the RSVP deletes below from the rate limit.
   update public.profiles
      set deactivated_at = coalesce(deactivated_at, now()),
          nickname = null, roblox_username = null, roblox_user_id = null,
          is_officer = false
-   where id = v_uid;
+   where id = p_user_id;
 
-  delete from public.event_rsvps where user_id = v_uid;
-  delete from public.push_subscriptions where user_id = v_uid;
-  delete from public.question_answers where sender_id = v_uid;
-  delete from public.event_team_members where user_id = v_uid;
-  delete from public.raffle_draws where winner_user_id = v_uid;
-  update public.poll_voters set user_id = null where user_id = v_uid;
-  delete from private.checkin_failures where user_id = v_uid;
-  delete from private.roblox_lookups where user_id = v_uid;
-  delete from private.rsvp_changes where user_id = v_uid;
+  delete from public.event_rsvps where user_id = p_user_id;
+  delete from public.push_subscriptions where user_id = p_user_id;
+  delete from public.question_answers where sender_id = p_user_id;
+  delete from public.event_team_members where user_id = p_user_id;
+  -- Wins stay: they're the club's prize records.
+  delete from public.raffle_draws where winner_user_id = p_user_id and status = 'skipped';
+  update public.poll_voters set user_id = null where user_id = p_user_id;
+  delete from private.checkin_failures where user_id = p_user_id;
+  delete from private.roblox_lookups where user_id = p_user_id;
+  delete from private.rsvp_changes where user_id = p_user_id;
 
   -- Sign-in off, on every device: no new sign-ins, no session refreshes. A far
   -- date, not 'infinity', which Supabase Auth can't read.
   update auth.users
      set banned_until = now() + interval '100 years',
          raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) - 'avatar_url' - 'picture'
-   where id = v_uid;
+   where id = p_user_id;
   update auth.identities
      set identity_data = identity_data - 'avatar_url' - 'picture'
-   where user_id = v_uid;
-  delete from auth.sessions where user_id = v_uid;
+   where user_id = p_user_id;
+  delete from auth.sessions where user_id = p_user_id;
 end;
 $$;
 
-revoke execute on function public.delete_my_account() from public, anon;
-grant execute on function public.delete_my_account() to authenticated;
+revoke execute on function public.owner_delete_account(uuid) from public, anon;
+grant execute on function public.owner_delete_account(uuid) to authenticated;
 
 -------------------------------------------------------------------------------
 -- 3. Raffles: deleted accounts are never drawn
@@ -392,9 +393,9 @@ declare
 begin
   -- Only a member's own taps count. Not cascades (an event being deleted runs
   -- this inside another trigger), not SQL without a member, and not the RSVPs
-  -- delete_my_account() removes (it marks the account first).
+  -- owner_delete_account() removes (they're someone else's).
   if v_uid is not null and pg_trigger_depth() = 1
-     and not exists (select 1 from public.profiles p where p.id = v_uid and p.deactivated_at is not null) then
+     and v_uid = (case when tg_op = 'DELETE' then old.user_id else new.user_id end) then
     -- One change at a time per member, so a parallel burst can't slip past.
     perform pg_advisory_xact_lock(hashtextextended('rsvp_changes:' || v_uid::text, 0));
     delete from private.rsvp_changes where user_id = v_uid and changed_at <= now() - c_window;

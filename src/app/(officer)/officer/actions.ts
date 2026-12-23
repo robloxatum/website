@@ -300,6 +300,26 @@ export async function setOfficer(userId: string, makeOfficer: boolean): Promise<
   return {};
 }
 
+/**
+ * Delete a member's account (owner only; enforced by owner_delete_account()):
+ * sign-in off and optional data removed; name, attendance and raffle wins stay.
+ */
+export async function deleteMemberAccount(userId: string): Promise<{ error?: string }> {
+  await requireOfficerAction();
+  if (!isUuid(userId)) return { error: "Unknown member." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("owner_delete_account", { p_user_id: userId });
+  if (error) {
+    if (error.code === "42501") return { error: "Only the owner can delete an account." };
+    if (error.code === "P0001") return { error: "The owner's account can't be deleted." };
+    if (error.code === "P0002") return { error: "Member not found. Reload the page." };
+    console.error("Couldn't delete an account", error.code, error.message);
+    return { error: "Couldn't delete the account. Please try again." };
+  }
+  refresh();
+  return {};
+}
+
 /** Clear a member's nickname, e.g. an inappropriate one (officers only; enforced by clear_nickname()). */
 export async function clearNickname(userId: string): Promise<{ error?: string }> {
   await requireOfficerAction();

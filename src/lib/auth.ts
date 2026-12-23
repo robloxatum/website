@@ -26,7 +26,7 @@ export const getUser = cache(async () => {
 
 /**
  * The signed-in user's profile, or null if signed out (or no profile yet).
- * Also null once they've deleted their account: the profile stays for the
+ * Also null once their account is deleted: the profile stays for the
  * attendance records, but another device's token can outlive it by an hour.
  */
 export const getProfile = cache(async (): Promise<Profile | null> => {

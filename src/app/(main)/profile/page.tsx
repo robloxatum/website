@@ -14,7 +14,6 @@ import { callName } from "@/lib/names";
 import { headshotFor } from "@/lib/roblox";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/time";
-import { DeleteAccount } from "./DeleteAccount";
 import { ProfileForm } from "./ProfileForm";
 
 export const metadata: Metadata = { title: "Your profile" };
@@ -109,8 +108,6 @@ async function ProfileContent() {
       {pushConfigured() && <NotificationSettings vapidPublicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!} />}
 
       <SignOutButton />
-
-      <DeleteAccount isOwner={profile.is_owner} isOfficer={profile.is_officer} />
     </div>
   );
 }

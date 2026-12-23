@@ -95,15 +95,15 @@ export default function PrivacyPage() {
             <Link href="/profile" className={linkClass}>
               profile
             </Link>{" "}
-            at any time. To delete your account, use Delete my account on your profile, or email{" "}
+            at any time.
+          </p>
+          <p>
+            To delete your account, email{" "}
             <a href={`mailto:${CONTACT_EMAIL}`} className={linkClass}>
               {CONTACT_EMAIL}
             </a>{" "}
-            from your umich.edu address.
-          </p>
-          <p>
-            Deleting your account removes your optional details, answers and RSVPs, but your name and event attendance
-            stay in the club&apos;s records so we can verify attendance with the university.
+            from your umich.edu address. Your optional details, answers and RSVPs are removed; your name and event
+            attendance stay in the club&apos;s records so we can verify attendance with the university.
           </p>
         </Section>
       </div>

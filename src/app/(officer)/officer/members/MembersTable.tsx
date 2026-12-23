@@ -1,7 +1,7 @@
 "use client";
 
-import { Crown, Download, Search, ShieldCheck } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Crown, Download, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "@/components/ui/Avatar";
 import { button, card, field, label } from "@/components/ui/styles";
 import { officerName } from "@/lib/names";
@@ -9,6 +9,7 @@ import { formatDate } from "@/lib/time";
 import type { MemberRow } from "@/lib/types";
 import { clearNickname, setOfficer } from "../actions";
 import { ActionButton } from "../_components/ActionButton";
+import { DeleteAccountDialog } from "./DeleteAccountDialog";
 
 type Sort = "attendance" | "name" | "joined";
 const th = "px-4 py-3 text-xs font-semibold tracking-wider text-fg-3 uppercase";
@@ -72,6 +73,17 @@ function RoleAction({ m, canManage }: { m: MemberRow; canManage: boolean }) {
   );
 }
 
+/** Opens the confirm step: owners only (the database enforces it too), never on owners. */
+function DeleteAccountButton({ m, canDelete, onClick }: { m: MemberRow; canDelete: boolean; onClick: () => void }) {
+  if (!canDelete || m.is_owner || m.deactivated_at) return null;
+  return (
+    <button type="button" onClick={onClick} className={button({ variant: "ghost", size: "sm" })}>
+      <Trash2 aria-hidden="true" />
+      Delete account<span className="sr-only"> for {officerName(m)}</span>
+    </button>
+  );
+}
+
 export function MembersTable({
   members,
   currentUserId,
@@ -80,11 +92,19 @@ export function MembersTable({
   /** Each member with their Roblox headshot URL (null: initial-letter icon). */
   members: (MemberRow & { avatar: string | null })[];
   currentUserId: string;
-  /** Owners only: shows Make officer / Remove officer. */
+  /** Owners only: shows Make officer / Remove officer and Delete account. */
   canManageOfficers: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("attendance");
+  const [deleting, setDeleting] = useState<MemberRow | null>(null);
+  const [deletedName, setDeletedName] = useState<string | null>(null);
+  const status = useRef<HTMLParagraphElement>(null);
+  // After a deletion its button is gone, so focus goes to the message (once the
+  // dialog has closed: until then the page behind it can't take focus).
+  useEffect(() => {
+    if (deletedName && !deleting) status.current?.focus();
+  }, [deletedName, deleting]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -97,6 +117,11 @@ export function MembersTable({
       return b.total_attendance - a.total_attendance || a.full_name.localeCompare(b.full_name);
     });
   }, [members, query, sort]);
+
+  const openDelete = (m: MemberRow) => {
+    setDeletedName(null); // so cancelling this one gives focus back to its button
+    setDeleting(m);
+  };
 
   const officerCount = members.filter((m) => m.is_officer).length;
 
@@ -136,6 +161,20 @@ export function MembersTable({
         {query && ` · ${rows.length} shown`}
       </p>
 
+      <p ref={status} role="status" tabIndex={-1} className={deletedName ? "text-sm font-semibold text-ok" : "sr-only"}>
+        {deletedName && `${deletedName}'s account is deleted. Their name and attendance stay.`}
+      </p>
+      {deleting && (
+        <DeleteAccountDialog
+          key={deleting.id}
+          member={deleting}
+          onClose={(deleted) => {
+            if (deleted) setDeletedName(deleting.full_name || deleting.uniqname);
+            setDeleting(null);
+          }}
+        />
+      )}
+
       {/* Table from xl up (below that, next to the officer sidebar, it doesn't fit) */}
       <div className={`${card} relative hidden overflow-x-auto xl:block`}>
         <table className="w-full text-left text-sm">
@@ -173,6 +212,7 @@ export function MembersTable({
                     <div className="flex flex-wrap items-center gap-2">
                       <RoleBadge m={m} />
                       <RoleAction m={m} canManage={canManageOfficers} />
+                      <DeleteAccountButton m={m} canDelete={canManageOfficers} onClick={() => openDelete(m)} />
                     </div>
                   </td>
                 </tr>
@@ -217,6 +257,7 @@ export function MembersTable({
                   <ClearNickname m={m} />
                   <RoleBadge m={m} />
                   <RoleAction m={m} canManage={canManageOfficers} />
+                  <DeleteAccountButton m={m} canDelete={canManageOfficers} onClick={() => openDelete(m)} />
                 </div>
               </div>
             </li>

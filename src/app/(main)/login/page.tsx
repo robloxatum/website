@@ -56,11 +56,6 @@ async function LoginPanel({ searchParams }: { searchParams: PageProps<"/login">[
 
   return (
     <div className="space-y-4">
-      {params.deleted === "1" && (
-        <Alert tone="success" title="Your account is deleted">
-          You can&apos;t sign in with it anymore. Your name and event attendance stay in the club&apos;s records.
-        </Alert>
-      )}
       {error && (
         <Alert tone="error" title={error.title}>
           {error.body}

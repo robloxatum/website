@@ -82,8 +82,8 @@ describe("privacy page", () => {
       "Supabase (database and sign-in) and Vercel",
       "Our cookies only keep you signed in",
       "while the club needs it for its records",
-      "To delete your account, use Delete my account on your profile, or email",
-      "Deleting your account removes your optional details, answers and RSVPs, but your name and event attendance stay in the club's records so we can verify attendance with the university.",
+      "To delete your account, email",
+      "Your optional details, answers and RSVPs are removed; your name and event attendance stay in the club's records so we can verify attendance with the university.",
       "only when 10 or more did",
       "mailto:${CONTACT_EMAIL}",
       "from your umich.edu address",
@@ -93,6 +93,7 @@ describe("privacy page", () => {
   });
 
   it("no longer makes the claims the site didn't keep", () => {
+    assert.doesNotMatch(page, /Delete my account/); // members email us; only the owner can delete
     assert.doesNotMatch(page, /These are deleted after a day/);
     assert.doesNotMatch(page, /The only cookie/);
     // No fixed time commitments.

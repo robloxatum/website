@@ -81,7 +81,7 @@ export type MemberRow = {
   roblox_username: string | null;
   is_officer: boolean;
   created_at: string;
-  /** They deleted their account: kept for the attendance records only. */
+  /** The owner deleted their account: kept for the attendance records only. */
   deactivated_at: string | null;
   total_attendance: number;
   last_checked_in_at: string | null;

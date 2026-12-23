@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
   // Set when the before-user-created hook refuses a non-umich account.
   const errorDescription = params.get("error_description") ?? params.get("error");
   if (errorDescription) {
-    // Banned: they deleted their account (public.delete_my_account).
+    // Banned: their account was deleted (public.owner_delete_account).
     if (params.get("error_code") === "user_banned" || /banned/i.test(errorDescription)) return fail("deleted");
     return fail(/umich/i.test(errorDescription) ? "not_umich" : "oauth");
   }
