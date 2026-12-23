@@ -8,6 +8,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Skeleton } from "@/components/ui/Primitives";
 import { card, container } from "@/components/ui/styles";
 import { getProfile } from "@/lib/auth";
+import { CLUB_EMAIL } from "@/lib/links";
 import { safeNext } from "@/lib/safe-next";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -20,6 +21,10 @@ const errors: Record<string, { title: string; body: string }> = {
   oauth: {
     title: "Sign-in didn't finish",
     body: "Something went wrong talking to Google. Please try again.",
+  },
+  deleted: {
+    title: "This account was deleted",
+    body: `You can't sign in with it anymore. Want it back? Email ${CLUB_EMAIL} from your umich.edu address.`,
   },
 };
 
@@ -43,7 +48,7 @@ async function LoginPanel({ searchParams }: { searchParams: PageProps<"/login">[
   const error = typeof params.error === "string" ? errors[params.error] : undefined;
 
   // A profile, not just a session: after an account is deleted, its other
-  // devices hold a valid session for up to an hour, and would bounce between
+  // devices hold a valid token for up to an hour, and would bounce between
   // here and `next` forever.
   if (await getProfile()) redirect(next);
 
@@ -53,7 +58,7 @@ async function LoginPanel({ searchParams }: { searchParams: PageProps<"/login">[
     <div className="space-y-4">
       {params.deleted === "1" && (
         <Alert tone="success" title="Your account is deleted">
-          Your profile and personal data are gone. Signing in again starts a new account.
+          You can&apos;t sign in with it anymore. Your name and event attendance stay in the club&apos;s records.
         </Alert>
       )}
       {error && (

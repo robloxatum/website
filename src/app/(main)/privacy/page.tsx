@@ -49,7 +49,8 @@ export default function PrivacyPage() {
             <li>Raffle draws you&apos;re part of. The raffle screen shows only your first name and last initial.</li>
             <li>
               Your live-question answers and poll votes. They&apos;re anonymous on the site: no one sees who answered or
-              how you voted. We only keep who took part so each person answers once.
+              how you voted. We store who sent each answer, and that you voted (never how), only so each person takes
+              part once.
             </li>
             <li>Which team you&apos;re on at an event, and whether an officer added your attendance by hand.</li>
             <li>Your device&apos;s notification address, if you turn on notifications.</li>
@@ -99,6 +100,10 @@ export default function PrivacyPage() {
               {CONTACT_EMAIL}
             </a>{" "}
             from your umich.edu address.
+          </p>
+          <p>
+            Deleting your account removes your optional details, answers and RSVPs, but your name and event attendance
+            stay in the club&apos;s records so we can verify attendance with the university.
           </p>
         </Section>
       </div>

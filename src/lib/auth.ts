@@ -24,7 +24,11 @@ export const getUser = cache(async () => {
   return { id: claims.sub, email: (claims.email as string | undefined) ?? null };
 });
 
-/** The signed-in user's profile, or null if signed out (or no profile yet). */
+/**
+ * The signed-in user's profile, or null if signed out (or no profile yet).
+ * Also null once they've deleted their account: the profile stays for the
+ * attendance records, but another device's token can outlive it by an hour.
+ */
 export const getProfile = cache(async (): Promise<Profile | null> => {
   const user = await getUser();
   if (!user) return null;
@@ -33,6 +37,7 @@ export const getProfile = cache(async (): Promise<Profile | null> => {
     .from("profiles")
     .select("id, uniqname, full_name, nickname, roblox_username, roblox_user_id, is_officer, is_owner, onboarded_at, created_at")
     .eq("id", user.id)
+    .is("deactivated_at", null)
     .maybeSingle<Profile>();
   return data ?? null;
 });

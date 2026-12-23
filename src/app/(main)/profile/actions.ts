@@ -127,10 +127,10 @@ export async function saveProfile(
 }
 
 /**
- * Delete my account: public.delete_my_account() deletes the caller's sign-in
- * account and, with it, everything about them (the migration lists what). It
- * takes no arguments, so it can only ever delete the caller; the owner is
- * refused there.
+ * Delete my account: public.delete_my_account() turns off the caller's sign-in
+ * and removes their optional data; their name and attendance stay for
+ * university verification (the migration lists what). It takes no arguments,
+ * so it can only ever act on the caller; the owner is refused there.
  */
 export async function deleteAccount(): Promise<{ error: string }> {
   if (!(await getUser())) redirect("/login");

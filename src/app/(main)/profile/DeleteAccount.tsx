@@ -8,7 +8,7 @@ import { deleteAccount } from "./actions";
 
 /**
  * "Delete my account" → a confirm step saying what goes and what stays. The
- * database does the deleting (public.delete_my_account) and refuses the owner,
+ * database does the work (public.delete_my_account) and refuses the owner,
  * who sees why instead of a button.
  */
 export function DeleteAccount({ isOwner, isOfficer }: { isOwner: boolean; isOfficer: boolean }) {
@@ -66,7 +66,7 @@ export function DeleteAccount({ isOwner, isOfficer }: { isOwner: boolean; isOffi
         </p>
       ) : (
         <>
-          <p className="mt-1 mb-4 text-sm text-fg-2">Deletes your profile, your personal data and your sign-in, for good.</p>
+          <p className="mt-1 mb-4 text-sm text-fg-2">Removes your optional details and turns off your sign-in. Your name and event attendance stay in the club&apos;s records.</p>
           <button
             type="button"
             onClick={() => {
@@ -98,14 +98,15 @@ export function DeleteAccount({ isOwner, isOfficer }: { isOwner: boolean; isOffi
             </h3>
             <div id={`${id}-body`} className="mt-2 space-y-3 text-sm text-fg-2">
               <p>
-                <strong className="font-semibold text-fg">Deleted:</strong> your profile, RSVPs, check-ins, team spots,
-                raffle draws (including wins), live-question answers, notification settings and sign-in.
+                <strong className="font-semibold text-fg">Removed:</strong> your nickname, Roblox username, RSVPs,
+                notification devices, live-question answers, poll participation, team spots and raffle draws (including
+                wins){isOfficer ? ", and your officer role" : ""}. You won&apos;t be able to sign in to this site again.
               </p>
               <p>
-                <strong className="font-semibold text-fg">Stays, without your name:</strong> your poll votes, as anonymous
-                counts{isOfficer ? ", and events and other things you made as an officer" : ""}. Files officers already
-                exported for club records aren&apos;t changed.
+                <strong className="font-semibold text-fg">Kept:</strong> your name, uniqname, email and event attendance
+                stay in the club&apos;s records, so we can verify attendance with the university.
               </p>
+              <p>Votes you cast stay in poll totals, with nothing linking them to you.</p>
               <p className="font-semibold text-fg">This can&apos;t be undone.</p>
             </div>
             <div className="mt-5 flex flex-wrap justify-end gap-2">

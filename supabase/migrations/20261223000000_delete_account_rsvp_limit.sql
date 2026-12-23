@@ -1,35 +1,79 @@
 -- Two things:
 --
--- 1. "Delete my account" (profile page): public.delete_my_account() deletes
---    the caller's sign-in account, and everything about them goes with it.
+-- 1. "Delete my account" (profile page): public.delete_my_account() turns off
+--    the caller's sign-in and removes their optional data. Their name,
+--    uniqname, email and attendance stay: the club has to be able to verify
+--    attendance with the university, so attendance is never deleted by this.
 -- 2. RSVP rate limit: at most 20 RSVP changes per member per 10 minutes.
 --
--- The code deployed before this keeps working: nothing it calls changes.
+-- WHY THE ROWS STAY: attendance -> profiles -> auth.users are foreign keys that
+-- cascade, so deleting the sign-in account would delete the attendance. The
+-- profile is marked deactivated and the sign-in account is banned instead.
 --
--- WHAT DELETING AN ACCOUNT DOES (the same however the auth.users row is
--- deleted: here, or by hand in the Supabase dashboard)
---   deleted   profile, RSVPs, check-ins (and with them team spots), raffle
---             draws they won or were skipped in, push devices, live-question
---             answers (new: they used to stay, without a sender), wrong-code,
---             Roblox-lookup and RSVP-change times, sessions and identities.
---   unlinked  poll_voters: the row stays with no member, so a poll's "N
---             voted" still matches its votes (which never had a voter).
---             Things an officer made (events, wheels, polls, questions, manual
---             attendance entries for others) stay, without their name.
+-- WHAT DELETING AN ACCOUNT DOES
+--   removed   nickname, Roblox username and ID, RSVPs, push devices,
+--             live-question answers, team spots, raffle draws (won or skipped),
+--             officer role, Google picture link, rate-limit times, sessions.
+--   unlinked  poll_voters: the row stays with no member, so a poll's "N voted"
+--             still matches its votes (which never had a voter).
+--   kept      name, uniqname, email, joined date, and attendance unchanged
+--             (manual entries and who added them too), counted everywhere.
+--
+-- The code deployed before this keeps working: nothing it calls changes shape.
 
 -------------------------------------------------------------------------------
--- 1a. Answers go with the account
+-- 1. A deactivated profile
 -------------------------------------------------------------------------------
 
-alter table public.question_answers drop constraint question_answers_sender_id_fkey;
-alter table public.question_answers add constraint question_answers_sender_id_fkey
-  foreign key (sender_id) references public.profiles (id) on delete cascade;
+-- Set only by delete_my_account(): members have column-level update grants,
+-- and this column isn't in them.
+alter table public.profiles add column deactivated_at timestamptz;
+
+-- The check behind every member and officer function and policy. Now also false
+-- for a deactivated account, so an access token issued before the deletion
+-- (valid for up to an hour) can't check in, RSVP, answer, vote or act as an
+-- officer. SECURITY DEFINER so it can read the profile whoever calls it.
+create or replace function private.is_umich()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(lower(auth.jwt() ->> 'email') like '%@umich.edu', false)
+     and not exists (
+       select 1 from public.profiles p
+        where p.id = (select auth.uid()) and p.deactivated_at is not null
+     )
+$$;
+
+-- Officers' member list: which accounts were deleted. (Columns can only be
+-- added at the end of a view.)
+create or replace view public.member_attendance
+with (security_invoker = true)
+as
+select
+  p.id,
+  p.uniqname,
+  p.full_name,
+  p.roblox_username,
+  p.is_officer,
+  p.created_at,
+  count(a.event_id)::int as total_attendance,
+  max(a.checked_in_at) as last_checked_in_at,
+  p.roblox_user_id,
+  p.nickname,
+  p.is_owner,
+  p.deactivated_at
+from public.profiles p
+left join public.attendance a on a.user_id = p.id
+group by p.id;
 
 -------------------------------------------------------------------------------
--- 1b. Delete my account
+-- 2. Delete my account
 -------------------------------------------------------------------------------
 
--- Takes no arguments: it can only ever delete the caller. Owners are refused,
+-- Takes no arguments: it can only ever act on the caller. Owners are refused,
 -- so the club can't lose its owner (who is always an officer too) this way.
 create function public.delete_my_account()
 returns void
@@ -46,19 +90,42 @@ begin
     raise exception 'Sign in first' using errcode = '42501';
   end if;
 
-  -- Locked, so they can't become the owner between this check and the delete.
+  -- Locked, so they can't become the owner between this check and the update.
   select p.is_owner into v_is_owner from public.profiles p where p.id = v_uid for update;
+  if not found then
+    raise exception 'Sign in first' using errcode = '42501';
+  end if;
   if v_is_owner then
     raise exception 'The owner can''t delete their account here' using errcode = 'P0001';
   end if;
 
-  -- Supabase Auth's own records that don't go with the user: its log (which
-  -- has their email) and unfinished sign-ins.
-  delete from auth.audit_log_entries where payload ->> 'actor_id' = v_uid::text;
-  delete from auth.flow_state where user_id = v_uid;
+  -- First: this also exempts the RSVP deletes below from the rate limit.
+  update public.profiles
+     set deactivated_at = coalesce(deactivated_at, now()),
+         nickname = null, roblox_username = null, roblox_user_id = null,
+         is_officer = false
+   where id = v_uid;
 
-  -- Everything else goes, or is unlinked, through foreign keys (see the top).
-  delete from auth.users where id = v_uid;
+  delete from public.event_rsvps where user_id = v_uid;
+  delete from public.push_subscriptions where user_id = v_uid;
+  delete from public.question_answers where sender_id = v_uid;
+  delete from public.event_team_members where user_id = v_uid;
+  delete from public.raffle_draws where winner_user_id = v_uid;
+  update public.poll_voters set user_id = null where user_id = v_uid;
+  delete from private.checkin_failures where user_id = v_uid;
+  delete from private.roblox_lookups where user_id = v_uid;
+  delete from private.rsvp_changes where user_id = v_uid;
+
+  -- Sign-in off, on every device: no new sign-ins, no session refreshes. A far
+  -- date, not 'infinity', which Supabase Auth can't read.
+  update auth.users
+     set banned_until = now() + interval '100 years',
+         raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) - 'avatar_url' - 'picture'
+   where id = v_uid;
+  update auth.identities
+     set identity_data = identity_data - 'avatar_url' - 'picture'
+   where user_id = v_uid;
+  delete from auth.sessions where user_id = v_uid;
 end;
 $$;
 
@@ -66,7 +133,240 @@ revoke execute on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
 
 -------------------------------------------------------------------------------
--- 2. RSVP rate limit
+-- 3. Raffles: deleted accounts are never drawn
+-------------------------------------------------------------------------------
+
+-- Same as 20261214000000 plus the last line. (They are still in attendance.)
+create or replace function private.raffle_eligible(p_event_id uuid)
+returns table (user_id uuid)
+language sql
+stable
+set search_path = ''
+as $$
+  select a.user_id
+    from public.attendance a
+    join public.profiles p on p.id = a.user_id
+   where a.event_id = p_event_id
+     and not p.is_officer
+     and not p.is_owner
+     and p.deactivated_at is null
+$$;
+
+-------------------------------------------------------------------------------
+-- 4. Teams: deleted accounts are never put on one
+-------------------------------------------------------------------------------
+
+-- The backstop, whatever does the writing. (Auto-assign catches the error, so
+-- it never blocks attendance.)
+create function private.refuse_deactivated_team_member()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (select 1 from public.profiles p where p.id = new.user_id and p.deactivated_at is not null) then
+    raise exception 'That member deleted their account' using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function private.refuse_deactivated_team_member() from public, anon, authenticated;
+
+create trigger event_team_members_refuse_deactivated
+  before insert or update on public.event_team_members
+  for each row execute function private.refuse_deactivated_team_member();
+
+-------------------------------------------------------------------------------
+-- 5. Teams: shuffle, newcomers and the officers' overview leave them out
+-------------------------------------------------------------------------------
+
+-- Same as 20261222000000 plus "p.deactivated_at is null" where people are picked.
+create or replace function public.shuffle_event_teams(p_event_id uuid)
+returns uuid[]
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_settings public.event_team_settings;
+  v_people uuid[];
+  v_team_ids uuid[];
+  v_caps integer[];
+  v_targets integer[];
+  v_slots uuid[] := '{}';
+  v_count integer;
+begin
+  if not private.is_officer() then
+    raise exception 'Only officers can assign teams' using errcode = '42501';
+  end if;
+  if not exists (select 1 from public.events where id = p_event_id) then
+    raise exception 'Event not found' using errcode = 'P0002';
+  end if;
+  perform private.lock_event_teams(p_event_id);
+  v_settings := private.ensure_team_settings(p_event_id);
+  if v_settings.locked then
+    raise exception 'Teams are locked. Unlock them to reshuffle' using errcode = 'P0001';
+  end if;
+  if (select count(*) from public.event_teams where event_id = p_event_id) < 2 then
+    raise exception 'Choose the number of teams first' using errcode = 'P0001';
+  end if;
+
+  delete from public.event_team_members where event_id = p_event_id;
+
+  -- Officers (if included) first, then members; each group in a secure random order.
+  v_people := private.secure_shuffle(array(
+      select a.user_id
+        from public.attendance a
+        join public.profiles p on p.id = a.user_id
+       where a.event_id = p_event_id and v_settings.include_officers and p.is_officer and p.deactivated_at is null
+       order by a.user_id))
+    || private.secure_shuffle(array(
+      select a.user_id
+        from public.attendance a
+        join public.profiles p on p.id = a.user_id
+       where a.event_id = p_event_id and not p.is_officer and p.deactivated_at is null
+       order by a.user_id));
+
+  -- The teams in a secure random order, with their limits and shares.
+  v_team_ids := private.secure_shuffle(array(
+    select t.id from public.event_teams t where t.event_id = p_event_id order by t.position
+  ));
+  v_caps := array(
+    select t.max_size::integer
+      from unnest(v_team_ids) with ordinality as o(id, i)
+      join public.event_teams t on t.id = o.id
+     order by o.i
+  );
+  v_targets := private.team_targets(v_caps, cardinality(v_people));
+
+  -- Places in rounds: round r has a place on every team whose share is >= r.
+  for r in 1..coalesce((select max(x) from unnest(v_targets) x), 0) loop
+    for i in 1..cardinality(v_team_ids) loop
+      if v_targets[i] >= r then
+        v_slots := v_slots || v_team_ids[i];
+      end if;
+    end loop;
+  end loop;
+
+  v_count := cardinality(v_slots);
+  insert into public.event_team_members (event_id, user_id, team_id)
+  select p_event_id, v_people[k], v_slots[k]
+    from generate_series(1, v_count) as k;
+  return coalesce(v_people[1:v_count], '{}');
+end;
+$$;
+
+create or replace function public.assign_event_team_newcomers(p_event_id uuid)
+returns uuid[]
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_settings public.event_team_settings;
+  v_user uuid;
+  v_placed uuid[] := '{}';
+begin
+  if not private.is_officer() then
+    raise exception 'Only officers can assign teams' using errcode = '42501';
+  end if;
+  if not exists (select 1 from public.events where id = p_event_id) then
+    raise exception 'Event not found' using errcode = 'P0002';
+  end if;
+  perform private.lock_event_teams(p_event_id);
+  v_settings := private.ensure_team_settings(p_event_id);
+  if (select count(*) from public.event_teams where event_id = p_event_id) < 2 then
+    raise exception 'Choose the number of teams first' using errcode = 'P0001';
+  end if;
+
+  for v_user in
+    select a.user_id
+      from public.attendance a
+      join public.profiles p on p.id = a.user_id
+     where a.event_id = p_event_id
+       and p.deactivated_at is null
+       and (v_settings.include_officers or not p.is_officer)
+       and not exists (select 1 from public.event_team_members m where m.event_id = a.event_id and m.user_id = a.user_id)
+     order by a.checked_in_at, a.user_id
+  loop
+    exit when private.assign_to_smallest_team(p_event_id, v_user) is null;
+    v_placed := v_placed || v_user;
+  end loop;
+  return v_placed;
+end;
+$$;
+
+create or replace function public.event_teams_overview(p_event_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_include_officers boolean := coalesce(
+    (select s.include_officers from public.event_team_settings s where s.event_id = p_event_id), false);
+  v_waiting integer;
+  v_room bigint;
+begin
+  if not private.is_officer() then
+    raise exception 'Only officers can see all teams' using errcode = '42501';
+  end if;
+  select count(*) into v_waiting
+    from public.attendance a
+    join public.profiles p on p.id = a.user_id
+   where a.event_id = p_event_id
+     and p.deactivated_at is null
+     and (v_include_officers or not p.is_officer)
+     and not exists (select 1 from public.event_team_members m where m.event_id = a.event_id and m.user_id = a.user_id);
+  select case when count(*) = 0 or bool_or(t.max_size is null) then null
+              else sum(greatest(t.max_size - (select count(*) from public.event_team_members m where m.team_id = t.id), 0)) end
+    into v_room
+    from public.event_teams t
+   where t.event_id = p_event_id;
+  return jsonb_build_object(
+    'settings', coalesce(
+      (select jsonb_build_object('locked', s.locked, 'auto_assign', s.auto_assign, 'include_officers', s.include_officers)
+         from public.event_team_settings s where s.event_id = p_event_id),
+      jsonb_build_object('locked', false, 'auto_assign', false, 'include_officers', false)),
+    'teams', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', t.id, 'position', t.position, 'name', t.name, 'color', t.color, 'url', t.url,
+               'max_size', t.max_size,
+               'members', coalesce((
+                 select jsonb_agg(jsonb_build_object(
+                          'user_id', p.id, 'full_name', p.full_name, 'nickname', p.nickname,
+                          'uniqname', p.uniqname, 'is_officer', p.is_officer)
+                        order by p.full_name, p.uniqname)
+                   from public.event_team_members m
+                   join public.profiles p on p.id = m.user_id
+                  where m.team_id = t.id
+               ), '[]'::jsonb))
+             order by t.position)
+        from public.event_teams t
+       where t.event_id = p_event_id
+    ), '[]'::jsonb),
+    'unassigned', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'user_id', p.id, 'full_name', p.full_name, 'nickname', p.nickname,
+               'uniqname', p.uniqname, 'is_officer', p.is_officer)
+             order by a.checked_in_at, p.id)
+        from public.attendance a
+        join public.profiles p on p.id = a.user_id
+       where a.event_id = p_event_id
+         and p.deactivated_at is null
+         and not exists (select 1 from public.event_team_members m where m.event_id = a.event_id and m.user_id = a.user_id)
+    ), '[]'::jsonb),
+    'dont_fit', case when v_room is null then 0 else greatest(v_waiting - v_room, 0) end
+  );
+end;
+$$;
+
+-------------------------------------------------------------------------------
+-- 6. RSVP rate limit
 -------------------------------------------------------------------------------
 
 -- When a member changed an RSVP (not which event). Not exposed through the
@@ -90,9 +390,11 @@ declare
   c_window constant interval := interval '10 minutes';
   v_uid uuid := (select auth.uid());
 begin
-  -- Only a member's own taps count. Not cascades (an event or an account being
-  -- deleted runs this inside another trigger), and not SQL without a member.
-  if v_uid is not null and pg_trigger_depth() = 1 then
+  -- Only a member's own taps count. Not cascades (an event being deleted runs
+  -- this inside another trigger), not SQL without a member, and not the RSVPs
+  -- delete_my_account() removes (it marks the account first).
+  if v_uid is not null and pg_trigger_depth() = 1
+     and not exists (select 1 from public.profiles p where p.id = v_uid and p.deactivated_at is not null) then
     -- One change at a time per member, so a parallel burst can't slip past.
     perform pg_advisory_xact_lock(hashtextextended('rsvp_changes:' || v_uid::text, 0));
     delete from private.rsvp_changes where user_id = v_uid and changed_at <= now() - c_window;

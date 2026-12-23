@@ -13,8 +13,15 @@ import { ActionButton } from "../_components/ActionButton";
 type Sort = "attendance" | "name" | "joined";
 const th = "px-4 py-3 text-xs font-semibold tracking-wider text-fg-3 uppercase";
 
-/** Owner (always also an officer) or Officer badge; nothing for members. */
+/** Owner (always also an officer) or Officer badge, or "Account deleted"; nothing for members. */
 function RoleBadge({ m }: { m: MemberRow }) {
+  if (m.deactivated_at) {
+    return (
+      <span className="rounded-md border border-line px-2 py-0.5 text-xs font-semibold text-fg-2" title="Kept for attendance records">
+        Account deleted
+      </span>
+    );
+  }
   if (m.is_owner) {
     return (
       <span className="inline-flex items-center gap-1 rounded-md bg-maize px-2 py-0.5 text-xs font-bold text-navy">
@@ -46,7 +53,7 @@ function ClearNickname({ m, className = "" }: { m: MemberRow; className?: string
 
 /** Make/Remove officer: owners only (the database enforces it too), never on owners. */
 function RoleAction({ m, canManage }: { m: MemberRow; canManage: boolean }) {
-  if (!canManage || m.is_owner) return null;
+  if (!canManage || m.is_owner || m.deactivated_at) return null;
   const name = officerName(m);
   return m.is_officer ? (
     <ActionButton
