@@ -19,6 +19,7 @@ import {
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
 import { createPoll, pollAction, type PollFormState } from "../actions";
+import { SectionIntro } from "./SectionIntro";
 import type { EventPollRow } from "../data";
 
 /**
@@ -61,10 +62,10 @@ export function LivePollsPanel({ eventId, initial }: { eventId: string; initial:
         <BarChart3 aria-hidden="true" className="size-6 text-maize" />
         Live polls
       </h2>
-      <p className="mb-4 text-sm text-fg-2">
+      <SectionIntro about="live polls" summary="Members vote in a popup, anonymously.">
         Create a poll, then Open it: members checked in to this event get a popup to vote (once each). Votes are anonymous,
         even to officers, and only officers see results. Results reach the projector only if you open Present results.
-      </p>
+      </SectionIntro>
 
       <div className="space-y-4">
         <div className={`${card} p-5`}>

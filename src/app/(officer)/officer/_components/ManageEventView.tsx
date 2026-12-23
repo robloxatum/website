@@ -1,4 +1,4 @@
-import { Check, Download, Hand, MonitorPlay, RefreshCw, Trash2, Users } from "lucide-react";
+import { BarChart3, CalendarCog, ChartNoAxesColumn, Check, Download, Hand, MessageCircleQuestion, QrCode, RefreshCw, Swords, Ticket, Trash2, Users } from "lucide-react";
 import Link from "next/link";
 import { Alert } from "@/components/ui/Alert";
 import { Avatar } from "@/components/ui/Avatar";
@@ -6,6 +6,8 @@ import type { GameServer } from "@/lib/game-links";
 import { EmptyState } from "@/components/ui/Blocks";
 import { CategoryBadge, StatusPill } from "@/components/ui/Primitives";
 import { button, card } from "@/components/ui/styles";
+import { isCheckinOpen } from "@/lib/checkin-state";
+import { defaultEventTab } from "@/lib/event-tabs";
 import { eventStatus } from "@/lib/events";
 import { uploadedCoverOf } from "@/lib/event-covers";
 import { flyerOf } from "@/lib/flyers";
@@ -15,15 +17,15 @@ import { formatDate, formatDateTime, formatLongDate, formatTime, formatTimeRange
 import { deleteEvent, ownerRemoveAttendance, regenerateCode, setEventState } from "../actions";
 import { ActionButton } from "./ActionButton";
 import { AddAttendee } from "./AddAttendee";
-import { CheckinToggle } from "./CheckinControls";
+import { EventConsole, LiveCapacity, LiveCheckinToggle } from "./EventConsole";
 import { EventForm } from "./EventForm";
-import { CapacityMeter } from "./OfficerEventCards";
 import type { AttendeeRow, AuditRow, EventPollRow, EventQuestionRow, RaffleWheelRow, RsvpRow } from "../data";
 import { GameServersControl } from "./GameServersControl";
 import { LivePollsPanel } from "./LivePollsPanel";
 import { LiveQuestionsPanel } from "./LiveQuestionsPanel";
 import { RaffleSection } from "./RaffleSection";
 import { RemoveCheckin } from "./RemoveCheckin";
+import { SectionIntro } from "./SectionIntro";
 import { TeamsPanel } from "./TeamsPanel";
 import type { TeamsOverview } from "@/lib/teams";
 
@@ -60,8 +62,8 @@ export function ManageEventView({
 }) {
   const checkedIn = new Set(attendees.map((a) => a.user_id));
   return (
-    <div className="mt-2 space-y-8">
-      <div>
+    <div>
+      <div className="mb-3 sm:mb-5">
         <div className="flex flex-wrap items-center gap-2">
           <CategoryBadge category={event.category} />
           {event.state === "archived" ? (
@@ -70,234 +72,298 @@ export function ManageEventView({
             <StatusPill status={eventStatus(event)} />
           )}
         </div>
-        <h1 className="mt-2 text-3xl leading-tight text-fg sm:text-4xl">{event.title}</h1>
-        <p className="mt-1 text-fg-2">
+        <h1 className="mt-1.5 text-2xl leading-tight text-fg sm:text-4xl">{event.title}</h1>
+        <p className="mt-1 text-sm text-fg-2 sm:text-base">
           {formatLongDate(event.starts_at)} · {formatTimeRange(event.starts_at, event.ends_at)}
           {event.location && ` · ${event.location}`}
         </p>
       </div>
 
-      {saved && <Alert tone="success" title="Saved!" />}
-
-      {/* Check-in */}
-      <section className={`${card} relative overflow-hidden p-5 sm:p-6`}>
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_100%_0%,rgb(240_196_19/0.12),transparent_55%)]" />
-        <div className="relative space-y-5">
-          <h2 className="text-xl text-fg">Check-in</h2>
-          <div className="flex flex-wrap items-end gap-6">
-            <div>
-              <p className="text-xs font-semibold tracking-wider text-fg-3 uppercase">Code</p>
-              <p className="font-display text-5xl font-extrabold tracking-[0.2em] text-maize">{code ?? "—"}</p>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <Link href={`/officer/events/${event.id}/present`} className={button()}>
-                <MonitorPlay aria-hidden="true" />
-                Present QR
-              </Link>
-              <ActionButton
-                action={regenerateCode.bind(null, event.id)}
-                confirmText="Make a new code? The old code and QR stop working immediately."
-                className={button({ variant: "secondary" })}
-              >
-                <RefreshCw aria-hidden="true" />
-                New code
-              </ActionButton>
-            </div>
-          </div>
-          <CapacityMeter count={attendees.length} capacity={event.capacity} />
-          <div className="border-t border-line/50 pt-4">
-            {event.state === "active" ? (
-              <CheckinToggle
-                key={`${event.checkin_open}-${event.checkin_reopened}-${event.ends_at}`}
-                eventId={event.id}
-                initial={{ checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, ends_at: event.ends_at }}
-              />
-            ) : (
-              <p className="text-sm text-fg-2">Check-in is closed because this event is {event.state}.</p>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Live game servers (members checked in see them while the event is on) */}
-      <section className={`${card} p-5 sm:p-6`}>
-        <h2 className="text-xl text-fg">Game servers</h2>
-        <p className="mt-1 mb-4 text-sm text-fg-2">
-          Add one or more Roblox private server links. Members who are checked in get a Join button for each on their phone
-          or laptop while the event is on. It updates live as you add, edit, reorder, mark full or remove servers.
-        </p>
-        <GameServersControl eventId={event.id} servers={gameServers} />
-      </section>
-
-      {/* Teams: random, balanced teams of checked-in members, each with its own private server link */}
-      <TeamsPanel eventId={event.id} eventTitle={event.title} initial={teams} isOwner={isOwner} />
-
-      {/* Live questions: members checked in answer anonymously; Show puts an answer on the projector */}
-      <LiveQuestionsPanel eventId={event.id} initial={questions} />
-
-      {/* Live polls: members checked in vote anonymously; results are for officers only */}
-      <LivePollsPanel eventId={event.id} initial={polls} />
-
-      {/* Attendance */}
-      <section>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          {/* Focus comes here after a check-in is removed (its button is gone). */}
-          <h2 id="attendance-heading" tabIndex={-1} className="flex items-center gap-2.5 text-xl text-fg">
-            <Users aria-hidden="true" className="size-6 text-maize" />
-            Attendance
-            <span className="rounded-md bg-maize px-2 py-0.5 text-sm font-bold text-navy tabular-nums">{attendees.length}</span>
-          </h2>
-          <a href={`/officer/events/${event.id}/attendance.csv`} className={button({ variant: "secondary", size: "sm" })} download>
-            <Download aria-hidden="true" />
-            Export CSV
-          </a>
-        </div>
-        {isOwner && (
-          <div className="mb-3">
-            <AddAttendee eventId={event.id} eventTitle={event.title} />
-          </div>
-        )}
-        {attendees.length === 0 ? (
-          <div className={card}>
-            <EmptyState title="Nobody has checked in yet">Open check-in and put the QR on screen with Present.</EmptyState>
-          </div>
-        ) : (
-          <div className={`${card} relative overflow-x-auto`}>
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-line/60 bg-bg-2/60">
-                <tr>
-                  <th scope="col" className={th}>Name</th>
-                  <th scope="col" className={th}>Uniqname</th>
-                  {/* Only when there's room, so the Remove button is never cut off. */}
-                  <th scope="col" className={`${th} hidden xl:table-cell`}>Roblox</th>
-                  <th scope="col" className={th}>Time</th>
-                  <th scope="col" className={th}><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line/40">
-                {attendees.map((a) => (
-                  <tr key={a.user_id} className="hover:bg-white/[0.02]">
-                    <td className="px-4 py-3 font-semibold text-fg">
-                      <span className="flex items-center gap-2.5">
-                        <Avatar name={a.profiles?.full_name || a.profiles?.uniqname || "?"} src={a.avatar} size="sm" />
-                        <span className="min-w-0">
-                          {a.profiles ? officerName(a.profiles) : "—"}
-                          {a.is_manual && (
-                            <span className="ml-2 inline-block rounded-md bg-elevated px-1.5 py-0.5 align-middle text-xs font-semibold text-fg-2">
-                              Added manually
-                            </span>
-                          )}
-                        </span>
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-fg-2">{a.profiles?.uniqname}</td>
-                    <td className="hidden px-4 py-3 text-fg-2 xl:table-cell">{a.profiles?.roblox_username ?? ""}</td>
-                    {/* A manual entry's time is when it was added, maybe days later. */}
-                    <td className="px-4 py-3 whitespace-nowrap text-fg-2">
-                      {a.is_manual ? formatDateTime(a.checked_in_at) : formatTime(a.checked_in_at)}
-                    </td>
-                    <td className="px-4 py-2 text-right">
-                      {a.is_manual ? (
-                        isOwner && (
-                          <ActionButton
-                            action={ownerRemoveAttendance.bind(null, event.id, a.user_id)}
-                            confirmText={`Remove the manual entry for ${a.profiles ? officerName(a.profiles) : "this member"}?`}
-                          >
-                            Remove<span className="sr-only"> {a.profiles ? officerName(a.profiles) : "this member"}</span>
-                          </ActionButton>
-                        )
+      <EventConsole
+        eventId={event.id}
+        state={event.state}
+        initialFlags={{ checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, ends_at: event.ends_at }}
+        initialCount={attendees.length}
+        defaultTab={defaultEventTab(event, isCheckinOpen(event))}
+        saved={saved}
+        tabs={[
+          {
+            id: "checkin",
+            label: "Check-in",
+            icon: <QrCode aria-hidden="true" />,
+            content: (
+              <>
+                {/* Check-in */}
+                <section className={`${card} relative overflow-hidden p-5 sm:p-6`}>
+                  <div className="absolute inset-0 bg-[radial-gradient(circle_at_100%_0%,rgb(240_196_19/0.12),transparent_55%)]" />
+                  <div className="relative space-y-5">
+                    <h2 className="text-xl text-fg">Check-in</h2>
+                    <div className="flex flex-wrap items-end gap-6">
+                      <div>
+                        <p className="text-xs font-semibold tracking-wider text-fg-3 uppercase">Code</p>
+                        <p className="font-display text-5xl font-extrabold tracking-[0.2em] text-maize">{code ?? "—"}</p>
+                      </div>
+                      <div className="flex flex-wrap gap-3">
+                        <ActionButton
+                          action={regenerateCode.bind(null, event.id)}
+                          confirmText="Make a new code? The old code and QR stop working immediately."
+                          className={button({ variant: "secondary" })}
+                        >
+                          <RefreshCw aria-hidden="true" />
+                          New code
+                        </ActionButton>
+                      </div>
+                    </div>
+                    <LiveCapacity capacity={event.capacity} />
+                    <div className="border-t border-line/50 pt-4">
+                      {event.state === "active" ? (
+                        <LiveCheckinToggle />
                       ) : (
-                        isOwner && <RemoveCheckin eventId={event.id} userId={a.user_id} name={a.profiles ? officerName(a.profiles) : "this member"} />
+                        <p className="text-sm text-fg-2">Check-in is closed because this event is {event.state}.</p>
                       )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {auditLog.length > 0 && <RemovalLog rows={auditLog} />}
-      </section>
+                    </div>
+                  </div>
+                </section>
 
-      {/* Raffle wheels: spun on the projector; draws listed here */}
-      <RaffleSection eventId={event.id} wheels={raffleWheels} />
+                {/* Live game servers (members checked in see them while the event is on) */}
+                <section className={`${card} p-5 sm:p-6`}>
+                  <h2 className="text-xl text-fg">Game servers</h2>
+                  <SectionIntro about="game servers" summary="Everyone checked in gets a Join button.">
+                    Add one or more Roblox private server links. Members who are checked in get a Join button for each on their phone
+                    or laptop while the event is on. It updates live as you add, edit, reorder, mark full or remove servers.
+                  </SectionIntro>
+                  <GameServersControl eventId={event.id} servers={gameServers} />
+                </section>
 
-      {/* RSVPs (officers only; never shown publicly) */}
-      <section>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2.5 text-xl text-fg">
-            <Hand aria-hidden="true" className="size-6 text-maize" />
-            RSVPs
-            <span className="rounded-md bg-elevated px-2 py-0.5 text-sm font-bold text-fg tabular-nums">
-              {rsvps.length}
-              {event.capacity ? ` / ${event.capacity}` : ""}
-            </span>
-          </h2>
-          <p className="text-sm text-fg-3">Members who tapped “I’m going”. Only officers see this.</p>
-        </div>
-        {rsvps.length === 0 ? (
-          <div className={card}>
-            <EmptyState title="No RSVPs yet">Members can tap “I’m going” on the event page until it ends.</EmptyState>
-          </div>
-        ) : (
-          <div className={`${card} relative overflow-x-auto`}>
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-line/60 bg-bg-2/60">
-                <tr>
-                  <th scope="col" className={th}>Name</th>
-                  <th scope="col" className={th}>Uniqname</th>
-                  <th scope="col" className={`${th} hidden sm:table-cell`}>RSVP’d</th>
-                  <th scope="col" className={th}>Checked in</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line/40">
-                {rsvps.map((r) => (
-                  <tr key={r.user_id} className="hover:bg-white/[0.02]">
-                    <td className="px-4 py-3 font-semibold text-fg">
-                      <span className="flex items-center gap-2.5">
-                        <Avatar name={r.profiles?.full_name || r.profiles?.uniqname || "?"} src={r.avatar} size="sm" />
-                        {r.profiles ? officerName(r.profiles) : "—"}
+              </>
+            ),
+          },
+          {
+            id: "raffle",
+            label: "Raffle",
+            icon: <Ticket aria-hidden="true" />,
+            count: raffleWheels.length,
+            content: (
+              <>
+                <RaffleSection eventId={event.id} wheels={raffleWheels} />
+              </>
+            ),
+          },
+          {
+            id: "polls",
+            label: "Polls",
+            icon: <BarChart3 aria-hidden="true" />,
+            content: (
+              <>
+                <LivePollsPanel eventId={event.id} initial={polls} />
+              </>
+            ),
+          },
+          {
+            id: "teams",
+            label: "Teams",
+            icon: <Swords aria-hidden="true" />,
+            content: (
+              <>
+                <TeamsPanel eventId={event.id} eventTitle={event.title} initial={teams} isOwner={isOwner} />
+              </>
+            ),
+          },
+          {
+            id: "questions",
+            label: "Questions",
+            icon: <MessageCircleQuestion aria-hidden="true" />,
+            content: (
+              <>
+                <LiveQuestionsPanel eventId={event.id} initial={questions} />
+              </>
+            ),
+          },
+          {
+            id: "attendance",
+            label: "Attendance",
+            icon: <Users aria-hidden="true" />,
+            count: attendees.length,
+            content: (
+              <>
+                {/* Attendance */}
+                <section>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                    {/* Focus comes here after a check-in is removed (its button is gone). */}
+                    <h2 id="attendance-heading" tabIndex={-1} className="flex items-center gap-2.5 text-xl text-fg">
+                      <Users aria-hidden="true" className="size-6 text-maize" />
+                      Attendance
+                      <span className="rounded-md bg-maize px-2 py-0.5 text-sm font-bold text-navy tabular-nums">{attendees.length}</span>
+                    </h2>
+                    <div className="flex flex-wrap gap-2">
+                    <Link href="/officer/analytics" className={button({ variant: "ghost", size: "sm" })}>
+                      <ChartNoAxesColumn aria-hidden="true" />
+                      Analytics
+                    </Link>
+                    <a href={`/officer/events/${event.id}/attendance.csv`} className={button({ variant: "secondary", size: "sm" })} download>
+                      <Download aria-hidden="true" />
+                      Export CSV
+                    </a>
+                    </div>
+                  </div>
+                  {isOwner && (
+                    <div className="mb-3">
+                      <AddAttendee eventId={event.id} eventTitle={event.title} />
+                    </div>
+                  )}
+                  {attendees.length === 0 ? (
+                    <div className={card}>
+                      <EmptyState title="Nobody has checked in yet">Open check-in and put the QR on screen with Present.</EmptyState>
+                    </div>
+                  ) : (
+                    <div className={`${card} relative overflow-x-auto`}>
+                      <table className="w-full text-left text-sm">
+                        <thead className="border-b border-line/60 bg-bg-2/60">
+                          <tr>
+                            <th scope="col" className={th}>Name</th>
+                            <th scope="col" className={th}>Uniqname</th>
+                            {/* Only when there's room, so the Remove button is never cut off. */}
+                            <th scope="col" className={`${th} hidden xl:table-cell`}>Roblox</th>
+                            <th scope="col" className={th}>Time</th>
+                            <th scope="col" className={th}><span className="sr-only">Actions</span></th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line/40">
+                          {attendees.map((a) => (
+                            <tr key={a.user_id} className="hover:bg-white/[0.02]">
+                              <td className="px-4 py-3 font-semibold text-fg">
+                                <span className="flex items-center gap-2.5">
+                                  <Avatar name={a.profiles?.full_name || a.profiles?.uniqname || "?"} src={a.avatar} size="sm" />
+                                  <span className="min-w-0">
+                                    {a.profiles ? officerName(a.profiles) : "—"}
+                                    {a.is_manual && (
+                                      <span className="ml-2 inline-block rounded-md bg-elevated px-1.5 py-0.5 align-middle text-xs font-semibold text-fg-2">
+                                        Added manually
+                                      </span>
+                                    )}
+                                  </span>
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 text-fg-2">{a.profiles?.uniqname}</td>
+                              <td className="hidden px-4 py-3 text-fg-2 xl:table-cell">{a.profiles?.roblox_username ?? ""}</td>
+                              {/* A manual entry's time is when it was added, maybe days later. */}
+                              <td className="px-4 py-3 whitespace-nowrap text-fg-2">
+                                {a.is_manual ? formatDateTime(a.checked_in_at) : formatTime(a.checked_in_at)}
+                              </td>
+                              <td className="px-4 py-2 text-right">
+                                {a.is_manual ? (
+                                  isOwner && (
+                                    <ActionButton
+                                      action={ownerRemoveAttendance.bind(null, event.id, a.user_id)}
+                                      confirmText={`Remove the manual entry for ${a.profiles ? officerName(a.profiles) : "this member"}?`}
+                                    >
+                                      Remove<span className="sr-only"> {a.profiles ? officerName(a.profiles) : "this member"}</span>
+                                    </ActionButton>
+                                  )
+                                ) : (
+                                  isOwner && <RemoveCheckin eventId={event.id} userId={a.user_id} name={a.profiles ? officerName(a.profiles) : "this member"} />
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {auditLog.length > 0 && <RemovalLog rows={auditLog} />}
+                </section>
+
+                {/* RSVPs (officers only; never shown publicly) */}
+                <section>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="flex items-center gap-2.5 text-xl text-fg">
+                      <Hand aria-hidden="true" className="size-6 text-maize" />
+                      RSVPs
+                      <span className="rounded-md bg-elevated px-2 py-0.5 text-sm font-bold text-fg tabular-nums">
+                        {rsvps.length}
+                        {event.capacity ? ` / ${event.capacity}` : ""}
                       </span>
-                    </td>
-                    <td className="px-4 py-3 text-fg-2">{r.profiles?.uniqname}</td>
-                    <td className="hidden px-4 py-3 whitespace-nowrap text-fg-2 sm:table-cell">{formatDate(r.created_at)}</td>
-                    <td className="px-4 py-3 text-fg-2">
-                      {checkedIn.has(r.user_id) ? (
-                        <span className="inline-flex items-center gap-1 font-semibold text-ok">
-                          <Check aria-hidden="true" className="size-4" /> Yes
-                        </span>
-                      ) : (
-                        <span className="text-fg-3">Not yet</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                    </h2>
+                    <p className="text-sm text-fg-3">Members who tapped “I’m going”. Only officers see this.</p>
+                  </div>
+                  {rsvps.length === 0 ? (
+                    <div className={card}>
+                      <EmptyState title="No RSVPs yet">Members can tap “I’m going” on the event page until it ends.</EmptyState>
+                    </div>
+                  ) : (
+                    <div className={`${card} relative overflow-x-auto`}>
+                      <table className="w-full text-left text-sm">
+                        <thead className="border-b border-line/60 bg-bg-2/60">
+                          <tr>
+                            <th scope="col" className={th}>Name</th>
+                            <th scope="col" className={th}>Uniqname</th>
+                            <th scope="col" className={`${th} hidden sm:table-cell`}>RSVP’d</th>
+                            <th scope="col" className={th}>Checked in</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line/40">
+                          {rsvps.map((r) => (
+                            <tr key={r.user_id} className="hover:bg-white/[0.02]">
+                              <td className="px-4 py-3 font-semibold text-fg">
+                                <span className="flex items-center gap-2.5">
+                                  <Avatar name={r.profiles?.full_name || r.profiles?.uniqname || "?"} src={r.avatar} size="sm" />
+                                  {r.profiles ? officerName(r.profiles) : "—"}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 text-fg-2">{r.profiles?.uniqname}</td>
+                              <td className="hidden px-4 py-3 whitespace-nowrap text-fg-2 sm:table-cell">{formatDate(r.created_at)}</td>
+                              <td className="px-4 py-3 text-fg-2">
+                                {checkedIn.has(r.user_id) ? (
+                                  <span className="inline-flex items-center gap-1 font-semibold text-ok">
+                                    <Check aria-hidden="true" className="size-4" /> Yes
+                                  </span>
+                                ) : (
+                                  <span className="text-fg-3">Not yet</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
 
-      {/* Edit */}
-      <section>
-        <h2 className="mb-3 text-xl text-fg">Edit details</h2>
-        <EventForm
-          defaults={{
-            id: event.id,
-            title: event.title,
-            location: event.location,
-            description: event.description,
-            starts_at: toClubInputValue(event.starts_at),
-            ends_at: toClubInputValue(event.ends_at),
-            category: event.category,
-            capacity: event.capacity,
-            flyer: flyerOf(event),
-            cover: uploadedCoverOf(event),
-          }}
-        />
-      </section>
+              </>
+            ),
+          },
+          {
+            id: "details",
+            label: "Details",
+            icon: <CalendarCog aria-hidden="true" />,
+            content: (
+              <>
+                {saved && <Alert tone="success" title="Saved!" />}
+                {/* Edit */}
+                <section>
+                  <h2 className="mb-3 text-xl text-fg">Edit details</h2>
+                  <EventForm
+                    defaults={{
+                      id: event.id,
+                      title: event.title,
+                      location: event.location,
+                      description: event.description,
+                      starts_at: toClubInputValue(event.starts_at),
+                      ends_at: toClubInputValue(event.ends_at),
+                      category: event.category,
+                      capacity: event.capacity,
+                      flyer: flyerOf(event),
+                      cover: uploadedCoverOf(event),
+                    }}
+                  />
+                </section>
 
-      <EventStateSection event={event} hasRecords={attendees.length > 0 || raffleWheels.some((w) => w.raffle_draws.some((d) => d.status === "won"))} />
+                <EventStateSection event={event} hasRecords={attendees.length > 0 || raffleWheels.some((w) => w.raffle_draws.some((d) => d.status === "won"))} />
+              </>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

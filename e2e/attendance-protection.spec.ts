@@ -9,7 +9,7 @@ test("the owner removes a check-in with a reason, and it's in the removal log", 
   const ev = await createEvent({ open: true });
   expect(await checkInAs(kai, ev.code)).toBe("ok");
   expect(await checkInAs(lee, ev.code)).toBe("ok");
-  await signIn(page, SEEDED.owner, `/officer/events/${ev.id}`);
+  await signIn(page, SEEDED.owner, `/officer/events/${ev.id}?tab=attendance`);
 
   await page.getByRole("button", { name: "Remove Kai Kent" }).click();
   const dialog = page.getByRole("dialog", { name: "Remove Kai Kent's check-in?" });
@@ -44,7 +44,7 @@ test("an event with attendance can't be deleted: cancel, archive and restore ins
   const ev = await createEvent({ open: true });
   expect(await checkInAs(mia, ev.code)).toBe("ok");
   page.on("dialog", (d) => d.accept());
-  await signIn(page, SEEDED.officer, `/officer/events/${ev.id}`);
+  await signIn(page, SEEDED.officer, `/officer/events/${ev.id}?tab=details`);
 
   await expect(page.getByText("This event can't be deleted, because it has attendance or raffle wins.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Delete event" })).toHaveCount(0);
@@ -58,8 +58,9 @@ test("an event with attendance can't be deleted: cancel, archive and restore ins
 
   const visitor = await (await browser.newContext()).newPage();
   try {
+    const bar = page.getByTestId("live-count").locator("..");
     await page.getByRole("button", { name: "Cancel event" }).click();
-    await expect(page.getByText("Check-in is closed because this event is cancelled.")).toBeVisible();
+    await expect(bar).toContainText("Cancelled");
     await visitor.goto(`/events/${ev.id}`);
     await expect(visitor.getByText("This event is cancelled.")).toBeVisible();
     await expect(visitor.getByRole("button", { name: /RSVP/ })).toHaveCount(0);
@@ -67,7 +68,7 @@ test("an event with attendance can't be deleted: cancel, archive and restore ins
     await expect(visitor.getByText(ev.title).first()).toBeVisible();
 
     await page.getByRole("button", { name: "Archive event" }).click();
-    await expect(page.getByText("Check-in is closed because this event is archived.")).toBeVisible();
+    await expect(bar).toContainText("Archived");
     await visitor.goto("/events");
     await expect(visitor.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(visitor.getByText(ev.title)).toHaveCount(0);
@@ -106,18 +107,19 @@ test("who sees what: Remove and the log are the owner's; Delete only without att
   const ownerPage = await (await browser.newContext()).newPage();
   try {
     // An officer: attendance is listed, with no Remove and no log (there is one).
-    await signIn(page, SEEDED.officer, `/officer/events/${ev.id}`);
+    await signIn(page, SEEDED.officer, `/officer/events/${ev.id}?tab=attendance`);
     const lees = page.locator("tr").filter({ hasText: lee.uniqname });
     await expect(lees).toBeVisible();
     await expect(lees.getByRole("button")).toHaveCount(0);
     await expect(page.getByText(/Removal log/)).toHaveCount(0);
     await expect(page.getByText("Wasn't in the room")).toHaveCount(0);
+    await page.goto(`/officer/events/${ev.id}?tab=details`);
     await expect(page.getByRole("button", { name: "Cancel event" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Archive event" })).toBeVisible();
     await expect(deleteButton).toHaveCount(0);
 
     // The owner has both.
-    await signIn(ownerPage, SEEDED.owner, `/officer/events/${ev.id}`);
+    await signIn(ownerPage, SEEDED.owner, `/officer/events/${ev.id}?tab=attendance`);
     await expect(ownerPage.getByRole("button", { name: "Remove Lee Lane" })).toBeVisible();
     await expect(ownerPage.getByText("Removal log (1)")).toBeVisible();
   } finally {
@@ -137,7 +139,7 @@ test("who sees what: Remove and the log are the owner's; Delete only without att
 
   // Neither: Delete is offered.
   const empty = await createEvent({});
-  await page.goto(`/officer/events/${empty.id}`);
+  await page.goto(`/officer/events/${empty.id}?tab=details`);
   await expect(deleteButton).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel event" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Archive event" })).toBeVisible();

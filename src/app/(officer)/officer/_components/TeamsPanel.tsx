@@ -23,6 +23,7 @@ import {
   type TeamsOverview,
 } from "@/lib/teams";
 import { useFocusBack } from "@/lib/use-focus-back";
+import { SectionIntro } from "./SectionIntro";
 import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
 import {
   assignNewcomers,
@@ -112,11 +113,11 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
         <Swords aria-hidden="true" className="size-6 text-maize" />
         Teams
       </h2>
-      <p className="mb-4 text-sm text-fg-2">
+      <SectionIntro about="teams" summary="Split everyone checked in into even teams.">
         Split everyone checked in into random, even teams (sizes differ by at most 1, unless a team has a size limit). Each
         team can have its own private server link: members see only their own team, its link and their teammates, on Play
         and Check In. While the event is live, members can also pick or switch teams on the event page, unless teams are locked.
-      </p>
+      </SectionIntro>
 
       <div className={`${card} space-y-5 p-5 sm:p-6`}>
         {teams.length === 0 ? (

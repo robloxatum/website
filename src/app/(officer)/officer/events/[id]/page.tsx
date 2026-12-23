@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Manage event" };
 
 export default function ManageEventPage(props: PageProps<"/officer/events/[id]">) {
   return (
-    <div>
+    <div className="max-lg:-mt-4">
       <Link href="/officer/events" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-fg-2 hover:text-maize">
         <ArrowLeft aria-hidden="true" className="size-4" /> Events
       </Link>

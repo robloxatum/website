@@ -90,7 +90,7 @@ export function TeamsProjectorClient({ eventId, eventTitle, initial }: { eventId
 
   return (
     <ProjectorShell
-      exitHref={`/officer/events/${eventId}`}
+      exitHref={`/officer/events/${eventId}?tab=teams`}
       actions={
         teams.length > 1 && (
           <button

@@ -53,7 +53,7 @@ test("officer: set up, randomly assign (balanced, no officers), rename, links, m
   }
   expect(await checkInAs(await userByUniqname(SEEDED.officer), event.code)).toBe("ok");
 
-  await signIn(page, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=teams`);
   const panel = page.getByRole("region", { name: "Teams" });
   await panel.getByLabel("Number of teams").selectOption("4");
   await panel.getByRole("button", { name: "Set up teams" }).click();
@@ -137,7 +137,7 @@ test("team limits: set and clear a limit (12/20), “N people don’t fit”, Mo
   for (const o of officers) expect(await checkInAs(o, event.code)).toBe("ok");
   await rpc("set_event_team_count", { p_event_id: event.id, p_count: 3 });
 
-  await signIn(page, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=teams`);
   const panel = page.getByRole("region", { name: "Teams" });
   const teams = panel.getByRole("list", { name: "Teams" });
   const card = (name: string) => teams.getByRole("listitem", { name: `Team ${name}`, exact: true });
@@ -271,7 +271,7 @@ test("owner: Add to team asks before going over a team's limit", async ({ page }
   await rpc("set_event_team_max", { p_team_id: redTeam.id, p_max: 1 });
   await rpc("move_event_team_member", { p_event_id: event.id, p_user_id: here.id, p_team_id: redTeam.id });
 
-  await signIn(page, SEEDED.owner, `/officer/events/${event.id}`);
+  await signIn(page, SEEDED.owner, `/officer/events/${event.id}?tab=teams`);
   const panel = page.getByRole("region", { name: "Teams" });
   await panel.getByRole("button", { name: "Add to team" }).click();
   await panel.getByLabel("Search members").fill(late.uniqname);
@@ -301,11 +301,11 @@ test("owner: Add to team marks someone attended and puts them on the team in one
   const late = await createUser({ fullName: "Leo Latecomer", uniqname: `late${randomUUID().slice(0, 6)}` });
   await rpc("set_event_team_count", { p_event_id: event.id, p_count: 2 });
 
-  await signIn(page, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=teams`);
   await expect(page.getByRole("region", { name: "Teams" }).getByRole("button", { name: "Reshuffle" }).or(page.getByRole("button", { name: "Randomly assign" }))).toBeVisible();
   await expect(page.getByRole("button", { name: "Add to team" })).toHaveCount(0);
 
-  await signIn(page, SEEDED.owner, `/officer/events/${event.id}`);
+  await signIn(page, SEEDED.owner, `/officer/events/${event.id}?tab=teams`);
   const panel = page.getByRole("region", { name: "Teams" });
   await panel.getByRole("button", { name: "Add to team" }).click();
   await panel.getByLabel("Search members").fill(late.uniqname);
@@ -319,6 +319,7 @@ test("owner: Add to team marks someone attended and puts them on the team in one
   expect(await attendanceCount(event.id)).toBe(2);
   const { data } = await admin.from("attendance").select("is_manual").eq("event_id", event.id).eq("user_id", late.id).single();
   expect(data?.is_manual).toBe(true);
+  await page.getByRole("navigation", { name: "Event sections" }).getByRole("link", { name: /Attendance/ }).click();
   await expect(page.getByRole("row", { name: /Leo Latecomer/ }).getByText("Added manually")).toBeVisible();
 });
 
@@ -496,7 +497,7 @@ test("push: “You're on Team …” to members who want it, never with the link
   await rpc("set_event_team_link", { p_team_id: (await overview(event.id)).teams[0].id, p_url: "https://www.roblox.com/share?code=secretcode999" });
   await rpc("set_event_team_link", { p_team_id: (await overview(event.id)).teams[1].id, p_url: "https://www.roblox.com/share?code=secretcode999" });
 
-  await signIn(page, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=teams`);
   await page.getByRole("region", { name: "Teams" }).getByRole("button", { name: "Randomly assign" }).click();
   await expect.poll(async () => (await received(d.wants)).length).toBe(1);
   const team = (await overview(event.id)).teams.find((t) => t.members.some((m) => m.user_id === wants.id))!;

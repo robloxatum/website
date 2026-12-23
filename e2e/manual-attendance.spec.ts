@@ -8,7 +8,7 @@ test("the owner adds someone after the event ended, sees the tag and the CSV col
   const jane = await createUser({ fullName: "Jane Doe" });
   const ev = await createEvent({ startMin: -180, endMin: -60 }); // ended; check-in closed
   const owner = await userByUniqname(SEEDED.owner);
-  await signIn(page, SEEDED.owner, `/officer/events/${ev.id}`);
+  await signIn(page, SEEDED.owner, `/officer/events/${ev.id}?tab=attendance`);
 
   await page.getByRole("button", { name: "Add attendee" }).click();
   await page.getByLabel("Search members").fill(jane.uniqname);
@@ -47,7 +47,7 @@ test("officers don't see Add attendee or Remove on manual entries, and the datab
   const ownerClient = await clientAs(await userByUniqname(SEEDED.owner));
   expect((await ownerClient.rpc("owner_add_attendance", { p_event_id: ev.id, p_user_id: added.id })).data).toBe("added");
 
-  await signIn(page, SEEDED.officer, `/officer/events/${ev.id}`);
+  await signIn(page, SEEDED.officer, `/officer/events/${ev.id}?tab=attendance`);
   await expect(page.getByRole("heading", { name: "Attendance" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add attendee" })).toHaveCount(0);
   await expect(row(page, added.uniqname).getByText("Added manually")).toBeVisible();

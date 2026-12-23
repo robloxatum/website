@@ -25,7 +25,7 @@ export function RaffleWheelActions({ wheelId, name }: { wheelId: string; name: s
   }
 
   return (
-    <div className="flex flex-col items-start gap-2 sm:items-end">
+    <div className="space-y-2">
       {renaming ? (
         <form
           className="flex w-full flex-wrap items-center gap-2"
@@ -63,12 +63,12 @@ export function RaffleWheelActions({ wheelId, name }: { wheelId: string; name: s
           </button>
         </form>
       ) : (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex items-center justify-between gap-2">
           <button
             ref={renameButton}
             type="button"
             onClick={() => setRenaming(true)}
-            className={button({ variant: "secondary", size: "sm" })}
+            className={button({ variant: "ghost", size: "sm" })}
             aria-label={`Rename the ${name} wheel`}
           >
             <Pencil aria-hidden="true" />
@@ -80,7 +80,7 @@ export function RaffleWheelActions({ wheelId, name }: { wheelId: string; name: s
             onClick={() => {
               if (window.confirm(`Delete the "${name}" wheel?`)) run(() => deleteRaffleWheel(wheelId));
             }}
-            className={button({ variant: "danger", size: "sm" })}
+            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-bad hover:bg-bad/10 disabled:opacity-60 [&_svg]:size-3.5"
             aria-label={`Delete the ${name} wheel`}
           >
             <Trash2 aria-hidden="true" />

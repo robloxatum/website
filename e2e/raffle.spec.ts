@@ -45,7 +45,7 @@ test("officer runs a raffle: spin, reveal the full name, not here → draw again
   const idOf = (name: string) => Object.keys(short).find((id) => short[id] === name)!;
 
   // Event page: make a wheel.
-  await signIn(page, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=raffle`);
   const raffle = page.getByRole("region", { name: "Raffle" });
   await raffle.getByLabel("Wheel name").fill("  Robux   gift card ");
   await raffle.getByRole("button", { name: "Create wheel" }).click();
@@ -327,7 +327,7 @@ test("Epic mode: off = the usual spin; on = the Epic show landing on the server'
   await main.getByRole("button", { name: "Spin again" }).click();
   await expect(page.getByTestId("epic-count")).toBeVisible();
   await main.getByRole("link", { name: "Exit" }).click();
-  await expect(page).toHaveURL(new RegExp(`/officer/events/${event.id}$`));
+  await expect(page).toHaveURL(new RegExp(`/officer/events/${event.id}\\?tab=raffle$`));
   await expect(page.getByRole("region", { name: "Raffle" })).toBeVisible();
   await expect(page.getByTestId("epic-count")).toBeHidden();
   // Back: the show skipped to the end (nothing stuck mid-countdown), and the

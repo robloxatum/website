@@ -264,7 +264,7 @@ export function RaffleClient({
 
   return (
     <ProjectorShell
-      exitHref={`/officer/events/${eventId}`}
+      exitHref={`/officer/events/${eventId}?tab=raffle`}
       // Exit stops the Epic show and its sound at once (the next page may take a moment).
       onExit={epic.end}
       actions={
