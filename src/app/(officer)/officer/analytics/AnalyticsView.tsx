@@ -400,8 +400,6 @@ function Callout({ label, value, event, sub, dot }: { label: string; value: numb
 }
 
 function ChartPoint({ e, x, y, dense, highlight }: { e: AnalyticsEvent; x: number; y: number; dense: boolean; highlight: boolean }) {
-  // Keep the tooltip inside the chart near the edges.
-  const align = x < 22 ? "left-0" : x > 78 ? "right-0" : "left-1/2 -translate-x-1/2";
   const below = y < 30;
   return (
     <Link
@@ -418,9 +416,13 @@ function ChartPoint({ e, x, y, dense, highlight }: { e: AnalyticsEvent; x: numbe
       />
       <span
         aria-hidden="true"
-        className={`pointer-events-none invisible absolute z-10 w-max max-w-52 rounded-lg border border-line/80 bg-bg px-3 py-2 text-left text-xs opacity-0 shadow-lift transition-opacity group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 ${align} ${
+        className={`pointer-events-none invisible absolute z-10 left-1/2 w-max max-w-52 rounded-lg border border-line/80 bg-bg px-3 py-2 text-left text-xs opacity-0 shadow-lift transition-opacity group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 ${
           below ? "top-full mt-1.5" : "bottom-full mb-1.5"
         }`}
+        // Shifted left by as much of its width as the point is along the chart
+        // (0% at the left edge, 100% at the right), so it never leaves the
+        // chart. Even hidden, one past the screen edge makes phones scroll sideways.
+        style={{ transform: `translateX(-${x}%)` }}
       >
         <span className="block truncate font-semibold text-fg">{e.title}</span>
         <span className="block text-fg-3">{longDate(e.starts_at)}</span>

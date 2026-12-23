@@ -86,3 +86,22 @@ test.describe("officer", () => {
     });
   }
 });
+
+test("analytics on a phone: no chart tooltip reaches past the chart, wherever its point is", async ({ page }) => {
+  for (let i = 1; i <= 6; i++) {
+    const past = await createEvent({ title: `A Past Event With Quite A Long Title Number ${i}`, startMin: -60 * 24 * i - 120, endMin: -60 * 24 * i });
+    const { error } = await admin.from("attendance").insert({ event_id: past.id, user_id: member.id });
+    expect(error).toBeNull();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, SEEDED.officer, "/officer/analytics");
+  const points = page.getByRole("list", { name: /Check-ins per event/ });
+  await expect(points.getByRole("link").first()).toBeVisible(); // the list itself has no height
+  const { tips, outside } = await points.evaluate((ol) => {
+    const chart = ol.parentElement!.getBoundingClientRect();
+    const rects = [...ol.querySelectorAll("a > span:last-child")].map((t) => t.getBoundingClientRect());
+    return { tips: rects.length, outside: rects.filter((r) => r.left < chart.left - 1 || r.right > chart.right + 1).length };
+  });
+  expect(tips).toBeGreaterThanOrEqual(6);
+  expect(outside).toBe(0);
+});
