@@ -2,10 +2,12 @@
 
 import { Ban, Gamepad2, Hourglass, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
+import { EventTeam } from "@/components/teams/EventTeam";
 import { button } from "@/components/ui/styles";
 import type { GameServer } from "@/lib/game-links";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { useGameServers } from "@/lib/use-game-servers";
+import { CopyLinkButton, PhoneLinkHint } from "./CopyLinkButton";
 
 type EventTimes = { eventId: string; startsAt: string; endsAt: string };
 
@@ -29,6 +31,7 @@ export function JoinGamePanel({ eventId, startsAt, endsAt, className = "" }: Eve
           ) : (
             <ServerList servers={state.servers} suggestedId={state.suggestedId} />
           )}
+          {state.servers.some((s) => !s.is_full) && <PhoneLinkHint />}
           <p className="text-center text-xs text-fg-3">Opens Roblox. Only share it with people at the event.</p>
         </div>
       ) : (
@@ -59,11 +62,14 @@ function SingleServer({ server }: { server: GameServer }) {
   }
   return (
     <>
-      <a href={server.url} target="_blank" rel="noopener noreferrer" className={button({ size: "lg", full: true, className: "animate-pop" })}>
-        <Gamepad2 aria-hidden="true" />
-        Join the game
-        <span className="sr-only">(opens in a new tab)</span>
-      </a>
+      <div className="flex flex-col items-stretch gap-2 sm:flex-row">
+        <a href={server.url} target="_blank" rel="noopener noreferrer" className={button({ size: "lg", className: "animate-pop sm:flex-1" })}>
+          <Gamepad2 aria-hidden="true" />
+          Join the game
+          <span className="sr-only">(opens in a new tab)</span>
+        </a>
+        <CopyLinkButton url={server.url} name={server.label} />
+      </div>
       <p className="text-center text-sm text-fg-2">{server.label}</p>
     </>
   );
@@ -99,12 +105,12 @@ function ServerList({ servers, suggestedId }: { servers: GameServer[]; suggested
           );
         }
         return (
-          <li key={s.id}>
+          <li key={s.id} className="flex flex-col items-stretch gap-2 max-sm:pb-2 sm:flex-row">
             <a
               href={s.url}
               target="_blank"
               rel="noopener noreferrer"
-              className={`flex min-h-14 items-center gap-3 rounded-xl px-4 py-2.5 font-semibold transition-[background-color,border-color,transform] active:translate-y-px ${
+              className={`flex min-h-14 min-w-0 items-center sm:flex-1 gap-3 rounded-xl px-4 py-2.5 font-semibold transition-[background-color,border-color,transform] active:translate-y-px ${
                 suggested
                   ? "animate-pop bg-maize text-navy shadow-[0_10px_28px_-14px_rgb(240_196_19/0.65)] hover:bg-maize-hover"
                   : "border border-line bg-white/[0.03] text-fg hover:border-fg-3/70 hover:bg-white/[0.07]"
@@ -123,6 +129,7 @@ function ServerList({ servers, suggestedId }: { servers: GameServer[]; suggested
                 )}
               </span>
             </a>
+            <CopyLinkButton url={s.url} name={s.label} />
           </li>
         );
       })}
@@ -168,7 +175,9 @@ export function JoinGameIfCheckedIn({ eventId, startsAt, endsAt, className = "" 
       <h2 id={`game-${eventId}`} className="mb-3 text-xl text-fg">
         Play with us
       </h2>
-      <JoinGamePanel eventId={eventId} startsAt={startsAt} endsAt={endsAt} />
+      <EventTeam eventId={eventId}>
+        <JoinGamePanel eventId={eventId} startsAt={startsAt} endsAt={endsAt} />
+      </EventTeam>
     </section>
   );
 }

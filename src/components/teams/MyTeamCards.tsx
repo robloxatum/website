@@ -2,6 +2,7 @@
 
 import { Gamepad2, Hourglass, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { CopyLinkButton, PhoneLinkHint } from "@/components/events/CopyLinkButton";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { CHECKED_IN_EVENT, teamLabel, textOn, type MyTeam } from "@/lib/teams";
 import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
@@ -52,7 +53,7 @@ export function MyTeamCards({ eventIds, className = "" }: { eventIds: string[]; 
   );
 }
 
-function TeamCard({ row, showEvent }: { row: MyTeam; showEvent: boolean }) {
+export function TeamCard({ row, showEvent }: { row: MyTeam; showEvent: boolean }) {
   const color = row.team_color!;
   const label = teamLabel(row.team_name!);
   const chip = { backgroundColor: color, color: textOn(color) };
@@ -96,17 +97,21 @@ function TeamCard({ row, showEvent }: { row: MyTeam; showEvent: boolean }) {
 
         {row.url ? (
           <div className="space-y-2">
-            <a
-              href={row.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex min-h-16 w-full items-center justify-center gap-2.5 rounded-xl px-6 font-display text-xl font-extrabold shadow-lift transition-[filter,transform] hover:brightness-110 active:translate-y-px"
-              style={chip}
-            >
-              <Gamepad2 aria-hidden="true" className="size-6" />
-              Join your server
-              <span className="sr-only">(opens in a new tab)</span>
-            </a>
+            <div className="flex flex-col items-stretch gap-2 sm:flex-row">
+              <a
+                href={row.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-16 items-center justify-center gap-2.5 rounded-xl px-6 font-display text-xl sm:flex-1 font-extrabold shadow-lift transition-[filter,transform] hover:brightness-110 active:translate-y-px"
+                style={chip}
+              >
+                <Gamepad2 aria-hidden="true" className="size-6" />
+                Join your server
+                <span className="sr-only">(opens in a new tab)</span>
+              </a>
+              <CopyLinkButton url={row.url} name={label} />
+            </div>
+            <PhoneLinkHint />
             <p className="text-center text-xs text-fg-3">Opens Roblox. This link is only for {label}.</p>
           </div>
         ) : (

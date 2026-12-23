@@ -115,7 +115,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
       <p className="mb-4 text-sm text-fg-2">
         Split everyone checked in into random, even teams (sizes differ by at most 1, unless a team has a size limit). Each
         team can have its own private server link: members see only their own team, its link and their teammates, on Play
-        and Check In.
+        and Check In. While the event is live, members can also pick or switch teams on the event page, unless teams are locked.
       </p>
 
       <div className={`${card} space-y-5 p-5 sm:p-6`}>
@@ -218,7 +218,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
               />
             </div>
 
-            {settings.locked && <p className="text-sm text-fg-2">Locked: no reshuffles or team count changes. You can still rename, set links, move people and place newcomers.</p>}
+            {settings.locked && <p className="text-sm text-fg-2">Locked: no reshuffles or team count changes, and members can&apos;t pick, switch or leave. You can still rename, set links, move people and place newcomers.</p>}
 
             <div aria-live="polite" className="min-h-5">
               {message && (

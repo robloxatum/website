@@ -67,6 +67,51 @@ export type MyTeam = {
   teammates: string[] | null;
 };
 
+/** A team as a checked-in member may see it: how many people, never who. */
+export type TeamToJoin = {
+  id: string;
+  name: string;
+  color: string;
+  size: number;
+  max_size: number | null;
+  /** Why they can't join it; null = they can. */
+  blocked: "full" | "officer_spread" | null;
+};
+/** What event_teams_to_join() returns. */
+export type TeamsToJoin = {
+  /** Why they can't pick, switch or leave at all right now; null = they can. */
+  blocked: "ended" | "not_started" | "officers_out" | "locked" | null;
+  team_id: string | null;
+  teams: TeamToJoin[];
+};
+
+export function parseTeamsToJoin(data: unknown): TeamsToJoin {
+  const d = (data && typeof data === "object" ? data : {}) as Partial<TeamsToJoin>;
+  return { blocked: d.blocked ?? null, team_id: d.team_id ?? null, teams: Array.isArray(d.teams) ? d.teams : [] };
+}
+
+/** What to tell a member when join_event_team() refuses (its hint says why). */
+export function joinError(why: string | null | undefined): string {
+  switch (why) {
+    case "full":
+      return "That team just filled up. Pick another one.";
+    case "officer_spread":
+      return "Officers are spread out: pick a team with fewer officers.";
+    case "locked":
+      return "Teams are locked. Ask an officer if you need to change yours.";
+    case "not_started":
+      return "You can pick a team once the event starts.";
+    case "ended":
+      return "This event is over.";
+    case "officers_out":
+      return "Officers aren't on teams at this event.";
+    case "rate_limited":
+      return "Too many changes. Try again in a few minutes.";
+    default:
+      return "Couldn't change your team. Please try again.";
+  }
+}
+
 export const EMPTY_OVERVIEW: TeamsOverview = {
   settings: { locked: false, auto_assign: false, include_officers: false },
   teams: [],
