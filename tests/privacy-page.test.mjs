@@ -83,7 +83,7 @@ describe("privacy page", () => {
       "Our cookies only keep you signed in",
       "while the club needs it for its records",
       "To delete your account, email",
-      "Your optional details, answers and RSVPs are removed; your name and event attendance stay in the club's records so we can verify attendance with the university.",
+      "Your optional details, answers and RSVPs are removed; your name, event attendance and any raffle wins stay in the club's records so we can verify attendance with the university.",
       "only when 10 or more did",
       "mailto:${CONTACT_EMAIL}",
       "from your umich.edu address",

@@ -102,8 +102,8 @@ export default function PrivacyPage() {
             <a href={`mailto:${CONTACT_EMAIL}`} className={linkClass}>
               {CONTACT_EMAIL}
             </a>{" "}
-            from your umich.edu address. Your optional details, answers and RSVPs are removed; your name and event
-            attendance stay in the club&apos;s records so we can verify attendance with the university.
+            from your umich.edu address. Your optional details, answers and RSVPs are removed; your name, event attendance
+            and any raffle wins stay in the club&apos;s records so we can verify attendance with the university.
           </p>
         </Section>
       </div>
