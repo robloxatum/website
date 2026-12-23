@@ -13,6 +13,8 @@ export type CalendarEvent = {
   ends_at: string;
   /** When the event was last edited; drives SEQUENCE so calendars take the update. */
   updated_at?: string | null;
+  /** "cancelled" marks the calendar entry as cancelled when it's downloaded again. */
+  state?: string;
 };
 
 /** Same UID for every download of an event, so re-importing updates the entry instead of adding a copy. */
@@ -132,6 +134,7 @@ export function buildIcs(event: CalendarEvent, url: string) {
     ...(event.location.trim() ? [`LOCATION:${esc(event.location.trim())}`] : []),
     `DESCRIPTION:${esc(shortDescription(event.description, url))}`,
     `URL:${url}`,
+    ...(event.state === "cancelled" ? ["STATUS:CANCELLED"] : []),
     "END:VEVENT",
     "END:VCALENDAR",
   ];

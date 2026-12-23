@@ -53,13 +53,15 @@ test("officers don't see Add attendee or Remove on manual entries, and the datab
   await expect(row(page, added.uniqname).getByText("Added manually")).toBeVisible();
   await expect(row(page, added.uniqname).getByRole("button", { name: "Remove" })).toHaveCount(0);
   await expect(row(page, real.uniqname).getByText("Added manually")).toHaveCount(0);
-  await expect(row(page, real.uniqname).getByRole("button", { name: "Remove" })).toBeVisible();
+  // Real check-ins too: only the owner removes them (attendance-protection.spec.ts).
+  await expect(row(page, real.uniqname).getByRole("button", { name: "Remove" })).toHaveCount(0);
 
   const officer = await clientAs(await userByUniqname(SEEDED.officer));
   const add = await officer.rpc("owner_add_attendance", { p_event_id: ev.id, p_user_id: real.id });
   expect(add.error?.code).toBe("42501");
   const remove = await officer.rpc("owner_remove_attendance", { p_event_id: ev.id, p_user_id: added.id });
   expect(remove.error?.code).toBe("42501");
-  await officer.from("attendance").delete().eq("event_id", ev.id).eq("user_id", added.id);
+  const direct = await officer.from("attendance").delete().eq("event_id", ev.id);
+  expect(direct.error?.code).toBe("42501");
   expect(await attendanceCount(ev.id)).toBe(2);
 });

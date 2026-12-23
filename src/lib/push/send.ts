@@ -235,6 +235,7 @@ export async function sendDueReminders(now = new Date()): Promise<{ events: numb
   const { data: events, error } = await db
     .from("events")
     .select("id, title, location, starts_at")
+    .eq("state", "active") // not cancelled or archived
     .gt("starts_at", now.toISOString())
     .lte("starts_at", until)
     .order("starts_at");

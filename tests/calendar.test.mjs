@@ -35,6 +35,8 @@ describe("buildIcs", () => {
   });
 
   it("keeps the same UID across downloads and edits; SEQUENCE grows with edits", () => {
+    assert.ok(!flat.includes("STATUS:"));
+    assert.ok(unfold(buildIcs({ ...winter, state: "cancelled" }, URL_)).includes("STATUS:CANCELLED"), "a cancelled event says so");
     const later = unfold(buildIcs({ ...winter, title: "Renamed", updated_at: "2026-11-24T12:00:00Z" }, URL_));
     const uid = (s) => s.match(/UID:(.*)\r\n/)[1];
     const seq = (s) => Number(s.match(/SEQUENCE:(\d+)\r\n/)[1]);
