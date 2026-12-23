@@ -2905,7 +2905,7 @@ reset role;
 -- an answer in progress, and an answer waits for Close and then sees it
 -- closed. The insert's foreign key check alone (FOR KEY SHARE) doesn't
 -- conflict with Close. Concurrency can't run in this one-connection runner;
--- security-audit/06-test-results.md records the two-connection check.
+-- the two-connection check was run by hand (results kept outside the repo).
 do $$ begin
   assert pg_get_functiondef('public.answer_event_question(uuid, text)'::regprocedure)
        ~* 'from public\.event_questions where id = p_question_id for (share|update);',

@@ -64,6 +64,9 @@ design/flyers/
 !src/**/*.csv/
 design/exports/
 
+# Security audit notes: kept outside the repo
+/security-audit/
+
 # Local-only analytics demo numbers (npm run analytics:demo)
 .analytics-demo.json
 
