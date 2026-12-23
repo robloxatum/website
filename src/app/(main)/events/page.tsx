@@ -15,7 +15,9 @@ export const metadata: Metadata = pageMetadata({
 });
 
 export default async function EventsPage() {
-  const { upcoming, past } = await getEventLists();
+  const { upcoming: active, cancelled, past } = await getEventLists();
+  // Cancelled events stay in their place, marked, so nobody turns up.
+  const upcoming = [...active, ...cancelled].sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   const all = [...upcoming, ...past];
 
   const noUpcoming = (

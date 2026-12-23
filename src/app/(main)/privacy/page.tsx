@@ -52,6 +52,10 @@ export default function PrivacyPage() {
               how you voted. We store who sent each answer, and that you voted (never how), only so each person takes
               part once.
             </li>
+            <li>
+              If the club&apos;s owner removes your check-in, or an officer skips your raffle win: who did it, when and,
+              for a check-in, why.
+            </li>
             <li>Which team you&apos;re on at an event, and whether an officer added your attendance by hand.</li>
             <li>Your device&apos;s notification address, if you turn on notifications.</li>
             <li>Short-term security records, like wrong check-in codes, to stop abuse.</li>

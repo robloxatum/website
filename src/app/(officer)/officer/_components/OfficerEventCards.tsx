@@ -90,17 +90,20 @@ export function OfficerEventCard({ event, highlight = false }: { event: OfficerE
         <CapacityMeter count={attendanceCount(event)} capacity={event.capacity} className={event.capacity ? "w-full" : ""} />
         <RsvpCount count={rsvpCount(event)} capacity={event.capacity} />
       </div>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <CheckinToggle
-          key={`${event.checkin_open}-${event.checkin_reopened}-${event.ends_at}`}
-          eventId={event.id}
-          initial={{ checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, ends_at: event.ends_at }}
-        />
-        <Link href={`/officer/events/${event.id}/present`} className={button({ variant: "secondary", size: "sm" })}>
-          <MonitorPlay aria-hidden="true" />
-          Present
-        </Link>
-      </div>
+      {/* Cancelled: check-in stays closed (the database closes it too). */}
+      {event.state === "active" && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <CheckinToggle
+            key={`${event.checkin_open}-${event.checkin_reopened}-${event.ends_at}`}
+            eventId={event.id}
+            initial={{ checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, ends_at: event.ends_at }}
+          />
+          <Link href={`/officer/events/${event.id}/present`} className={button({ variant: "secondary", size: "sm" })}>
+            <MonitorPlay aria-hidden="true" />
+            Present
+          </Link>
+        </div>
+      )}
     </article>
   );
 }
@@ -115,6 +118,7 @@ export function PastEventRow({ event }: { event: OfficerEventWithCount }) {
         <p className="mt-0.5 flex flex-wrap gap-x-3 text-sm text-fg-2">
           <span className="inline-flex items-center gap-1"><CalendarDays aria-hidden="true" className="size-3.5 text-fg-3" />{formatDate(event.starts_at)}</span>
           <span className="inline-flex items-center gap-1"><Users aria-hidden="true" className="size-3.5 text-fg-3" />{attendanceCount(event)}</span>
+          {event.state !== "active" && <span className="font-semibold text-fg-2">{event.state === "cancelled" ? "Cancelled" : "Archived"}</span>}
         </p>
       </div>
     </Link>

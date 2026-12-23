@@ -17,6 +17,9 @@ export type Profile = {
 
 export type EventCategory = "game_night" | "workshop" | "game_jam" | "social" | "meeting" | "partner";
 
+/** Cancelled: public, marked "Cancelled". Archived: hidden from the public site. Attendance counts either way. */
+export type EventState = "active" | "cancelled" | "archived";
+
 /** Event fields that are safe to show anyone. */
 export type PublicEvent = {
   id: string;
@@ -27,6 +30,7 @@ export type PublicEvent = {
   ends_at: string;
   category: EventCategory;
   capacity: number | null;
+  state: EventState;
   /** Object name in the public "event-flyers" bucket, with its pixel size. */
   flyer_path: string | null;
   flyer_width: number | null;
@@ -42,7 +46,7 @@ export type PublicEvent = {
 /** The image an event shows on cards and as its page banner. */
 export type EventCoverImage = { src: string; width: number; height: number; alt: string };
 
-export type EventStatus = "upcoming" | "live" | "completed";
+export type EventStatus = "upcoming" | "live" | "completed" | "cancelled";
 
 /** A public event with its status and (past events only) aggregate attendance. */
 export type ListedEvent = PublicEvent & { status: EventStatus; attendance: number | null; cover: EventCoverImage | null };

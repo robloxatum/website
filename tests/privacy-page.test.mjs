@@ -43,6 +43,7 @@ const COVERED = {
   "private.checkin_failures": ["Short-term security records, like wrong check-in codes, to stop abuse"],
   "private.roblox_lookups": ["Short-term security records"], // times of Roblox username changes
   "private.rsvp_changes": ["Short-term security records"], // times of RSVP changes
+  "private.audit_log": ["removes your check-in, or an officer skips your raffle win: who did it, when and, for a check-in, why"],
   // An event's teams (names, colors, server links) and settings: no members in them.
   "public.event_teams": null,
   "public.event_team_settings": null,

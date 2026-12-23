@@ -1,4 +1,4 @@
-import { Check, Circle, Clock3 } from "lucide-react";
+import { Check, Circle, Clock3, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { categoryInfo } from "@/lib/categories";
 import type { EventStatus } from "@/lib/types";
@@ -62,6 +62,11 @@ const statusStyles: Record<EventStatus, { label: string; className: string; icon
     label: "Completed",
     className: "border-ok/25 bg-ok/[0.07] text-ok",
     icon: <Check aria-hidden="true" className="size-3.5" />,
+  },
+  cancelled: {
+    label: "Cancelled",
+    className: "border-bad/50 bg-bad/10 text-bad",
+    icon: <X aria-hidden="true" className="size-3.5" />,
   },
 };
 

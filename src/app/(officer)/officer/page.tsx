@@ -21,7 +21,7 @@ async function Dashboard() {
   const officer = await getOfficer("/officer");
   if (!officer) return <OfficersOnly />;
   const [events, totals] = await Promise.all([getOfficerEvents(), getOfficerTotals()]);
-  const upcoming = events.filter((e) => !hasPassed(e.ends_at)).reverse(); // soonest first
-  const past = events.filter((e) => hasPassed(e.ends_at));
+  const upcoming = events.filter((e) => e.state === "active" && !hasPassed(e.ends_at)).reverse(); // soonest first
+  const past = events.filter((e) => e.state !== "archived" && hasPassed(e.ends_at));
   return <DashboardView upcoming={upcoming} past={past} totals={totals} />;
 }

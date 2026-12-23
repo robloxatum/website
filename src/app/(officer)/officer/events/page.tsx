@@ -50,13 +50,16 @@ async function EventsList({ searchParams }: { searchParams: PageProps<"/officer/
   if (!(await getOfficer("/officer/events"))) return <OfficersOnly />;
   const { tab } = await searchParams;
   const events = await getOfficerEvents();
-  const upcoming = events.filter((e) => !hasPassed(e.ends_at)).reverse();
-  const past = events.filter((e) => hasPassed(e.ends_at));
+  const archived = events.filter((e) => e.state === "archived");
+  const listed = events.filter((e) => e.state !== "archived");
+  const upcoming = listed.filter((e) => !hasPassed(e.ends_at)).reverse();
+  const past = listed.filter((e) => hasPassed(e.ends_at));
+  const next = upcoming.find((e) => e.state === "active");
 
   const upcomingContent = upcoming.length ? (
     <div className="grid gap-4 xl:grid-cols-2">
-      {upcoming.map((e, i) => (
-        <OfficerEventCard key={e.id} event={e} highlight={i === 0} />
+      {upcoming.map((e) => (
+        <OfficerEventCard key={e.id} event={e} highlight={e === next} />
       ))}
     </div>
   ) : (
@@ -86,7 +89,7 @@ async function EventsList({ searchParams }: { searchParams: PageProps<"/officer/
         {
           id: "all",
           label: "All",
-          count: events.length,
+          count: listed.length,
           content: (
             <div className="space-y-6">
               {upcoming.length > 0 && upcomingContent}
@@ -94,6 +97,7 @@ async function EventsList({ searchParams }: { searchParams: PageProps<"/officer/
             </div>
           ),
         },
+        ...(archived.length ? [{ id: "archived", label: "Archived", count: archived.length, content: <PastList events={archived} /> }] : []),
       ]}
     />
   );

@@ -11,18 +11,19 @@ import { uploadedCoverOf } from "@/lib/event-covers";
 import { flyerOf } from "@/lib/flyers";
 import type { OfficerEvent } from "@/lib/types";
 import { officerName } from "@/lib/names";
-import { formatDate, formatDateTime, formatLongDate, formatTime, formatTimeRange, toClubInputValue } from "@/lib/time";
-import { deleteEvent, ownerRemoveAttendance, regenerateCode, removeAttendance } from "../actions";
+import { formatDate, formatDateTime, formatLongDate, formatTime, formatTimeRange, hasPassed, toClubInputValue } from "@/lib/time";
+import { deleteEvent, ownerRemoveAttendance, regenerateCode, setEventState } from "../actions";
 import { ActionButton } from "./ActionButton";
 import { AddAttendee } from "./AddAttendee";
 import { CheckinToggle } from "./CheckinControls";
 import { EventForm } from "./EventForm";
 import { CapacityMeter } from "./OfficerEventCards";
-import type { AttendeeRow, EventPollRow, EventQuestionRow, RaffleWheelRow, RsvpRow } from "../data";
+import type { AttendeeRow, AuditRow, EventPollRow, EventQuestionRow, RaffleWheelRow, RsvpRow } from "../data";
 import { GameServersControl } from "./GameServersControl";
 import { LivePollsPanel } from "./LivePollsPanel";
 import { LiveQuestionsPanel } from "./LiveQuestionsPanel";
 import { RaffleSection } from "./RaffleSection";
+import { RemoveCheckin } from "./RemoveCheckin";
 import { TeamsPanel } from "./TeamsPanel";
 import type { TeamsOverview } from "@/lib/teams";
 
@@ -40,6 +41,7 @@ export function ManageEventView({
   teams,
   saved,
   isOwner,
+  auditLog,
 }: {
   event: OfficerEvent;
   code: string | null;
@@ -53,6 +55,8 @@ export function ManageEventView({
   saved: boolean;
   /** The owner can mark members as attended and undo those entries. */
   isOwner: boolean;
+  /** Owner only; empty for officers. */
+  auditLog: AuditRow[];
 }) {
   const checkedIn = new Set(attendees.map((a) => a.user_id));
   return (
@@ -60,7 +64,11 @@ export function ManageEventView({
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <CategoryBadge category={event.category} />
-          <StatusPill status={eventStatus(event)} />
+          {event.state === "archived" ? (
+            <span className="rounded-full border border-line px-2.5 py-1 text-xs font-semibold text-fg-2">Archived</span>
+          ) : (
+            <StatusPill status={eventStatus(event)} />
+          )}
         </div>
         <h1 className="mt-2 text-3xl leading-tight text-fg sm:text-4xl">{event.title}</h1>
         <p className="mt-1 text-fg-2">
@@ -98,11 +106,15 @@ export function ManageEventView({
           </div>
           <CapacityMeter count={attendees.length} capacity={event.capacity} />
           <div className="border-t border-line/50 pt-4">
-            <CheckinToggle
-              key={`${event.checkin_open}-${event.checkin_reopened}-${event.ends_at}`}
-              eventId={event.id}
-              initial={{ checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, ends_at: event.ends_at }}
-            />
+            {event.state === "active" ? (
+              <CheckinToggle
+                key={`${event.checkin_open}-${event.checkin_reopened}-${event.ends_at}`}
+                eventId={event.id}
+                initial={{ checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, ends_at: event.ends_at }}
+              />
+            ) : (
+              <p className="text-sm text-fg-2">Check-in is closed because this event is {event.state}.</p>
+            )}
           </div>
         </div>
       </section>
@@ -129,7 +141,8 @@ export function ManageEventView({
       {/* Attendance */}
       <section>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2.5 text-xl text-fg">
+          {/* Focus comes here after a check-in is removed (its button is gone). */}
+          <h2 id="attendance-heading" tabIndex={-1} className="flex items-center gap-2.5 text-xl text-fg">
             <Users aria-hidden="true" className="size-6 text-maize" />
             Attendance
             <span className="rounded-md bg-maize px-2 py-0.5 text-sm font-bold text-navy tabular-nums">{attendees.length}</span>
@@ -194,12 +207,7 @@ export function ManageEventView({
                           </ActionButton>
                         )
                       ) : (
-                        <ActionButton
-                          action={removeAttendance.bind(null, event.id, a.user_id)}
-                          confirmText={`Remove ${a.profiles ? officerName(a.profiles) : "this member"}'s check-in?`}
-                        >
-                          Remove<span className="sr-only"> {a.profiles ? officerName(a.profiles) : "this member"}</span>
-                        </ActionButton>
+                        isOwner && <RemoveCheckin eventId={event.id} userId={a.user_id} name={a.profiles ? officerName(a.profiles) : "this member"} />
                       )}
                     </td>
                   </tr>
@@ -208,6 +216,7 @@ export function ManageEventView({
             </table>
           </div>
         )}
+        {auditLog.length > 0 && <RemovalLog rows={auditLog} />}
       </section>
 
       {/* Raffle wheels: spun on the projector; draws listed here */}
@@ -288,18 +297,90 @@ export function ManageEventView({
         />
       </section>
 
-      <section className="rounded-2xl border border-bad/40 bg-bad/[0.06] p-5">
-        <h2 className="text-xl text-fg">Danger zone</h2>
-        <p className="mt-1 mb-4 text-sm text-fg-2">Deleting an event also deletes its attendance records.</p>
-        <ActionButton
-          action={deleteEvent.bind(null, event.id)}
-          confirmText={`Delete "${event.title}" and all ${attendees.length} check-ins? This can't be undone.`}
-          className={button({ variant: "danger", size: "sm" })}
-        >
-          <Trash2 aria-hidden="true" />
-          Delete event
-        </ActionButton>
-      </section>
+      <EventStateSection event={event} hasRecords={attendees.length > 0 || raffleWheels.some((w) => w.raffle_draws.some((d) => d.status === "won"))} />
     </div>
+  );
+}
+
+/** Cancel, archive, restore; delete only when nobody attended (the database refuses otherwise). */
+function EventStateSection({ event, hasRecords }: { event: OfficerEvent; hasRecords: boolean }) {
+  const secondary = button({ variant: "secondary", size: "sm" });
+  const ended = hasPassed(event.ends_at);
+  return (
+    <section className="rounded-2xl border border-bad/40 bg-bad/[0.06] p-5">
+      <h2 className="text-xl text-fg">Cancel, archive or delete</h2>
+      <ul className="mt-2 mb-4 list-disc space-y-1 pl-5 text-sm text-fg-2">
+        <li>Cancel: stays on the site, marked “Cancelled”. No RSVPs or check-in. Members aren&apos;t notified.</li>
+        <li>Archive: hidden from the site. Its attendance still counts, and members who came still see it on their profile.</li>
+        <li>
+          {hasRecords
+            ? "This event can't be deleted, because it has attendance or raffle wins."
+            : "Delete: only for an event nobody attended. This can't be undone."}
+        </li>
+      </ul>
+      <div className="flex flex-wrap gap-3">
+        {event.state !== "active" && (
+          <ActionButton action={setEventState.bind(null, event.id, "active")} className={secondary}>
+            Restore event
+          </ActionButton>
+        )}
+        {event.state === "active" && !ended && (
+          <ActionButton
+            action={setEventState.bind(null, event.id, "cancelled")}
+            confirmText={`Cancel "${event.title}"? It stays on the site, marked Cancelled, and check-in closes.`}
+            className={secondary}
+          >
+            Cancel event
+          </ActionButton>
+        )}
+        {event.state !== "archived" && (
+          <ActionButton
+            action={setEventState.bind(null, event.id, "archived")}
+            confirmText={`Archive "${event.title}"? It's hidden from the site. Its attendance is kept.`}
+            className={secondary}
+          >
+            Archive event
+          </ActionButton>
+        )}
+        {!hasRecords && (
+          <ActionButton
+            action={deleteEvent.bind(null, event.id)}
+            confirmText={`Delete "${event.title}"? This can't be undone.`}
+            className={button({ variant: "danger", size: "sm" })}
+          >
+            <Trash2 aria-hidden="true" />
+            Delete event
+          </ActionButton>
+        )}
+      </div>
+    </section>
+  );
+}
+
+const AUDIT_LABEL: Record<AuditRow["action"], string> = {
+  checkin_removed: "Check-in removed",
+  manual_entry_removed: "Manual entry removed",
+  raffle_win_skipped: "Raffle win skipped",
+};
+
+/** What was removed from this event, by whom and why (owner only). Nobody can edit it. */
+function RemovalLog({ rows }: { rows: AuditRow[] }) {
+  return (
+    <details className={`${card} mt-3 p-4`}>
+      <summary className="cursor-pointer font-semibold text-fg">Removal log ({rows.length})</summary>
+      <ul className="mt-3 space-y-3 text-sm text-fg-2">
+        {rows.map((r) => (
+          <li key={r.id} className="break-words">
+            <span className="font-semibold text-fg">
+              {AUDIT_LABEL[r.action]}: {r.member || r.uniqname} ({r.uniqname})
+            </span>
+            {r.wheel && ` · ${r.wheel}`}
+            <br />
+            {formatDateTime(r.at)} by {r.actor || "someone outside the site"}
+            {r.reason && <> · Reason: {r.reason}</>}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

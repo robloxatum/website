@@ -184,9 +184,10 @@ begin
 
   assert (select count(*) from public.attendance) = 1, 'member sees only their own attendance';
 
-  delete from public.attendance;
-  get diagnostics v_rows = row_count;
-  assert v_rows = 0, 'member cannot delete attendance';
+  begin
+    delete from public.attendance;
+    raise exception 'FAIL: member could delete attendance';
+  exception when insufficient_privilege then null; end;
 
   assert (select count(*) from public.member_attendance) = 1, 'member sees only their own totals row';
   assert (select total_attendance from public.member_attendance) = 1, 'member total is 1';
@@ -312,7 +313,9 @@ do $$ begin
 end $$;
 reset role;
 
+alter table public.attendance disable trigger attendance_protect; -- test data clean-up only
 delete from public.events where id = current_setting('test.e10')::uuid;
+alter table public.attendance enable trigger attendance_protect;
 delete from auth.users where email like 'count%@umich.edu';
 
 select set_config('request.jwt.claims',
@@ -445,6 +448,7 @@ begin
   assert not (v_payload ?| array['user_id', 'uniqname', 'full_name']), 'broadcast carries no member data';
 end $$;
 
+select private.remove_attendance(current_setting('test.e2')::uuid, '00000000-0000-0000-0000-00000000000c', 'manual_entry_removed', null);
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-00000000000b","email":"member@umich.edu","role":"authenticated"}', true);
 set local role authenticated;
@@ -452,9 +456,6 @@ do $$
 declare v_payload jsonb;
 begin
   -- b is the remaining officer at this point.
-  delete from public.attendance
-   where event_id = current_setting('test.e2')::uuid
-     and user_id = '00000000-0000-0000-0000-00000000000c';
   perform set_config('realtime.topic', 'attendance:' || current_setting('test.e2'), true);
   select payload into v_payload from realtime.messages
    where topic = realtime.topic() order by inserted_at desc, id desc limit 1;
@@ -2922,7 +2923,9 @@ end $$;
 reset role;
 
 -- A member's sign-in account removed by hand (dashboard): their answer stays, with no sender.
+alter table public.attendance disable trigger attendance_protect; -- they attended, so this is refused otherwise
 delete from auth.users where id = '00000000-0000-0000-0000-0000000000d3';
+alter table public.attendance enable trigger attendance_protect;
 do $$ begin
   assert exists (select 1 from public.question_answers where text = '<b>Racing</b> & stuff' and sender_id is null),
     'questions: answers stay (anonymous) when a member is deleted';
@@ -3166,9 +3169,10 @@ begin
     update public.attendance set is_manual = true where event_id = v_live;
     raise exception 'FAIL manual: owner updated attendance directly';
   exception when insufficient_privilege then null; end;
-  delete from public.attendance where event_id = v_ended and user_id = '00000000-0000-0000-0000-0000000000a3';
-  get diagnostics v_rows = row_count;
-  assert v_rows = 0, 'manual: a direct delete skips manual entries (even for the owner)';
+  begin
+    delete from public.attendance where event_id = v_ended and user_id = '00000000-0000-0000-0000-0000000000a3';
+    raise exception 'FAIL manual: owner deleted attendance directly';
+  exception when insufficient_privilege then null; end;
 end $$;
 reset role;
 
@@ -3192,14 +3196,17 @@ begin
     perform public.owner_remove_attendance(v_ended, '00000000-0000-0000-0000-0000000000a3');
     raise exception 'FAIL manual: officer removed a manual entry';
   exception when insufficient_privilege then null; end;
-  delete from public.attendance where event_id = v_ended and user_id = '00000000-0000-0000-0000-0000000000a3';
-  get diagnostics v_rows = row_count;
-  assert v_rows = 0, 'manual: officer can''t delete a manual entry directly';
-  delete from public.attendance where event_id = v_live and user_id = '00000000-0000-0000-0000-0000000000a4';
-  get diagnostics v_rows = row_count;
-  assert v_rows = 1, 'manual: officers still remove real check-ins';
+  begin
+    delete from public.attendance where event_id = v_ended and user_id = '00000000-0000-0000-0000-0000000000a3';
+    raise exception 'FAIL manual: officer deleted a manual entry directly';
+  exception when insufficient_privilege then null; end;
+  begin
+    delete from public.attendance where event_id = v_live and user_id = '00000000-0000-0000-0000-0000000000a4';
+    raise exception 'FAIL manual: officer deleted a real check-in directly';
+  exception when insufficient_privilege then null; end;
 end $$;
 reset role;
+select private.remove_attendance(current_setting('test.m_live')::uuid, '00000000-0000-0000-0000-0000000000a4', 'manual_entry_removed', null);
 
 -- Member: can't add or remove, not even for themselves; sees their own manual entry.
 select set_config('request.jwt.claims',
@@ -3933,7 +3940,9 @@ end $$;
 reset role;
 
 -- A member's account deleted: the vote and the voter count stay, with no voter.
+alter table public.attendance disable trigger attendance_protect; -- they attended, so this is refused otherwise
 delete from auth.users where id = '00000000-0000-0000-0000-0000000000b3';
+alter table public.attendance enable trigger attendance_protect;
 do $$ begin
   assert (select count(*) from public.poll_voters where poll_id = current_setting('test.p_single')::uuid) = 3
      and exists (select 1 from public.poll_voters where poll_id = current_setting('test.p_single')::uuid and user_id is null),
@@ -4450,7 +4459,7 @@ begin
     from public.event_teams t where t.event_id = current_setting('test.t_event')::uuid;
   assert (select max(s) - min(s) from unnest(v_sizes) s) <= 1, format('teams: auto-assign keeps them balanced (%s)', v_sizes);
   -- An officer's check-in (include_officers off) isn't placed.
-  delete from public.attendance where event_id = current_setting('test.t_other')::uuid and user_id = '00000000-0000-0000-0000-0000000007e2';
+  perform private.remove_attendance(current_setting('test.t_other')::uuid, '00000000-0000-0000-0000-0000000007e2', 'manual_entry_removed', null);
 end $$;
 
 -- The trigger can NEVER block or fail a check-in: force each part to fail and
@@ -4515,13 +4524,13 @@ do $$ begin
 end $$;
 
 -- Removing a check-in takes them off their team; deleting the event deletes its teams.
+select private.remove_attendance(current_setting('test.t_event')::uuid, '00000000-0000-0000-0000-0000000007e5', 'manual_entry_removed', null);
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000007e2","email":"teamofficer@umich.edu","role":"authenticated"}', true);
 set local role authenticated;
 do $$
 declare v_e uuid := current_setting('test.t_event')::uuid;
 begin
-  delete from public.attendance where event_id = v_e and user_id = '00000000-0000-0000-0000-0000000007e5';
   assert not exists (select 1 from jsonb_array_elements(public.event_teams_overview(v_e) -> 'teams') t,
                                    jsonb_array_elements(t -> 'members') m
                       where m ->> 'user_id' = '00000000-0000-0000-0000-0000000007e5'),
@@ -4537,7 +4546,9 @@ do $$ begin
   assert not exists (select 1 from public.event_team_members where event_id = current_setting('test.t_event')::uuid)
      and not exists (select 1 from public.event_team_settings where event_id = current_setting('test.t_event')::uuid),
     'teams: removing teams removes everyone''s place and the settings';
+  alter table public.attendance disable trigger attendance_protect; -- it has attendance
   delete from public.events where id = current_setting('test.t_future')::uuid;
+  alter table public.attendance enable trigger attendance_protect;
   assert not exists (select 1 from public.event_teams where event_id = current_setting('test.t_future')::uuid),
     'teams: deleting an event deletes its teams';
 end $$;
@@ -5169,17 +5180,202 @@ set local role authenticated;
 select public.owner_delete_account('00000000-0000-0000-0000-000000000902');
 reset role;
 insert into private.rsvp_changes (user_id) select '00000000-0000-0000-0000-00000000000a' from generate_series(1, 20);
-insert into public.event_rsvps (event_id, user_id) select current_setting('test.d_event')::uuid, '00000000-0000-0000-0000-00000000000a'
+select set_config('test.d_empty', gen_random_uuid()::text, true);
+insert into public.events (id, title, starts_at, ends_at) values (current_setting('test.d_empty')::uuid, 'Nobody came', now(), now() + interval '1 hour');
+insert into public.event_rsvps (event_id, user_id) select current_setting('test.d_empty')::uuid, '00000000-0000-0000-0000-00000000000a'
   where set_config('request.jwt.claims', '', true) is not null;
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-00000000000a","email":"officer@umich.edu","role":"authenticated"}', true);
 set local role authenticated;
-delete from public.events where id = current_setting('test.d_event')::uuid;
+delete from public.events where id = current_setting('test.d_empty')::uuid;
 reset role;
 do $$ begin
   assert (select deactivated_at is not null from public.profiles where id = '00000000-0000-0000-0000-000000000902'), 'rsvp limit: never blocks deleting an account';
-  assert not exists (select 1 from public.event_rsvps where event_id = current_setting('test.d_event')::uuid), 'rsvp limit: never blocks deleting an event';
+  assert not exists (select 1 from public.event_rsvps where event_id = current_setting('test.d_empty')::uuid)
+     and not exists (select 1 from public.events where id = current_setting('test.d_empty')::uuid), 'rsvp limit: never blocks deleting an event';
 end $$;
+
+-------------------------------------------------------------------------------
+-- Attendance protection: attendance and raffle wins can't be deleted, whatever
+-- does it; the owner removes a check-in with a reason; every removal is logged;
+-- cancelled and archived events
+-------------------------------------------------------------------------------
+select set_config('request.jwt.claims', '', true);
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-000000000a01', 'came@umich.edu', '{"full_name":"Cam Came"}'),
+  ('00000000-0000-0000-0000-000000000a02', 'winner@umich.edu', '{"full_name":"Win Winner"}'),
+  ('00000000-0000-0000-0000-000000000a03', 'never@umich.edu', '{"full_name":"Nev Never"}'),
+  ('00000000-0000-0000-0000-000000000a04', 'keeper@umich.edu', '{"full_name":"Kee Keeper"}');
+do $$
+declare
+  v_event uuid; v_wheel uuid; v_win uuid; v_empty uuid;
+begin
+  -- Names come from Google identities only, so set them here.
+  update public.profiles set full_name = 'Cam Came' where id = '00000000-0000-0000-0000-000000000a01';
+  update public.profiles set full_name = 'Win Winner' where id = '00000000-0000-0000-0000-000000000a02';
+  update public.profiles set is_officer = true, full_name = 'Kee Keeper' where id = '00000000-0000-0000-0000-000000000a04';
+  insert into public.events (title, starts_at, ends_at, checkin_open) values ('Protected night', now() - interval '1 hour', now() + interval '1 hour', true) returning id into v_event;
+  insert into public.events (title, starts_at, ends_at) values ('Rained out', now() - interval '3 hours', now() - interval '1 hour') returning id into v_empty;
+  insert into public.attendance (event_id, user_id) values (v_event, '00000000-0000-0000-0000-000000000a01'), (v_event, '00000000-0000-0000-0000-000000000a02');
+  insert into public.raffle_wheels (event_id, name) values (v_event, 'Robux') returning id into v_wheel;
+  insert into public.raffle_draws (wheel_id, winner_user_id) values (v_wheel, '00000000-0000-0000-0000-000000000a02') returning id into v_win;
+  insert into public.raffle_draws (wheel_id, winner_user_id) values (v_wheel, '00000000-0000-0000-0000-000000000a01');
+  perform set_config('test.p_event', v_event::text, true);
+  perform set_config('test.p_empty', v_empty::text, true);
+  perform set_config('test.p_wheel', v_wheel::text, true);
+  perform set_config('test.p_win', v_win::text, true);
+end $$;
+
+-- Runs a statement and returns its error: 'P0001: message', or 'ok'.
+create function pg_temp.err(p_sql text) returns text language plpgsql as $$
+begin
+  execute p_sql;
+  return 'ok';
+exception when others then return sqlstate || ': ' || sqlerrm;
+end $$;
+
+-- As the database owner (SQL editor, dashboard): every way in is refused.
+do $$
+declare
+  v_event text := quote_literal(current_setting('test.p_event'));
+  c_no_attendance constant text := 'P0001: Attendance can''t be deleted';
+  c_no_win constant text := 'P0001: Raffle wins can''t be deleted';
+begin
+  assert pg_temp.err('delete from public.attendance where event_id = ' || v_event) = c_no_attendance, 'protect: no direct delete, even by the database owner';
+  assert pg_temp.err('delete from public.events where id = ' || v_event) in (c_no_attendance, c_no_win), 'protect: an event with attendance can''t be deleted';
+  assert pg_temp.err('delete from auth.users where id = ''00000000-0000-0000-0000-000000000a01''') in (c_no_attendance, c_no_win), 'protect: deleting the user in the dashboard is refused';
+  assert pg_temp.err('delete from public.profiles where id = ''00000000-0000-0000-0000-000000000a01''') in (c_no_attendance, c_no_win), 'protect: so is deleting the profile';
+  assert pg_temp.err('delete from public.raffle_draws where id = ' || quote_literal(current_setting('test.p_win'))) = c_no_win, 'protect: no direct delete of a win';
+  assert pg_temp.err('delete from public.raffle_wheels where id = ' || quote_literal(current_setting('test.p_wheel'))) = c_no_win, 'protect: nor through its wheel';
+  assert pg_temp.err('truncate public.attendance cascade') = 'P0001: This table can''t be emptied'
+     and pg_temp.err('truncate public.events cascade') like 'P0001:%'
+     and pg_temp.err('truncate public.raffle_draws') like 'P0001:%', 'protect: nor by emptying the tables';
+  assert (select count(*) from public.attendance where event_id = current_setting('test.p_event')::uuid) = 2
+     and (select count(*) from public.raffle_draws where wheel_id = current_setting('test.p_wheel')::uuid) = 2
+     and exists (select 1 from auth.users where id = '00000000-0000-0000-0000-000000000a01'), 'protect: refusals undo everything';
+  -- Someone who never came can still be deleted.
+  assert pg_temp.err('delete from auth.users where id = ''00000000-0000-0000-0000-000000000a03''') = 'ok', 'protect: a user with no attendance or wins can go';
+end $$;
+
+-- The API roles.
+do $$ begin
+  assert not has_table_privilege('authenticated', 'public.attendance', 'delete'), 'protect: no delete grant on attendance';
+  assert not has_function_privilege('anon', 'public.owner_remove_checkin(uuid, uuid, text)', 'execute')
+     and not has_function_privilege('anon', 'public.owner_event_audit_log(uuid)', 'execute')
+     and not has_function_privilege('authenticated', 'private.remove_attendance(uuid, uuid, text, text)', 'execute'), 'protect: function grants';
+  assert not has_table_privilege('authenticated', 'private.audit_log', 'select')
+     and not has_table_privilege('service_role', 'private.audit_log', 'select, insert, update, delete, truncate'), 'audit: no API role touches the table';
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000a04","email":"keeper@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_event text := quote_literal(current_setting('test.p_event'));
+begin
+  assert pg_temp.err('delete from public.attendance where event_id = ' || v_event) like '42501:%', 'protect: officers can''t delete a check-in';
+  assert pg_temp.err('delete from public.events where id = ' || v_event) like 'P0001:%', 'protect: officers can''t delete an event with attendance';
+  assert pg_temp.err('select public.owner_remove_checkin(' || v_event || ', ''00000000-0000-0000-0000-000000000a01'', ''Not here'')') like '42501:%', 'protect: officers can''t remove a check-in';
+  assert pg_temp.err('select * from public.owner_event_audit_log(' || v_event || ')') like '42501:%', 'audit: officers can''t read it';
+  -- "Not here" before the winner is notified still works; it's logged below.
+  perform public.skip_raffle_draw(current_setting('test.p_win')::uuid);
+end $$;
+reset role;
+
+-- The owner, with a reason.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a","email":"officer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_event uuid := current_setting('test.p_event')::uuid;
+  v_call text := 'select public.owner_remove_checkin(' || quote_literal(v_event) || ', %L, %L)';
+  c_cam constant text := '00000000-0000-0000-0000-000000000a01';
+  v_log record;
+begin
+  assert pg_temp.err(format(v_call, c_cam, null)) like '22023:%', 'protect: a reason is required';
+  assert pg_temp.err(format(v_call, c_cam, '     x   ')) like '22023:%', 'protect: spaces don''t count';
+  assert pg_temp.err(format(v_call, c_cam, repeat('x', 301))) like '22023:%', 'protect: 300 characters at most';
+  assert pg_temp.err(format(v_call, '00000000-0000-0000-0000-00000000000c', 'Not here')) like 'P0002:%', 'protect: no such check-in';
+  assert (select count(*) from public.owner_event_audit_log(v_event)) = 1, 'audit: refusals aren''t logged; the skip is';
+  assert pg_temp.err(format(v_call, c_cam, E'  Shared the code,\n wasn''t in the room ')) = 'ok', 'protect: the owner removes a check-in';
+  assert not exists (select 1 from public.attendance where event_id = v_event and user_id = c_cam::uuid), 'protect: it''s gone';
+  assert (select count(*) from public.attendance where event_id = v_event) = 1, 'protect: only that one';
+  select * into v_log from public.owner_event_audit_log(v_event) limit 1;
+  assert v_log.action = 'checkin_removed' and v_log.member = 'Cam Came' and v_log.uniqname = 'came'
+     and v_log.reason = 'Shared the code, wasn''t in the room' and v_log.at is not null, 'audit: who, what and why';
+  select * into v_log from public.owner_event_audit_log(v_event) offset 1;
+  assert v_log.action = 'raffle_win_skipped' and v_log.member = 'Win Winner' and v_log.actor = 'Kee Keeper' and v_log.wheel = 'Robux', 'audit: a skipped win is logged, with who skipped it';
+
+  -- A manual entry has its own undo, also logged; the reasoned removal refuses it.
+  perform public.owner_add_attendance(v_event, c_cam::uuid);
+  assert pg_temp.err(format(v_call, c_cam, 'Not here')) like 'P0001:%', 'protect: owner_remove_checkin is for real check-ins';
+  assert public.owner_remove_attendance(v_event, c_cam::uuid) = 'removed', 'protect: a manual entry is still undone';
+  assert (select action from public.owner_event_audit_log(v_event) limit 1) = 'manual_entry_removed', 'audit: undoing a manual entry is logged';
+end $$;
+reset role;
+do $$ begin
+  assert coalesce(current_setting('robloxatum.removing_attendance', true), '') = '', 'protect: the pass is used up';
+  assert pg_temp.err('delete from public.attendance where event_id = ' || quote_literal(current_setting('test.p_event'))) like 'P0001:%', 'protect: the rest is still protected in the same transaction';
+  assert (select actor_id = '00000000-0000-0000-0000-00000000000a' and details -> 'attendance' ->> 'checked_in_at' is not null
+            from private.audit_log where action = 'checkin_removed'), 'audit: keeps who did it and the removed row';
+  assert pg_temp.err('update private.audit_log set reason = ''nothing happened''') like 'P0001:%'
+     and pg_temp.err('delete from private.audit_log') like 'P0001:%'
+     and pg_temp.err('truncate private.audit_log') like 'P0001:%', 'audit: append only, even for the database owner';
+end $$;
+
+-- Cancelled and archived events. An officer cancels: check-in closes and stays closed.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000a04","email":"keeper@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_event uuid := current_setting('test.p_event')::uuid;
+begin
+  assert pg_temp.err('update public.events set state = ''gone'' where id = ' || quote_literal(v_event)) like '23514:%', 'state: only the three';
+  perform set_config('test.p_analytics', (public.officer_analytics(null, null) ->> 'checkins_all_time'), true);
+  assert public.officer_analytics(null, null) -> 'events' @> jsonb_build_array(jsonb_build_object('title', 'Rained out')), 'state: an active event is in analytics';
+  update public.events set state = 'cancelled' where id in (v_event, current_setting('test.p_empty')::uuid);
+  assert not public.set_checkin_open(v_event, true), 'state: check-in can''t be opened on a cancelled event';
+  assert not public.officer_analytics(null, null) -> 'events' @> jsonb_build_array(jsonb_build_object('title', 'Rained out')), 'state: cancelled with nobody there: not in analytics';
+  assert public.officer_analytics(null, null) -> 'events' @> jsonb_build_array(jsonb_build_object('title', 'Protected night')), 'state: cancelled with attendance still counts';
+end $$;
+reset role;
+select set_config('test.p_code', (select code from public.event_codes where event_id = current_setting('test.p_event')::uuid), true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000a01","email":"came@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_event text := quote_literal(current_setting('test.p_event'));
+begin
+  assert public.check_in(current_setting('test.p_code')) ->> 'status' = 'closed', 'state: no check-in to a cancelled event';
+  assert pg_temp.err('insert into public.event_rsvps (event_id) values (' || v_event || ')') like '42501:%', 'state: no RSVP to a cancelled event';
+  assert exists (select 1 from public.events where id = current_setting('test.p_event')::uuid and state = 'cancelled'), 'state: a cancelled event is still public';
+end $$;
+reset role;
+update public.events set state = 'archived' where id = current_setting('test.p_event')::uuid;
+set local role authenticated;
+do $$ begin
+  assert not exists (select 1 from public.events where id = current_setting('test.p_event')::uuid), 'state: archived is hidden from members who weren''t there';
+  update public.events set state = 'active' where id = current_setting('test.p_event')::uuid;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000a02","email":"winner@umich.edu","role":"authenticated"}', true);
+do $$ begin
+  assert exists (select 1 from public.events where id = current_setting('test.p_event')::uuid and state = 'archived'), 'state: someone who attended still sees it (and members can''t un-archive it)';
+end $$;
+reset role;
+set local role anon;
+do $$ begin
+  assert not exists (select 1 from public.events where id = current_setting('test.p_event')::uuid), 'state: archived is hidden from visitors';
+  assert exists (select 1 from public.events where id = current_setting('test.p_empty')::uuid and state = 'cancelled'), 'state: visitors see that an event is cancelled';
+end $$;
+reset role;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000a04","email":"keeper@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert exists (select 1 from public.events where id = current_setting('test.p_event')::uuid), 'state: officers see archived events';
+  assert public.officer_analytics(null, null) ->> 'checkins_all_time' = current_setting('test.p_analytics')
+     and public.officer_analytics(null, null) -> 'events' @> jsonb_build_array(jsonb_build_object('title', 'Protected night')), 'state: archived attendance still counts';
+  -- Nobody attended: it can still be deleted.
+  delete from public.events where id = current_setting('test.p_empty')::uuid;
+  assert not exists (select 1 from public.events where id = current_setting('test.p_empty')::uuid), 'protect: an event nobody attended can be deleted';
+end $$;
+reset role;
+drop function pg_temp.err(text);
 
 select 'ALL SECURITY TESTS PASSED' as result;
 

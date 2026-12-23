@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { OfficerEvent } from "@/lib/types";
 
 export const OFFICER_EVENT_COLUMNS =
-  "id, title, description, location, starts_at, ends_at, category, capacity, flyer_path, flyer_width, flyer_height, cover_path, cover_width, cover_height, checkin_open, checkin_reopened, checkin_is_open";
+  "id, title, description, location, starts_at, ends_at, category, capacity, state, flyer_path, flyer_width, flyer_height, cover_path, cover_width, cover_height, checkin_open, checkin_reopened, checkin_is_open";
 
 export type OfficerEventWithCount = OfficerEvent & { attendance: { count: number }[]; event_rsvps: { count: number }[] };
 
@@ -49,6 +49,25 @@ export async function getAttendees(eventId: string) {
     .returns<AttendeeRow[]>();
   if (error) console.error("Failed to load attendance", error.message);
   return data ?? [];
+}
+
+export type AuditRow = {
+  id: number;
+  at: string;
+  action: "checkin_removed" | "manual_entry_removed" | "raffle_win_skipped";
+  actor: string | null;
+  member: string | null;
+  uniqname: string | null;
+  reason: string | null;
+  wheel: string | null;
+};
+
+/** The event's removals, newest first. Owner only (owner_event_audit_log() refuses anyone else). */
+export async function getEventAuditLog(eventId: string): Promise<AuditRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("owner_event_audit_log", { p_event_id: eventId });
+  if (error) console.error("Failed to load the removal log", error.message);
+  return (data ?? []) as AuditRow[];
 }
 
 /** Totals for the dashboard summary cards (officer RLS: officers can count all rows). */

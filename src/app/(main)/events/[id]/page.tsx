@@ -27,9 +27,9 @@ export async function generateMetadata({ params }: PageProps<"/events/[id]">): P
   if (!event) return { title: "Event not found" };
   // Same cover as the event's card and page (cached lists).
   const lists = await getEventLists();
-  const listed = [...lists.upcoming, ...lists.past].find((e) => e.id === event.id);
+  const listed = [...lists.upcoming, ...lists.cancelled, ...lists.past].find((e) => e.id === event.id);
   const cover = listed ? listed.cover : coverFor(event);
-  const when = `${formatLongDate(event.starts_at)} · ${formatTimeRange(event.starts_at, event.ends_at)}`;
+  const when = `${event.state === "cancelled" ? "Cancelled · " : ""}${formatLongDate(event.starts_at)} · ${formatTimeRange(event.starts_at, event.ends_at)}`;
   return pageMetadata({
     title: event.title,
     description: `${when} · ${event.location || "Location TBA"}`,
@@ -87,7 +87,7 @@ async function EventDetails({ params }: { params: PageProps<"/events/[id]">["par
   // Same cover as the event's card: lists pick covers so neighbours differ, so
   // look the event up in its list (cached) and fall back to its own pick.
   const lists = await getEventLists();
-  const listed = [...lists.upcoming, ...lists.past].find((e) => e.id === event.id);
+  const listed = [...lists.upcoming, ...lists.cancelled, ...lists.past].find((e) => e.id === event.id);
   const cover = listed ? listed.cover : coverFor(event);
 
   // Building codes spelled out here ("CCCB 1420" -> Central Campus Classroom Building, Room 1420); cards keep the code.
@@ -130,6 +130,7 @@ async function EventDetails({ params }: { params: PageProps<"/events/[id]">["par
             </Suspense>
           </div>
           <h1 className="mt-3 text-3xl leading-tight text-fg sm:text-4xl">{event.title}</h1>
+          {event.state === "cancelled" && <p className="mt-3 text-lg font-semibold text-bad">This event is cancelled.</p>}
         </div>
 
         <dl className="mt-6 grid grid-cols-2 gap-3 lg:col-start-1">
@@ -147,7 +148,9 @@ async function EventDetails({ params }: { params: PageProps<"/events/[id]">["par
         </Suspense>
 
         {/* Checked-in members only (worked out in the browser); it shows nothing once the event is over. */}
-        <JoinGameIfCheckedIn eventId={event.id} startsAt={event.starts_at} endsAt={event.ends_at} className="mt-6 lg:col-start-1" />
+        {event.state === "active" && (
+          <JoinGameIfCheckedIn eventId={event.id} startsAt={event.starts_at} endsAt={event.ends_at} className="mt-6 lg:col-start-1" />
+        )}
 
         {flyer && (
           <section aria-labelledby="flyer-heading" className="mt-8 lg:col-start-2 lg:row-span-5 lg:row-start-1 lg:mt-8">
@@ -261,11 +264,11 @@ function CheckInButton({ status, primary }: { status: string; primary: boolean }
 /**
  * Under the details: RSVP is the yellow action until event day; from 2 hours
  * before the start until the end, "Check in" is, with RSVP next to it in
- * outline (one yellow button at a time). Nothing once the event is over.
+ * outline (one yellow button at a time). Nothing once the event is over or cancelled.
  */
 async function PrimaryActions({ event }: { event: PublicEvent }) {
   const status = await currentStatus(event);
-  if (status === "completed") return null;
+  if (status === "completed" || status === "cancelled") return null;
   const eventDay = await checkInTime(event);
   return (
     <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start lg:col-start-1" data-testid="primary-actions">
@@ -275,15 +278,16 @@ async function PrimaryActions({ event }: { event: PublicEvent }) {
   );
 }
 
-/** Check in (before event day), calendar buttons. Past events: subscribe only. */
+/** Check in (before event day), calendar buttons. Past and cancelled events: subscribe only. */
 async function EventActions({ event }: { event: PublicEvent }) {
   const status = await currentStatus(event);
-  const eventDay = status !== "completed" && (await checkInTime(event));
+  const over = status === "completed" || status === "cancelled";
+  const eventDay = !over && (await checkInTime(event));
   return (
     // Wraps to a second row when the buttons don't fit side by side (e.g. tablets).
     <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-      {status !== "completed" && !eventDay && <CheckInButton status={status} primary={false} />}
-      {status !== "completed" && <AddToCalendar event={event} full="phone" />}
+      {!over && !eventDay && <CheckInButton status={status} primary={false} />}
+      {!over && <AddToCalendar event={event} full="phone" />}
       <CalendarButton />
     </div>
   );

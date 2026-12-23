@@ -1,3 +1,4 @@
+import type { EventState } from "@/lib/types";
 import { CalendarCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -30,7 +31,7 @@ export default function ProfilePage() {
 
 type AttendanceRow = {
   checked_in_at: string;
-  events: { id: string; title: string; starts_at: string; category: string } | null;
+  events: { id: string; title: string; starts_at: string; category: string; state: EventState } | null;
 };
 
 async function ProfileContent() {
@@ -39,7 +40,7 @@ async function ProfileContent() {
   const [{ data }, avatar] = await Promise.all([
     supabase
     .from("attendance")
-    .select("checked_in_at, events(id, title, starts_at, category)")
+    .select("checked_in_at, events(id, title, starts_at, category, state)")
     .eq("user_id", profile.id)
     .order("checked_in_at", { ascending: false })
     .returns<AttendanceRow[]>(),
@@ -81,7 +82,16 @@ async function ProfileContent() {
           <ul className={`${card} divide-y divide-line/50`}>
             {attendance.map((a) => (
               <li key={a.checked_in_at + a.events?.id}>
-                {a.events ? (
+                {a.events?.state === "archived" ? (
+                  // Archived: still counts, but its page is no longer public.
+                  <span className="flex min-h-14 items-center justify-between gap-3 px-4 py-3">
+                    <span className="min-w-0">
+                      <CategoryBadge category={a.events.category} />
+                      <span className="mt-1 block truncate font-semibold text-fg">{a.events.title}</span>
+                    </span>
+                    <span className="shrink-0 text-sm text-fg-2">{formatDate(a.events.starts_at)}</span>
+                  </span>
+                ) : a.events ? (
                   <Link href={`/events/${a.events.id}`} className="flex min-h-14 items-center justify-between gap-3 px-4 py-3 hover:bg-white/[0.03]">
                     <span className="min-w-0">
                       <CategoryBadge category={a.events.category} />

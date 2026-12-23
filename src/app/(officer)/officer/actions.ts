@@ -17,6 +17,7 @@ import { cleanText, questionError } from "@/lib/live-questions";
 import { checkPoll, type PollDraft, type PollKind } from "@/lib/live-polls";
 import { officerName, shortName } from "@/lib/names";
 import { createClient } from "@/lib/supabase/server";
+import type { EventState } from "@/lib/types";
 import { fromClubInputValue } from "@/lib/time";
 
 // These checks give friendly errors. RLS and the SQL functions are the real gate.
@@ -140,9 +141,10 @@ export async function saveEvent(_prev: EventFormState, formData: FormData): Prom
   redirect(`/officer/events/${eventId}?saved=1`);
 }
 
-export async function deleteEvent(eventId: string) {
+/** Delete an event nobody attended. With attendance or raffle wins, the database refuses (cancel or archive it instead). */
+export async function deleteEvent(eventId: string): Promise<{ error?: string }> {
   await requireOfficerAction();
-  if (!isUuid(eventId)) return;
+  if (!isUuid(eventId)) return { error: "Unknown event." };
   const supabase = await createClient();
   const { data } = await supabase
     .from("events")
@@ -150,11 +152,28 @@ export async function deleteEvent(eventId: string) {
     .eq("id", eventId)
     .maybeSingle<{ flyer_path: string | null; cover_path: string | null }>();
   const { error } = await supabase.from("events").delete().eq("id", eventId);
-  if (!error && data?.flyer_path) await removeObject(supabase, data.flyer_path);
-  if (!error && data?.cover_path) await removeObject(supabase, data.cover_path);
+  if (error) {
+    if (error.code === "P0001") return { error: "This event has attendance or raffle wins, so it can't be deleted. Archive it instead." };
+    return { error: "Couldn't delete the event. Please try again." };
+  }
+  if (data?.flyer_path) await removeObject(supabase, data.flyer_path);
+  if (data?.cover_path) await removeObject(supabase, data.cover_path);
   updateTag("events");
   revalidatePath(`/events/${eventId}`);
   redirect("/officer");
+}
+
+/** Cancel, archive or restore an event. Its attendance stays as it is. */
+export async function setEventState(eventId: string, state: EventState): Promise<{ error?: string }> {
+  await requireOfficerAction();
+  if (!isUuid(eventId) || !["active", "cancelled", "archived"].includes(state)) return { error: "Unknown event." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("events").update({ state }).eq("id", eventId).select("id");
+  if (error || !data?.length) return { error: "Couldn't change the event. Please try again." };
+  updateTag("events");
+  revalidatePath(`/events/${eventId}`);
+  refresh();
+  return {};
 }
 
 export type CheckinFlags = { checkin_open: boolean; checkin_reopened: boolean; ends_at: string };
@@ -183,20 +202,6 @@ export async function regenerateCode(eventId: string): Promise<{ error?: string 
   const supabase = await createClient();
   const { error } = await supabase.rpc("regenerate_event_code", { p_event_id: eventId });
   if (error) return { error: "Couldn't make a new code. Please try again." };
-  refresh();
-  return {};
-}
-
-export async function removeAttendance(eventId: string, userId: string): Promise<{ error?: string }> {
-  await requireOfficerAction();
-  if (!isUuid(eventId) || !isUuid(userId)) return { error: "Unknown record." };
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("attendance")
-    .delete()
-    .eq("event_id", eventId)
-    .eq("user_id", userId);
-  if (error) return { error: "Couldn't remove that check-in." };
   refresh();
   return {};
 }
@@ -276,6 +281,22 @@ export async function ownerRemoveAttendance(eventId: string, userId: string): Pr
   const supabase = await createClient();
   const { error } = await supabase.rpc("owner_remove_attendance", { p_event_id: eventId, p_user_id: userId });
   if (error) return { error: manualAttendanceError(error, "Couldn't remove that entry. Please try again.") };
+  refresh();
+  return {};
+}
+
+/** Remove a real check-in (owner only), with a reason. The database checks both and logs it. */
+export async function removeCheckin(eventId: string, userId: string, reason: string): Promise<{ error?: string }> {
+  await requireOwnerAction();
+  if (!isUuid(eventId) || !isUuid(userId)) return { error: "Unknown record." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("owner_remove_checkin", { p_event_id: eventId, p_user_id: userId, p_reason: String(reason ?? "") });
+  if (error) {
+    if (error.code === "42501") return { error: "Only the owner can do this." };
+    if (error.code === "22023") return { error: "Give a reason (3 to 300 characters)." };
+    if (error.code === "P0002") return { error: "That check-in is already gone. Reload the page." };
+    return { error: "Couldn't remove that check-in. Please try again." };
+  }
   refresh();
   return {};
 }
