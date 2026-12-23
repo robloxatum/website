@@ -35,8 +35,8 @@ export const CodeInput = forwardRef<
                   : isActive
                     ? "border-maize shadow-[0_0_0_4px_rgb(240_196_19/0.2)]"
                     : char
-                      ? "border-fg-3/60"
-                      : "border-line"
+                      ? "border-fg-3"
+                      : "border-fg-3/70"
               } ${char ? "animate-pop" : ""}`}
             >
               {char || (isActive ? <span className="h-8 w-0.5 animate-pulse bg-maize" /> : null)}

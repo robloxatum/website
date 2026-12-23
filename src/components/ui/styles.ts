@@ -17,7 +17,7 @@ const variants: Record<ButtonVariant, string> = {
   secondary:
     "border border-line bg-white/[0.03] text-fg hover:border-fg-3/70 hover:bg-white/[0.07]",
   ghost: "text-fg-2 hover:bg-white/[0.06] hover:text-fg",
-  danger: "border border-bad/50 bg-bad/10 text-bad hover:bg-bad/20",
+  danger: "border border-bad/50 bg-bad/10 text-bad hover:bg-bad/20 hover:text-fg",
 };
 
 const sizes: Record<ButtonSize, string> = {
@@ -47,9 +47,9 @@ export const cardInteractive =
 /** Page container widths. */
 export const container = "mx-auto w-full max-w-6xl px-4 sm:px-6";
 
-/** Form controls. */
+/** Form controls. The border is 3:1+ against every surface (WCAG 1.4.11), so the box itself is visible. */
 export const field =
-  "box-border block w-full min-w-0 max-w-full min-h-12 rounded-[10px] border border-line bg-bg-2 px-4 py-3 text-base text-fg " +
+  "box-border block w-full min-w-0 max-w-full min-h-12 rounded-[10px] border border-fg-3/70 bg-bg-2 px-4 py-3 text-base text-fg " +
   "placeholder:text-fg-3/70 transition-[border-color,box-shadow] duration-150 " +
   "focus:border-maize focus:outline-none focus:ring-3 focus:ring-maize/25 disabled:opacity-60";
 export const label = "mb-1.5 block text-sm font-semibold text-fg";

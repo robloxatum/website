@@ -178,6 +178,7 @@ function OpenQuestion({ eventId, question, onChanged }: { eventId: string; quest
             <DeleteQuestion question={question} onDeleted={onChanged} />
             <button
               type="button"
+              aria-describedby={`q-${question.id}`}
               disabled={pending}
               onClick={() => {
                 setError(null);
@@ -233,7 +234,7 @@ function AnswerRow({ answer, onChanged }: { answer: Answer; onChanged: () => Pro
     <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
       <div className="min-w-0">
         {/* Plain text: React escapes it; never rendered as HTML. */}
-        <p className={`break-words ${answer.hidden ? "text-fg-3 line-through" : "font-semibold text-fg"}`}>{answer.text}</p>
+        <p id={`a-${answer.id}`} className={`break-words ${answer.hidden ? "text-fg-3 line-through" : "font-semibold text-fg"}`}>{answer.text}</p>
         {(answer.shown || answer.hidden) && (
           <p className="text-xs text-fg-3">
             {answer.shown && <span className="font-semibold text-ok">On the projector</span>}
@@ -243,13 +244,13 @@ function AnswerRow({ answer, onChanged }: { answer: Answer; onChanged: () => Pro
       </div>
       <span className="flex items-center gap-2">
         {!answer.shown && (
-          <button type="button" disabled={pending} onClick={() => set(true)} className={button({ size: "sm" })}>
+          <button type="button" aria-describedby={`a-${answer.id}`} disabled={pending} onClick={() => set(true)} className={button({ size: "sm" })}>
             <Eye aria-hidden="true" />
             Show
           </button>
         )}
         {!answer.hidden && (
-          <button type="button" disabled={pending} onClick={() => set(false)} className={button({ variant: "secondary", size: "sm" })}>
+          <button type="button" aria-describedby={`a-${answer.id}`} disabled={pending} onClick={() => set(false)} className={button({ variant: "secondary", size: "sm" })}>
             <EyeOff aria-hidden="true" />
             Hide
           </button>

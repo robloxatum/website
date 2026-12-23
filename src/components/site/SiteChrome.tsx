@@ -7,11 +7,13 @@ import { AnnouncementBanner } from "./AnnouncementBanner";
 import { MobileTabBar, SIGNED_OUT } from "./NavLinks";
 import { SiteFooter } from "./SiteFooter";
 import { SiteHeader } from "./SiteHeader";
+import { SkipLink } from "./SkipLink";
 
 /** Header, footer and the phone tab bar around a public/member page. */
 export function SiteChrome({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
+      <SkipLink />
       <SiteHeader />
       <Suspense fallback={null}>
         <Announcement />
@@ -19,7 +21,7 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
       <Suspense fallback={null}>
         <MemberInstallBar />
       </Suspense>
-      <main id="main" className="flex-1">{children}</main>
+      <main id="main" tabIndex={-1} className="flex-1 outline-none">{children}</main>
       <SiteFooter />
       {/* Signed-out tabs until the session is known, so signed-out visitors see no shift. */}
       <Suspense fallback={<MobileTabBar nav={SIGNED_OUT} />}>

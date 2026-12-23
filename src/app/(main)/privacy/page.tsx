@@ -14,7 +14,7 @@ export const metadata: Metadata = pageMetadata({
 });
 
 const CONTACT_EMAIL = CLUB_EMAIL;
-const linkClass = "font-semibold text-maize underline-offset-2 hover:underline";
+const linkClass = "font-semibold text-maize underline underline-offset-2";
 
 function Section({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
   return (
@@ -47,6 +47,13 @@ export default function PrivacyPage() {
               we note that, and who added it.
             </li>
             <li>Raffle draws you&apos;re part of. The raffle screen shows only your first name and last initial.</li>
+            <li>
+              Your live-question answers and poll votes. They&apos;re anonymous on the site: no one sees who answered or
+              how you voted. We only keep who took part so each person answers once.
+            </li>
+            <li>Which team you&apos;re on at an event, and whether an officer added your attendance by hand.</li>
+            <li>Your device&apos;s notification address, if you turn on notifications.</li>
+            <li>Short-term security records, like wrong check-in codes, to stop abuse.</li>
           </ul>
         </Section>
 
@@ -58,6 +65,9 @@ export default function PrivacyPage() {
             <li>
               <span className="font-semibold text-fg">Officers:</span> members&apos; names, emails, uniqnames, Roblox
               usernames, check-ins, RSVPs and raffle winners. They can export these for club records.
+            </li>
+            <li>
+              <span className="font-semibold text-fg">Your teammates:</span> your first name and last initial.
             </li>
             <li>
               <span className="font-semibold text-fg">Everyone:</span> event details, and how many people came (only
@@ -84,7 +94,7 @@ export default function PrivacyPage() {
             <Link href="/profile" className={linkClass}>
               profile
             </Link>{" "}
-            at any time. To delete your account, email{" "}
+            at any time. To delete your account, use Delete my account on your profile, or email{" "}
             <a href={`mailto:${CONTACT_EMAIL}`} className={linkClass}>
               {CONTACT_EMAIL}
             </a>{" "}

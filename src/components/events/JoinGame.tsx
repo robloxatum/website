@@ -62,6 +62,7 @@ function SingleServer({ server }: { server: GameServer }) {
       <a href={server.url} target="_blank" rel="noopener noreferrer" className={button({ size: "lg", full: true, className: "animate-pop" })}>
         <Gamepad2 aria-hidden="true" />
         Join the game
+        <span className="sr-only">(opens in a new tab)</span>
       </a>
       <p className="text-center text-sm text-fg-2">{server.label}</p>
     </>
@@ -71,7 +72,6 @@ function SingleServer({ server }: { server: GameServer }) {
 function FullButton({ label }: { label: string }) {
   return (
     <p
-      aria-disabled="true"
       className="flex min-h-13 w-full items-center justify-center gap-2 rounded-[10px] border border-line bg-white/[0.03] px-6 font-semibold text-fg-3"
     >
       <Ban aria-hidden="true" className="size-[1.15em]" />
@@ -89,7 +89,7 @@ function ServerList({ servers, suggestedId }: { servers: GameServer[]; suggested
         const suggested = s.id === suggestedId;
         if (s.is_full) {
           return (
-            <li key={s.id} className="flex min-h-14 items-center gap-3 rounded-xl border border-line/70 bg-bg-2/40 px-4 py-2.5 opacity-70">
+            <li key={s.id} className="flex min-h-14 items-center gap-3 rounded-xl border border-line/70 bg-bg-2/40 px-4 py-2.5">
               <Ban aria-hidden="true" className="size-5 shrink-0 text-fg-3" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-semibold text-fg-2">{s.label}</span>

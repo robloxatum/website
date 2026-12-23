@@ -11,14 +11,14 @@ describe("robots.txt", () => {
     assert.equal(rules.userAgent, "*");
     assert.equal(rules.allow, "/");
     for (const p of ["/officer", "/profile", "/welcome", "/checkin", "/play", "/auth/", "/api/"]) assert.ok(rules.disallow.includes(p), p);
-    for (const p of ["/", "/events", "/about", "/join", "/links", "/privacy", "/go/"]) {
+    for (const p of ["/", "/events", "/about", "/join", "/links", "/privacy", "/terms", "/go/"]) {
       assert.ok(!rules.disallow.some((d) => p.startsWith(d)), `${p} stays indexable`);
     }
   });
 
   it("covers every signed-in page folder", () => {
     // Folders under (main) that aren't public must be listed (a new one fails here until it's decided).
-    const PUBLIC = new Set(["about", "events", "install", "join", "links", "privacy"]);
+    const PUBLIC = new Set(["about", "events", "install", "join", "links", "privacy", "terms"]);
     const folders = readdirSync(new URL("../src/app/(main)", import.meta.url), { withFileTypes: true })
       .filter((d) => d.isDirectory())
       .map((d) => d.name);

@@ -271,7 +271,7 @@ function ChangeBadge({ change }: { change: number | null }) {
   if (pct === 0) return <span className={`${pill} bg-white/[0.06] text-fg-2`}>0%<span className="sr-only"> change</span></span>;
   const up = pct > 0;
   return (
-    <span className={`${pill} ${up ? "bg-ok/15 text-ok" : "bg-bad/15 text-bad"}`}>
+    <span className={`${pill} ${up ? "bg-ok/15 text-ok" : "bg-bad/10 text-bad"}`}>
       <span aria-hidden="true">{up ? "▲" : "▼"}</span>
       <span className="sr-only">{up ? "Up" : "Down"} </span>
       {formatChange(Math.abs(change)).replace("+", "")}

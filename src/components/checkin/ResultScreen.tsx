@@ -5,7 +5,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { EventCover } from "@/components/art/Art";
 import { Cube } from "@/components/art/Cubes";
 import { AddToCalendar } from "@/components/events/AddToCalendar";
@@ -83,7 +83,10 @@ function Burst() {
   );
 }
 
-/** Full-screen result after a check-in attempt. */
+/**
+ * Full-screen result after a check-in attempt. A native modal <dialog>: Tab
+ * can't wander onto the page hidden behind it, and Esc goes back to the code.
+ */
 export function ResultScreen({
   result,
   firstName,
@@ -97,18 +100,30 @@ export function ResultScreen({
   const t = toneStyles[s.tone];
   const Icon = s.icon;
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   // Read the clock once, when the result appears: no "Add to calendar" for an event that's over.
   const [eventOver] = useState(() => !!result.event && new Date(result.event.ends_at).getTime() <= Date.now());
 
-  // Move focus to the result so screen readers announce it and keyboard users land here.
-  useEffect(() => headingRef.current?.focus(), []);
+  // Open before paint, and move focus to the result so screen readers announce
+  // it and keyboard users land here. Closed on the way out: Next keeps visited
+  // pages mounted but hidden, and an open modal would make the next page inert.
+  useLayoutEffect(() => {
+    const d = dialog.current;
+    if (d && !d.open) d.showModal();
+    headingRef.current?.focus();
+    return () => d?.close();
+  }, []);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialog}
       aria-labelledby="checkin-result-title"
-      className={`fixed inset-0 z-50 flex flex-col overflow-y-auto bg-linear-to-b ${t.bg} px-5 pt-[max(env(safe-area-inset-top),2rem)] pb-[max(env(safe-area-inset-bottom),1.5rem)]`}
+      onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault(); // handled here so React state stays in step
+        onRetry();
+      }}
+      className={`fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none flex-col text-fg open:flex overflow-y-auto bg-linear-to-b ${t.bg} px-5 pt-[max(env(safe-area-inset-top),2rem)] pb-[max(env(safe-area-inset-bottom),1.5rem)]`}
     >
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col">
         {result.event && <div className="animate-rise"><CheckinEventCard event={result.event} /></div>}
@@ -160,6 +175,6 @@ export function ResultScreen({
           </Link>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

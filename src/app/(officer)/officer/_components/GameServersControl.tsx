@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Ban, CircleCheck, Gamepad2, Pencil, Plus, Trash2, X
 import { useId, useState, useTransition } from "react";
 import { button, field, label as labelStyle } from "@/components/ui/styles";
 import { GAME_LABEL_MAX, GAME_LINK_MAX, GAME_SERVERS_MAX, defaultServerLabel, type GameServer } from "@/lib/game-links";
+import { useFocusBack } from "@/lib/use-focus-back";
 import { addGameServer, moveGameServer, removeGameServer, setGameServerFull, updateGameServer } from "../actions";
 
 type Result = Promise<{ error?: string }>;
@@ -27,6 +28,7 @@ export function GameServersControl(
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const addButton = useFocusBack(adding);
 
   const servers = props.onProjector ? null : props.servers;
   const live = props.onProjector ? (props.summary?.live ?? 0) : props.servers.length;
@@ -48,6 +50,7 @@ export function GameServersControl(
         <StatusPill live={live} full={full} />
         {!adding && !atMax && (
           <button
+            ref={addButton}
             type="button"
             onClick={() => {
               setAdding(true);
@@ -231,6 +234,7 @@ function ServerForm({
           id={`${id}-url`}
           name="url"
           required
+          autoFocus
           maxLength={GAME_LINK_MAX + 20}
           inputMode="url"
           autoComplete="off"

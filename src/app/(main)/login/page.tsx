@@ -7,7 +7,7 @@ import { BrandIcon } from "@/components/Logo";
 import { Alert } from "@/components/ui/Alert";
 import { Skeleton } from "@/components/ui/Primitives";
 import { card, container } from "@/components/ui/styles";
-import { getUser } from "@/lib/auth";
+import { getProfile } from "@/lib/auth";
 import { safeNext } from "@/lib/safe-next";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -42,12 +42,20 @@ async function LoginPanel({ searchParams }: { searchParams: PageProps<"/login">[
   const next = safeNext(typeof params.next === "string" ? params.next : null);
   const error = typeof params.error === "string" ? errors[params.error] : undefined;
 
-  if (await getUser()) redirect(next);
+  // A profile, not just a session: after an account is deleted, its other
+  // devices hold a valid session for up to an hour, and would bounce between
+  // here and `next` forever.
+  if (await getProfile()) redirect(next);
 
   const checkingIn = next.startsWith("/checkin");
 
   return (
     <div className="space-y-4">
+      {params.deleted === "1" && (
+        <Alert tone="success" title="Your account is deleted">
+          Your profile and personal data are gone. Signing in again starts a new account.
+        </Alert>
+      )}
       {error && (
         <Alert tone="error" title={error.title}>
           {error.body}
@@ -62,7 +70,7 @@ async function LoginPanel({ searchParams }: { searchParams: PageProps<"/login">[
         <p className="text-sm text-fg-2">
           Only @umich.edu accounts can sign in. We store your name, uniqname, optional nickname and Roblox username,
           and the events you check in to or RSVP for.{" "}
-          <Link href="/privacy" className="font-semibold text-maize hover:underline">
+          <Link href="/privacy" className="font-semibold text-maize underline underline-offset-2">
             Privacy
           </Link>
         </p>

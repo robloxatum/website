@@ -33,7 +33,7 @@ export function ActionButton({
           });
         }}
       >
-        {pending ? "…" : children}
+        {pending ? "Working…" : children}
       </button>
       {error && (
         <span role="alert" className="max-w-64 text-xs font-semibold text-bad">

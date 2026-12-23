@@ -2921,11 +2921,11 @@ do $$ begin
 end $$;
 reset role;
 
--- A member's account deleted: their answer stays, with no sender.
+-- A member's account deleted: their answer goes too (20261223000000).
 delete from auth.users where id = '00000000-0000-0000-0000-0000000000d3';
 do $$ begin
-  assert exists (select 1 from public.question_answers where text = '<b>Racing</b> & stuff' and sender_id is null),
-    'questions: answers stay (anonymous) when a member is deleted';
+  assert not exists (select 1 from public.question_answers where text = '<b>Racing</b> & stuff'),
+    'questions: a member''s answers are deleted with their account';
 end $$;
 
 -- Deleting questions: officers only; the answers go with it; an open question
@@ -2959,8 +2959,8 @@ reset role;
 do $$ begin
   assert (select count(*) from public.question_answers where question_id = current_setting('test.q2')::uuid) = 1,
     'questions: setup: the open question has an answer';
-  assert (select count(*) from public.question_answers where question_id = current_setting('test.q1')::uuid) = 2,
-    'questions: setup: the closed question has two answers';
+  assert (select count(*) from public.question_answers where question_id = current_setting('test.q1')::uuid) = 1,
+    'questions: setup: the closed question has one answer left (the deleted member''s went with them)';
 end $$;
 
 select set_config('request.jwt.claims',
@@ -4855,6 +4855,208 @@ end $$;
 drop function pg_temp.cap_sizes(uuid);
 drop function pg_temp.cap_officers(uuid);
 drop function pg_temp.cap_team(uuid, int);
+
+-------------------------------------------------------------------------------
+-- Delete my account: the member and everything about them goes; other people's
+-- data stays; poll totals still add up; the owner is refused.
+--   901 the member who leaves, 902 a bystander, 903 an officer who leaves
+-------------------------------------------------------------------------------
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-000000000901', 'leaver901@umich.edu'),
+  ('00000000-0000-0000-0000-000000000902', 'stays902@umich.edu'),
+  ('00000000-0000-0000-0000-000000000903', 'exofficer903@umich.edu');
+insert into auth.identities (user_id, provider, provider_id, identity_data)
+select u.id, 'google', u.id::text, jsonb_build_object('email', u.email, 'full_name', 'Test ' || split_part(u.email, '@', 1))
+  from auth.users u where u.email in ('leaver901@umich.edu', 'stays902@umich.edu', 'exofficer903@umich.edu');
+update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-000000000903';
+
+-- Rows anywhere (public, private, auth) that still mention this text.
+create function pg_temp.mentions(p_text text) returns text[] language plpgsql as $$
+declare r record; n int; v_out text[] := '{}';
+begin
+  for r in select format('%I.%I', table_schema, table_name) as t from information_schema.tables
+            where table_schema in ('public', 'private', 'auth') and table_type = 'BASE TABLE' loop
+    execute format('select count(*) from %s x where x::text ilike %L', r.t, '%' || p_text || '%') into n;
+    if n > 0 then v_out := v_out || (r.t || ':' || n); end if;
+  end loop;
+  return v_out;
+end $$;
+
+do $$
+declare
+  v_event uuid; v_wheel uuid; v_question uuid; v_poll uuid; v_option uuid; v_team uuid; u uuid;
+  c_officer constant uuid := '00000000-0000-0000-0000-000000000903';
+begin
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.events (title, starts_at, ends_at, created_by)
+  values ('Leaving party', now() - interval '1 hour', now() + interval '1 hour', c_officer) returning id into v_event;
+  insert into public.raffle_wheels (event_id, name, created_by) values (v_event, 'Prize', c_officer) returning id into v_wheel;
+  insert into public.event_questions (event_id, text, created_by) values (v_event, 'Best game?', c_officer) returning id into v_question;
+  insert into public.event_polls (event_id, question, kind, created_by) values (v_event, 'Which?', 'single', c_officer) returning id into v_poll;
+  insert into public.event_poll_options (poll_id, position, text) values (v_poll, 1, 'A') returning id into v_option;
+  insert into public.event_teams (event_id, position, name, color) values (v_event, 0, 'Red', '#ff0000') returning id into v_team;
+  foreach u in array array['00000000-0000-0000-0000-000000000901', '00000000-0000-0000-0000-000000000902']::uuid[] loop
+    insert into public.event_rsvps (event_id, user_id) values (v_event, u);
+    insert into public.attendance (event_id, user_id, is_manual, added_by) values (v_event, u, true, c_officer);
+    insert into public.event_team_members (event_id, user_id, team_id) values (v_event, u, v_team);
+    insert into public.raffle_draws (wheel_id, winner_user_id, drawn_by) values (v_wheel, u, c_officer);
+    insert into public.question_answers (question_id, sender_id, text) values (v_question, u, 'answer');
+    insert into public.poll_voters (poll_id, user_id) values (v_poll, u);
+    insert into public.poll_votes (poll_id, option_id) values (v_poll, v_option);
+    insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
+    select u, 'https://fcm.googleapis.com/fcm/send/' || u, repeat('A', 87), repeat('A', 22);
+    insert into private.checkin_failures (user_id) values (u);
+    insert into private.roblox_lookups (user_id) values (u);
+    insert into private.rsvp_changes (user_id) values (u);
+    insert into auth.flow_state (id, user_id) values (gen_random_uuid(), u);
+    insert into auth.audit_log_entries (id, payload)
+    select gen_random_uuid(), json_build_object('actor_id', u, 'actor_username', x.email, 'action', 'login')
+      from auth.users x where x.id = u;
+  end loop;
+  perform set_config('test.d_event', v_event::text, true);
+  perform set_config('test.d_poll', v_poll::text, true);
+  perform set_config('test.d_before', array_to_string(pg_temp.mentions('0000000902'), ' '), true);
+end $$;
+
+-- Nobody signed in; and the owner: refused.
+do $$ begin
+  assert not has_function_privilege('anon', 'public.delete_my_account()', 'execute'), 'delete account: not for signed-out callers';
+  assert not has_table_privilege('authenticated', 'private.rsvp_changes', 'select'), 'rsvp limit: members cannot read the log';
+end $$;
+select set_config('request.jwt.claims', '{"role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  perform public.delete_my_account();
+  raise exception 'FAIL: deleted with nobody signed in';
+exception when insufficient_privilege then null; end $$;
+reset role;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-00000000000a","email":"officer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  begin
+    perform public.delete_my_account();
+    raise exception 'FAIL: the owner deleted themselves';
+  exception when raise_exception then
+    assert sqlerrm = 'The owner can''t delete their account here', 'delete account: the owner is refused, got: ' || sqlerrm;
+  end;
+end $$;
+reset role;
+do $$ begin
+  assert exists (select 1 from auth.users where id = '00000000-0000-0000-0000-00000000000a'), 'delete account: the owner is still there';
+end $$;
+
+-- The member leaves.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-000000000901","email":"leaver901@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+select public.delete_my_account();
+do $$ begin
+  -- The old session token still works for a while, but reaches nothing.
+  assert (select count(*) from public.profiles) = 0, 'delete account: the old token reads no profile';
+  assert public.check_in('ABCDE') ->> 'status' = 'no_profile', 'delete account: the old token cannot check in';
+end $$;
+reset role;
+do $$ begin
+  assert pg_temp.mentions('0000000901') = '{}', 'delete account: their id is gone everywhere, still in ' || pg_temp.mentions('0000000901')::text;
+  assert pg_temp.mentions('leaver901') = '{}', 'delete account: their email and name are gone everywhere, still in ' || pg_temp.mentions('leaver901')::text;
+  assert array_to_string(pg_temp.mentions('0000000902'), ' ') = current_setting('test.d_before'), 'delete account: nobody else''s data changed';
+  assert (select count(*) from public.question_answers a join public.event_questions q on q.id = a.question_id
+           where q.event_id = current_setting('test.d_event')::uuid) = 1, 'delete account: their answer is deleted, not just unsigned';
+end $$;
+
+-- What officers see afterwards: attendance drops by one; the poll still adds up.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-00000000000a","email":"officer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare v_event jsonb;
+begin
+  assert (select votes = 2 and voters = 2 from public.event_poll_results(current_setting('test.d_poll')::uuid)),
+    'delete account: poll votes and voters still match';
+  select e into v_event from jsonb_array_elements(public.officer_analytics(null, null) -> 'events') e
+   where e ->> 'id' = current_setting('test.d_event');
+  assert (v_event ->> 'checkins')::int = 1 and (v_event ->> 'rsvps')::int = 1,
+    'delete account: event totals count only people who still have an account';
+end $$;
+reset role;
+
+-- An officer leaves: what they made stays, without them.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-000000000903","email":"exofficer903@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+select public.delete_my_account();
+reset role;
+do $$ begin
+  assert pg_temp.mentions('0000000903') = '{}' and pg_temp.mentions('exofficer903') = '{}', 'delete account: an officer is gone everywhere too';
+  assert (select created_by is null from public.events where id = current_setting('test.d_event')::uuid), 'delete account: their event stays';
+  assert (select count(*) from public.attendance where event_id = current_setting('test.d_event')::uuid and is_manual) = 1,
+    'delete account: attendance they added for others stays';
+end $$;
+drop function pg_temp.mentions(text);
+
+-------------------------------------------------------------------------------
+-- RSVP rate limit: 20 changes per 10 minutes, per member
+-------------------------------------------------------------------------------
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-000000000902","email":"stays902@umich.edu","role":"authenticated"}', true);
+delete from private.rsvp_changes where user_id = '00000000-0000-0000-0000-000000000902';
+set local role authenticated;
+do $$
+declare v_event uuid := current_setting('test.d_event')::uuid;
+begin
+  -- Going since the setup above: 20 changes end where they started.
+  for i in 1..10 loop
+    delete from public.event_rsvps where event_id = v_event;
+    insert into public.event_rsvps (event_id) values (v_event);
+  end loop;
+  begin
+    delete from public.event_rsvps where event_id = v_event;
+    raise exception 'FAIL: 21st RSVP change accepted';
+  exception when raise_exception then
+    assert sqlerrm = 'rate_limited', 'rsvp limit: the 21st change is refused, got: ' || sqlerrm;
+  end;
+  assert (select count(*) from public.event_rsvps where event_id = v_event) = 1, 'rsvp limit: the RSVP is unchanged';
+end $$;
+reset role;
+
+-- Someone else isn't affected.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-00000000000b","email":"member@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+insert into public.event_rsvps (event_id) values (current_setting('test.d_event')::uuid);
+reset role;
+
+-- Ten minutes later they can change it again.
+update private.rsvp_changes set changed_at = now() - interval '11 minutes' where user_id = '00000000-0000-0000-0000-000000000902';
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-000000000902","email":"stays902@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+delete from public.event_rsvps where event_id = current_setting('test.d_event')::uuid;
+insert into public.event_rsvps (event_id) values (current_setting('test.d_event')::uuid);
+reset role;
+do $$ begin
+  assert (select count(*) from private.rsvp_changes where user_id = '00000000-0000-0000-0000-000000000902') = 2,
+    'rsvp limit: old times are cleared';
+end $$;
+
+-- At the limit, deleting the event or the account still works (cascades don't count).
+insert into private.rsvp_changes (user_id) select '00000000-0000-0000-0000-000000000902' from generate_series(1, 20);
+set local role authenticated;
+select public.delete_my_account();
+reset role;
+insert into private.rsvp_changes (user_id) select '00000000-0000-0000-0000-00000000000a' from generate_series(1, 20);
+insert into public.event_rsvps (event_id, user_id) select current_setting('test.d_event')::uuid, '00000000-0000-0000-0000-00000000000a'
+  where set_config('request.jwt.claims', '', true) is not null;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-00000000000a","email":"officer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+delete from public.events where id = current_setting('test.d_event')::uuid;
+reset role;
+do $$ begin
+  assert not exists (select 1 from auth.users where id = '00000000-0000-0000-0000-000000000902'), 'rsvp limit: never blocks deleting an account';
+  assert not exists (select 1 from public.event_rsvps where event_id = current_setting('test.d_event')::uuid), 'rsvp limit: never blocks deleting an event';
+end $$;
 
 select 'ALL SECURITY TESTS PASSED' as result;
 

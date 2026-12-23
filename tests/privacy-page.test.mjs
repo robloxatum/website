@@ -25,26 +25,27 @@ function tables() {
   return [...live].sort();
 }
 
-/**
- * Table → phrases the privacy page must contain, null for "no personal data",
- * or NOT_LISTED: holds member data the page doesn't list, by the owner's choice.
- */
-const NOT_LISTED = "not listed on the page (owner's choice, 2026-12-06)";
+/** Table → phrases the privacy page must contain, or null for "no member data". */
 const COVERED = {
   "public.profiles": ["Your name, umich.edu email and uniqname (from Google)", "Your nickname and Roblox username", "Roblox user ID"],
-  "public.attendance": ["checked in to", "marks you as attended by hand, we note that, and who added it"],
+  "public.attendance": [
+    "checked in to",
+    "marks you as attended by hand, we note that, and who added it",
+    "whether an officer added your attendance by hand",
+  ],
   "public.event_rsvps": ["Which events you RSVP'd to"],
   "public.raffle_draws": ["Raffle draws you're part of", "only your first name and last initial"],
-  // Member data the page doesn't list.
-  "public.question_answers": NOT_LISTED, // answers, with who sent them (never shown)
-  "public.poll_voters": NOT_LISTED, // who voted in a poll (never shown; no picks)
-  "public.poll_votes": NOT_LISTED, // poll picks (no voter; counts only to officers)
-  "public.event_team_members": NOT_LISTED, // which team a member is on (teammates and the projector see "First L.")
-  "public.event_teams": NOT_LISTED, // an event's teams and their private server links
-  "public.event_team_settings": NOT_LISTED, // an event's team settings
-  "public.push_subscriptions": NOT_LISTED, // device notification addresses
-  "private.checkin_failures": NOT_LISTED, // times of wrong check-in codes
-  "private.roblox_lookups": NOT_LISTED, // times of Roblox username changes
+  "public.question_answers": ["Your live-question answers", "no one sees who answered or how you voted"],
+  "public.poll_voters": ["We only keep who took part so each person answers once"],
+  "public.poll_votes": ["poll votes. They're anonymous on the site"],
+  "public.event_team_members": ["Which team you're on at an event", "Your teammates:</span> your first name and last initial"],
+  "public.push_subscriptions": ["Your device's notification address, if you turn on notifications"],
+  "private.checkin_failures": ["Short-term security records, like wrong check-in codes, to stop abuse"],
+  "private.roblox_lookups": ["Short-term security records"], // times of Roblox username changes
+  "private.rsvp_changes": ["Short-term security records"], // times of RSVP changes
+  // An event's teams (names, colors, server links) and settings: no members in them.
+  "public.event_teams": null,
+  "public.event_team_settings": null,
   // Only which officer made or changed something (created_by / updated_by), not
   // member data. The short page (2026-12-06) doesn't list officer records.
   "public.events": null,
@@ -69,7 +70,6 @@ describe("privacy page", () => {
   it("covers every table in the database", () => {
     for (const t of tables()) {
       assert.ok(t in COVERED, `${t} is new: add what it stores to the privacy page and to COVERED here`);
-      if (COVERED[t] === NOT_LISTED) continue;
       for (const phrase of COVERED[t] ?? []) assert.ok(page.includes(phrase), `${t}: the page says "${phrase}"`);
     }
   });
@@ -82,7 +82,7 @@ describe("privacy page", () => {
       "Supabase (database and sign-in) and Vercel",
       "Our cookies only keep you signed in",
       "while the club needs it for its records",
-      "To delete your account, email",
+      "To delete your account, use Delete my account on your profile, or email",
       "only when 10 or more did",
       "mailto:${CONTACT_EMAIL}",
       "from your umich.edu address",

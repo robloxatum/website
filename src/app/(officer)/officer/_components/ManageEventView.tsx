@@ -190,7 +190,7 @@ export function ManageEventView({
                             action={ownerRemoveAttendance.bind(null, event.id, a.user_id)}
                             confirmText={`Remove the manual entry for ${a.profiles ? officerName(a.profiles) : "this member"}?`}
                           >
-                            Remove
+                            Remove<span className="sr-only"> {a.profiles ? officerName(a.profiles) : "this member"}</span>
                           </ActionButton>
                         )
                       ) : (
@@ -198,7 +198,7 @@ export function ManageEventView({
                           action={removeAttendance.bind(null, event.id, a.user_id)}
                           confirmText={`Remove ${a.profiles ? officerName(a.profiles) : "this member"}'s check-in?`}
                         >
-                          Remove
+                          Remove<span className="sr-only"> {a.profiles ? officerName(a.profiles) : "this member"}</span>
                         </ActionButton>
                       )}
                     </td>

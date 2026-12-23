@@ -4,6 +4,7 @@ import { Pencil, Trash2 } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 import { button, field } from "@/components/ui/styles";
 import { WHEEL_NAME_MAX } from "@/lib/raffle";
+import { useFocusBack } from "@/lib/use-focus-back";
 import { deleteRaffleWheel, renameRaffleWheel } from "../actions";
 
 /** Rename a wheel, or delete it while nobody has won it (the database refuses otherwise). */
@@ -12,6 +13,7 @@ export function RaffleWheelActions({ wheelId, name }: { wheelId: string; name: s
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const id = useId();
+  const renameButton = useFocusBack(renaming);
 
   function run(action: () => Promise<{ error?: string }>, done?: () => void) {
     setError(null);
@@ -63,6 +65,7 @@ export function RaffleWheelActions({ wheelId, name }: { wheelId: string; name: s
       ) : (
         <div className="flex flex-wrap gap-2">
           <button
+            ref={renameButton}
             type="button"
             onClick={() => setRenaming(true)}
             className={button({ variant: "secondary", size: "sm" })}

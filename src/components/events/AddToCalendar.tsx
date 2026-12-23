@@ -41,6 +41,7 @@ export function AddToCalendar({
   // there is above; then it opens upward.
   const [up, setUp] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
   // Absolute link for the calendar entry's details. The menu only renders after
@@ -69,7 +70,12 @@ export function AddToCalendar({
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => !wrapRef.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault(); // only this menu, not a dialog it's in
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
     return () => {
@@ -84,6 +90,7 @@ export function AddToCalendar({
   return (
     <div ref={wrapRef} className={`relative ${full === "phone" ? "w-full sm:w-auto" : full ? "w-full" : ""}`}>
       <button
+        ref={buttonRef}
         type="button"
         aria-expanded={open}
         aria-controls={menuId}

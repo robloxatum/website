@@ -125,3 +125,24 @@ export async function saveProfile(
   refresh(); // the header shows the new avatar and nickname
   return { saved: true, notice };
 }
+
+/**
+ * Delete my account: public.delete_my_account() deletes the caller's sign-in
+ * account and, with it, everything about them (the migration lists what). It
+ * takes no arguments, so it can only ever delete the caller; the owner is
+ * refused there.
+ */
+export async function deleteAccount(): Promise<{ error: string }> {
+  if (!(await getUser())) redirect("/login");
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("delete_my_account");
+  if (error) {
+    // P0001: our own message (the owner).
+    if (error.code === "P0001") return { error: `${error.message}.` };
+    console.error("Couldn't delete an account", error.code, error.message);
+    return { error: "Couldn't delete your account. Please try again, or email us." };
+  }
+  // The session is already gone from the database; this clears the cookie.
+  await supabase.auth.signOut({ scope: "local" });
+  redirect("/login?deleted=1");
+}

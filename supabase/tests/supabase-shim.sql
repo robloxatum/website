@@ -35,6 +35,19 @@ create table auth.identities (
   unique (provider_id, provider)
 );
 
+-- Supabase Auth's log and unfinished sign-ins: no foreign key to auth.users.
+create table auth.audit_log_entries (
+  instance_id uuid,
+  id uuid primary key,
+  payload json,
+  created_at timestamptz,
+  ip_address varchar(64) not null default ''
+);
+create table auth.flow_state (
+  id uuid primary key,
+  user_id uuid
+);
+
 -- Supabase Auth (GoTrue) connects as supabase_auth_admin, which owns these.
 grant usage on schema auth to supabase_auth_admin;
 grant all on auth.users, auth.identities to supabase_auth_admin;
