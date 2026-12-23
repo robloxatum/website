@@ -3,6 +3,7 @@
 import { Search, UserPlus } from "lucide-react";
 import { useEffect, useId, useState, useTransition } from "react";
 import { button, card, field, label } from "@/components/ui/styles";
+import { useFocusBack } from "@/lib/use-focus-back";
 import { type MemberMatch, ownerAddAttendance, searchMembersForAttendance } from "../actions";
 
 /**
@@ -20,6 +21,7 @@ export function AddAttendee({ eventId, eventTitle }: { eventId: string; eventTit
   const [searching, startSearch] = useTransition();
   const [saving, startSave] = useTransition();
   const id = useId();
+  const openButton = useFocusBack(open);
 
   // Search as they type (after a short pause).
   useEffect(() => {
@@ -67,6 +69,7 @@ export function AddAttendee({ eventId, eventTitle }: { eventId: string; eventTit
       {!open && (
         <div className="flex flex-wrap items-center gap-3">
           <button
+            ref={openButton}
             type="button"
             className={button({ variant: "secondary", size: "sm" })}
             onClick={() => {
@@ -98,7 +101,7 @@ export function AddAttendee({ eventId, eventTitle }: { eventId: string; eventTit
                 Mark {picked.short} as attended {eventTitle}?
               </p>
               <div className="flex flex-wrap gap-3">
-                <button type="button" className={button({ size: "sm" })} disabled={saving} onClick={() => confirm(picked)}>
+                <button type="button" className={button({ size: "sm" })} disabled={saving} autoFocus onClick={() => confirm(picked)}>
                   {saving ? "Saving…" : "Mark attended"}
                 </button>
                 <button type="button" className={button({ variant: "secondary", size: "sm" })} disabled={saving} onClick={() => setPicked(null)}>

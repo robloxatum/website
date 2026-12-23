@@ -109,7 +109,7 @@ export function CheckinClient({ initialCode, firstName }: { initialCode: string;
           invalid={hasBadLetter}
           describedBy="code-help"
         />
-        <p id="code-help" className={`text-center text-sm ${hasBadLetter ? "font-semibold text-bad" : "text-fg-2"}`}>
+        <p id="code-help" aria-live="polite" className={`text-center text-sm ${hasBadLetter ? "font-semibold text-bad" : "text-fg-2"}`}>
           {hasBadLetter
             ? "Codes never use the letters I or O. Check the screen again."
             : "It's on the screen at the front of the room."}

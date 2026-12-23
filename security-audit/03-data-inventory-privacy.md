@@ -6,6 +6,7 @@ Built from the migrations (columns listed from the local DB, which runs the same
 
 | Data | Where (table.column) | Source | Who can read it | Kept until | Deleted with the account? |
 |---|---|---|---|---|---|
+| Account deleted | `profiles.deactivated_at`, `auth.users.banned_until` | `owner_delete_account()` | officers | kept with the attendance record | no: name, uniqname, email and attendance are kept for university verification |
 | U-M email | `auth.users.email` (Supabase Auth); repeated in exports as `uniqname@umich.edu` | Google sign-in | Supabase project admins; officers see it as uniqname | account deletion | yes |
 | uniqname | `profiles.uniqname` | email local part | the member, officers | account deletion | yes (cascade) |
 | Full name | `profiles.full_name`; `auth.users.raw_user_meta_data` | Google | the member, officers | account deletion | yes |
@@ -18,6 +19,7 @@ Built from the migrations (columns listed from the local DB, which runs the same
 | RSVPs | `public.event_rsvps` | member | the member (own), officers | undo before end / deletion | yes |
 | Wrong check-in code times | `private.checkin_failures (user_id, attempted_at)` | `check_in()` | nobody through the API | rows > 1 day deleted **only on that member's next check-in** (L-2) | yes (cascade from `auth.users`) |
 | Roblox lookup times | `private.roblox_lookups (user_id, looked_up_at)` | `take_roblox_lookup()` | nobody through the API | rows > 1 min deleted on that member's next lookup (L-2: not on the privacy page) | yes |
+| RSVP change times | `private.rsvp_changes (user_id, changed_at)` | trigger on `event_rsvps` (20 changes per 10 min) | nobody through the API | rows > 10 min deleted on that member's next change | yes (`owner_delete_account()`) |
 | Push devices | `push_subscriptions (endpoint, p256dh, auth, prefs, times)` | member's browser | the member (own); the push sender (secret key) | member turns off / device gone (410) / deletion; max 10 | yes |
 | Who last edited site sections | `site_content_edits.updated_by` | officer | officers | overwritten / set null when the officer is deleted | set null |
 | Event author / game-link editor | `events.created_by`, `event_game_servers.updated_by`, `announcements.created_by` | app (officer-writable, I-9) | signed-in users can read `events.created_by` UUIDs; anon can't | set null on deletion | set null |
@@ -53,10 +55,10 @@ Built from the migrations (columns listed from the local DB, which runs the same
 |---|---|---|
 | See my data | profile page shows nickname, Roblox, attendance count/history; no full export for members | partly (UI) |
 | Fix my data | nickname, Roblox username on `/profile`; name comes from Google | yes (C-section) |
-| Delete my account | email the club; owner deletes the user in Supabase Dashboard → Authentication → Users. All rows cascade (FK list below) | yes: restore drill deleted users and every profile, check-in, RSVP and device row went with them |
+| Delete my account | email the club; the owner uses Delete account on the officers' member page (`owner_delete_account()`). Name, uniqname, email, attendance and raffle wins stay | yes (DB tests, e2e delete-account spec) |
 | Stop notifications | Profile → turn off; or sign out on that device | yes (e2e push spec) |
 
-Foreign keys (local DB): `profiles.id → auth.users` cascade; `attendance.user_id`, `event_rsvps.user_id`, `push_subscriptions.user_id → profiles` cascade; `private.checkin_failures`, `private.roblox_lookups → auth.users` cascade; `events.created_by`, `announcements.created_by`, `event_game_servers.updated_by`, `site_content_edits.updated_by → profiles` set null. So one dashboard deletion removes everything we hold about a member, except copies in exports, the Google Form/Sheet, and platform logs.
+Foreign keys (local DB): `profiles.id → auth.users` cascade; `attendance.user_id`, `event_rsvps.user_id`, `push_subscriptions.user_id → profiles` cascade; `private.checkin_failures`, `private.roblox_lookups → auth.users` cascade; `events.created_by`, `announcements.created_by`, `event_game_servers.updated_by`, `site_content_edits.updated_by → profiles` set null. **Don't delete users in the dashboard**: it would delete their attendance too. (As found in the audit: one dashboard deletion removes everything we hold about a member, except copies in exports, the Google Form/Sheet, and platform logs.)
 
 ## 5. Privacy page: suggested text changes (L-2) — applied 2026-11-27 except item 7 (response time, owner to decide)
 Replace or add (plain words, same style as the page):

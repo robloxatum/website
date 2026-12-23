@@ -1,5 +1,5 @@
 // 4. RSVP: toggle on/off; counts only in officer views; the CSV lists RSVP'd no-shows.
-import { checkInAs, createEvent, createUser, rsvpAs } from "./support/db";
+import { checkInAs, clientAs, createEvent, createUser, rsvpAs } from "./support/db";
 import { SEEDED } from "./support/db";
 import { expect, signIn, test } from "./support/fixtures";
 
@@ -60,4 +60,26 @@ test("RSVP counts show only to officers; the CSV includes RSVP'd no-shows", asyn
   await signIn(page, came, "/");
   const denied = await page.request.get(`/officer/events/${event.id}/attendance.csv`);
   expect(denied.status()).toBeGreaterThanOrEqual(400);
+});
+
+test("too many RSVP changes are refused with a clear message; other members aren't affected", async ({ page, pageErrors }) => {
+  const event = await createEvent({ startMin: 60 * 24 * 3, endMin: 60 * 24 * 3 + 120 });
+  const member = await createUser();
+  const asMember = await clientAs(member);
+  // 20 changes straight at the API (10 on, 10 off), like a script would.
+  for (let i = 0; i < 10; i++) {
+    expect((await asMember.from("event_rsvps").insert({ event_id: event.id, user_id: member.id })).error).toBeNull();
+    expect((await asMember.from("event_rsvps").delete().eq("event_id", event.id).eq("user_id", member.id)).error).toBeNull();
+  }
+  await signIn(page, member, `/events/${event.id}`);
+  const toggle = page.getByRole("button", { name: /I.m going|You.re going/ });
+  await toggle.click();
+  await expect(page.getByText("Too many changes. Try again in a few minutes.")).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  // The refused request is a 400, which the browser logs.
+  expect(pageErrors.length).toBeGreaterThan(0);
+  expect(pageErrors.every((e) => /status of 400/.test(e))).toBe(true);
+  pageErrors.length = 0;
+
+  await rsvpAs(await createUser(), event.id);
 });

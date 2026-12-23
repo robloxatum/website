@@ -93,7 +93,7 @@ export function PollCard({
             Vote received
           </p>
           {poll.kind === "quiz" && <p className="text-sm text-fg-2">Watch the screen for the answer.</p>}
-          <button type="button" onClick={onClose} className={button({ variant: "secondary", full: true })}>
+          <button type="button" autoFocus onClick={onClose} className={button({ variant: "secondary", full: true })}>
             Done
           </button>
         </div>

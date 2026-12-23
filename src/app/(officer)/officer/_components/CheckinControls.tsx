@@ -56,7 +56,9 @@ export function CheckinToggle({ eventId, initial }: { eventId: string; initial: 
   const { flags, isOpen, ended, pending, error, toggle } = useCheckinFlags(eventId, initial);
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <StatusBadge isOpen={isOpen} label={statusText(flags, isOpen, ended)} />
+      <span role="status">
+        <StatusBadge isOpen={isOpen} label={statusText(flags, isOpen, ended)} />
+      </span>
       <button
         type="button"
         onClick={toggle}
@@ -64,7 +66,7 @@ export function CheckinToggle({ eventId, initial }: { eventId: string; initial: 
         className={button({ variant: isOpen ? "secondary" : "primary", size: "sm" })}
       >
         {isOpen ? <Lock aria-hidden="true" /> : <LockOpen aria-hidden="true" />}
-        {pending ? "…" : isOpen ? "Close check-in" : ended ? "Reopen check-in" : "Open check-in"}
+        {pending ? "Saving…" : isOpen ? "Close check-in" : ended ? "Reopen check-in" : "Open check-in"}
       </button>
       {error && <span role="alert" className="text-sm font-semibold text-bad">{error}</span>}
     </div>

@@ -296,19 +296,19 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
 
       <div className="flex flex-wrap items-center gap-2 border-t border-line/50 px-5 py-3">
         {canOpen && (
-          <button type="button" disabled={pending || otherOpen} onClick={() => run("open")} className={button({ size: "sm" })}>
+          <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending || otherOpen} onClick={() => run("open")} className={button({ size: "sm" })}>
             <Play aria-hidden="true" />
             {poll.status === "draft" ? "Open" : "Re-open"}
           </button>
         )}
         {poll.kind === "quiz" && poll.status !== "draft" && !revealed && (
-          <button type="button" disabled={pending} onClick={() => run("reveal")} className={button({ variant: poll.status === "open" ? "primary" : "secondary", size: "sm" })}>
+          <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending} onClick={() => run("reveal")} className={button({ variant: poll.status === "open" ? "primary" : "secondary", size: "sm" })}>
             <Eye aria-hidden="true" />
             Reveal answer
           </button>
         )}
         {poll.status === "open" && (
-          <button type="button" disabled={pending} onClick={() => run("close")} className={button({ variant: "danger", size: "sm" })}>
+          <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending} onClick={() => run("close")} className={button({ variant: "danger", size: "sm" })}>
             <Square aria-hidden="true" />
             Close
           </button>

@@ -59,7 +59,9 @@ export function RsvpToggle({ event, primary = true, className = "" }: { event: C
       setError(
         err.code === "42501"
           ? "RSVP is closed for this event."
-          : "Couldn't save your RSVP. Check your connection and try again.",
+          : err.message === "rate_limited" // 20 changes per 10 minutes (private.limit_rsvp_changes)
+            ? "Too many changes. Try again in a few minutes."
+            : "Couldn't save your RSVP. Check your connection and try again.",
       );
       return;
     }

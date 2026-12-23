@@ -50,7 +50,7 @@ export function PollResults({
               <div className={`flex items-baseline justify-between gap-3 ${big ? "text-lg sm:text-3xl" : "text-sm"}`}>
                 <span className={`flex min-w-0 items-center gap-1.5 break-words ${green ? "font-bold text-ok" : "font-semibold text-fg"}`}>
                   {kind === "rating" ? (
-                    <span aria-label={b.option_text} className="inline-flex text-maize">
+                    <span role="img" aria-label={b.option_text} className="inline-flex text-maize">
                       {Array.from({ length: b.option_position }, (_, i) => (
                         <Star key={i} aria-hidden="true" className={`fill-current ${big ? "size-5 sm:size-8" : "size-4"}`} />
                       ))}

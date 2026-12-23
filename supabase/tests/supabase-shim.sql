@@ -19,6 +19,7 @@ create table auth.users (
   id uuid primary key,
   email text,
   raw_user_meta_data jsonb default '{}'::jsonb,
+  banned_until timestamptz,
   created_at timestamptz default now()
 );
 
@@ -33,6 +34,12 @@ create table auth.identities (
   created_at timestamptz default now(),
   updated_at timestamptz default now(),
   unique (provider_id, provider)
+);
+
+-- Signed-in devices.
+create table auth.sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade
 );
 
 -- Supabase Auth (GoTrue) connects as supabase_auth_admin, which owns these.

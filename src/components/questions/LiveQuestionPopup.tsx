@@ -185,7 +185,7 @@ function QuestionCard({
             <CircleCheck aria-hidden="true" className="size-7" />
             Sent! Thanks.
           </p>
-          <button type="button" onClick={onClose} className={button({ variant: "secondary", full: true })}>
+          <button type="button" autoFocus onClick={onClose} className={button({ variant: "secondary", full: true })}>
             Done
           </button>
         </div>

@@ -105,6 +105,7 @@ function TeamCard({ row, showEvent }: { row: MyTeam; showEvent: boolean }) {
             >
               <Gamepad2 aria-hidden="true" className="size-6" />
               Join your server
+              <span className="sr-only">(opens in a new tab)</span>
             </a>
             <p className="text-center text-xs text-fg-3">Opens Roblox. This link is only for {label}.</p>
           </div>

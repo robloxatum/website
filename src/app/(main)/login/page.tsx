@@ -7,7 +7,8 @@ import { BrandIcon } from "@/components/Logo";
 import { Alert } from "@/components/ui/Alert";
 import { Skeleton } from "@/components/ui/Primitives";
 import { card, container } from "@/components/ui/styles";
-import { getUser } from "@/lib/auth";
+import { getProfile } from "@/lib/auth";
+import { CLUB_EMAIL } from "@/lib/links";
 import { safeNext } from "@/lib/safe-next";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -20,6 +21,10 @@ const errors: Record<string, { title: string; body: string }> = {
   oauth: {
     title: "Sign-in didn't finish",
     body: "Something went wrong talking to Google. Please try again.",
+  },
+  deleted: {
+    title: "This account was deleted",
+    body: `You can't sign in with it anymore. Want it back? Email ${CLUB_EMAIL} from your umich.edu address.`,
   },
 };
 
@@ -42,7 +47,10 @@ async function LoginPanel({ searchParams }: { searchParams: PageProps<"/login">[
   const next = safeNext(typeof params.next === "string" ? params.next : null);
   const error = typeof params.error === "string" ? errors[params.error] : undefined;
 
-  if (await getUser()) redirect(next);
+  // A profile, not just a session: after an account is deleted, its other
+  // devices hold a valid token for up to an hour, and would bounce between
+  // here and `next` forever.
+  if (await getProfile()) redirect(next);
 
   const checkingIn = next.startsWith("/checkin");
 
@@ -62,7 +70,7 @@ async function LoginPanel({ searchParams }: { searchParams: PageProps<"/login">[
         <p className="text-sm text-fg-2">
           Only @umich.edu accounts can sign in. We store your name, uniqname, optional nickname and Roblox username,
           and the events you check in to or RSVP for.{" "}
-          <Link href="/privacy" className="font-semibold text-maize hover:underline">
+          <Link href="/privacy" className="font-semibold text-maize underline underline-offset-2">
             Privacy
           </Link>
         </p>

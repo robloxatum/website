@@ -22,6 +22,7 @@ import {
   type TeamPerson,
   type TeamsOverview,
 } from "@/lib/teams";
+import { useFocusBack } from "@/lib/use-focus-back";
 import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
 import {
   assignNewcomers,
@@ -351,6 +352,9 @@ function TeamCard({
   const over = team.max_size != null && team.members.length > team.max_size;
   const name = teamLabel(team.name);
   const id = useId();
+  const renameButton = useFocusBack(renaming);
+  const linkButton = useFocusBack(editingLink);
+  const maxButton = useFocusBack(editingMax);
 
   return (
     <li aria-label={name} className="overflow-hidden rounded-xl border border-line/70 bg-bg-2/50" style={{ borderTopColor: team.color, borderTopWidth: 4 }}>
@@ -386,7 +390,8 @@ function TeamCard({
             <h3 className="min-w-0 flex-1 truncate text-lg font-bold text-fg">{name}</h3>
             <span
               data-testid="team-size"
-              className={`rounded-md px-2 py-0.5 text-sm font-bold tabular-nums ${over ? "bg-bad/15 text-bad" : full ? "bg-maize/15 text-maize" : "bg-elevated text-fg"}`}
+              role="img"
+              className={`rounded-md px-2 py-0.5 text-sm font-bold tabular-nums ${over ? "bg-bad/10 text-bad" : full ? "bg-maize/15 text-maize" : "bg-elevated text-fg"}`}
               aria-label={
                 team.max_size == null
                   ? `${team.members.length} ${team.members.length === 1 ? "member" : "members"}`
@@ -395,7 +400,7 @@ function TeamCard({
             >
               {teamSizeText(team)}
             </span>
-            <button type="button" aria-label={`Rename ${name}`} title={`Rename ${name}`} onClick={() => setRenaming(true)} className={button({ variant: "ghost", size: "sm", className: "px-2.5" })}>
+            <button ref={renameButton} type="button" aria-label={`Rename ${name}`} title={`Rename ${name}`} onClick={() => setRenaming(true)} className={button({ variant: "ghost", size: "sm", className: "px-2.5" })}>
               <Pencil />
             </button>
           </div>
@@ -450,7 +455,7 @@ function TeamCard({
             ) : (
               <span className="min-w-0 flex-1 text-sm text-fg-3">No server link yet</span>
             )}
-            <button type="button" onClick={() => setEditingLink(true)} className={button({ variant: "secondary", size: "sm" })}>
+            <button ref={linkButton} type="button" onClick={() => setEditingLink(true)} className={button({ variant: "secondary", size: "sm" })}>
               {team.url ? "Edit link" : "Add link"}
               <span className="sr-only"> for {name}</span>
             </button>
@@ -504,7 +509,7 @@ function TeamCard({
             <span className="min-w-0 flex-1 text-sm text-fg-2">
               {team.max_size == null ? <span className="text-fg-3">No size limit</span> : <>Limit {team.max_size}{over ? " (over)" : full ? " (full)" : ""}</>}
             </span>
-            <button type="button" onClick={() => setEditingMax(true)} className={button({ variant: "secondary", size: "sm" })}>
+            <button ref={maxButton} type="button" onClick={() => setEditingMax(true)} className={button({ variant: "secondary", size: "sm" })}>
               {team.max_size == null ? "Set limit" : "Edit limit"}
               <span className="sr-only"> for {name}</span>
             </button>
@@ -542,7 +547,7 @@ function PersonRow({ person, teams, current, pending, onMove }: { person: TeamPe
           const v = e.target.value;
           if (v) onMove(v === "none" ? null : v);
         }}
-        className="min-h-11 rounded-[10px] border border-line bg-bg-2 px-3 text-sm text-fg"
+        className="min-h-11 rounded-[10px] border border-fg-3/70 bg-bg-2 px-3 text-sm text-fg"
       >
         <option value="">{current ? "Move to…" : "Put on…"}</option>
         {teams
@@ -575,6 +580,7 @@ function AddToTeam({ eventId, eventTitle, teams, onDone }: { eventId: string; ev
   const [searching, startSearch] = useTransition();
   const [saving, startSave] = useTransition();
   const id = useId();
+  const openButton = useFocusBack(open);
 
   useEffect(() => {
     if (!open) return;
@@ -605,6 +611,7 @@ function AddToTeam({ eventId, eventTitle, teams, onDone }: { eventId: string; ev
     return (
       <div className="flex flex-wrap items-center gap-3">
         <button
+          ref={openButton}
           type="button"
           className={button({ variant: "secondary", size: "sm" })}
           onClick={() => {
@@ -636,7 +643,7 @@ function AddToTeam({ eventId, eventTitle, teams, onDone }: { eventId: string; ev
             <label htmlFor={`${id}-team`} className={labelStyle}>
               Team
             </label>
-            <select id={`${id}-team`} value={team.id} onChange={(e) => setTeamId(e.target.value)} className={`${field} max-w-xs`}>
+            <select id={`${id}-team`} autoFocus value={team.id} onChange={(e) => setTeamId(e.target.value)} className={`${field} max-w-xs`}>
               {teams.map((t) => (
                 <option key={t.id} value={t.id}>
                   {teamLabel(t.name)}
