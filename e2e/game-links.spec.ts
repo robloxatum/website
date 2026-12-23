@@ -54,7 +54,7 @@ test("officer adds, marks full, edits, reorders and removes servers; the member 
   await addServer(officer, LINK_1, "Server 1");
   await expect(officer.getByText("Game link is live")).toBeVisible();
   await expect(page.getByRole("link", { name: "Join the game" })).toHaveAttribute("href", LINK_1, { timeout: 10_000 });
-  await expect(page.getByText("Server 1")).toBeVisible();
+  await expect(page.getByText("Server 1", { exact: true })).toBeVisible();
   await expect(playLink(page)).toContainText("game link posted");
 
   // Two servers: a list, with a suggestion for this member.

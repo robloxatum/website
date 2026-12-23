@@ -2,30 +2,8 @@
 
 import { Check, Copy, Mail } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { copyText } from "@/lib/copy-text";
 import { button } from "./styles";
-
-/** Copies text; falls back to a hidden textarea where the Clipboard API isn't available (older in-app browsers). */
-async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.append(area);
-    area.select();
-    try {
-      return document.execCommand("copy");
-    } catch {
-      return false;
-    } finally {
-      area.remove();
-    }
-  }
-}
 
 /**
  * The officers' email on /links: shows the address and copies it when tapped

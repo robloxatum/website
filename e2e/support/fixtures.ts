@@ -55,6 +55,15 @@ export function nav(page: Page) {
 
 /** axe: fail on serious or critical issues (WCAG 2.1 A/AA + best practices). */
 export async function expectAccessible(page: Page, label = page.url()) {
+  // Let fade-ins finish: halfway through, colors are see-through and fail the contrast check.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((x) => x.effect?.getComputedTiming().endTime !== Infinity)
+        .map((x) => x.finished.catch(() => {})),
+    ),
+  );
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"]).analyze();
   const bad = results.violations
     .filter((v) => v.impact === "serious" || v.impact === "critical")

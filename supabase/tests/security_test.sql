@@ -5377,6 +5377,104 @@ end $$;
 reset role;
 drop function pg_temp.err(text);
 
+-------------------------------------------------------------------------------
+-- Members pick their own team: only checked in, only while live and unlocked;
+-- limits and officer spreading respected; never who is on another team
+-------------------------------------------------------------------------------
+select set_config('request.jwt.claims', '', true);
+insert into auth.users (id, email, raw_user_meta_data)
+  select ('00000000-0000-0000-0000-000000000b0' || i)::uuid, 'pick' || i || '@umich.edu', '{"full_name":"Pick Person"}' from generate_series(1, 6) i;
+create function pg_temp.pick(p_who int, p_team int) returns text language plpgsql as $$
+declare v_hint text;
+begin
+  perform set_config('request.jwt.claims', format('{"sub":"00000000-0000-0000-0000-000000000b0%s","email":"pick%s@umich.edu","role":"authenticated"}', p_who, p_who), true);
+  begin
+    perform public.join_event_team(current_setting('test.j_event')::uuid,
+    case when p_team is not null then (string_to_array(current_setting('test.j_teams'), ','))[p_team]::uuid end);
+    return 'ok';
+  exception when others then
+    get stacked diagnostics v_hint = pg_exception_hint;
+    return coalesce(nullif(v_hint, ''), sqlstate);
+  end;
+end $$;
+do $$
+declare v_e uuid;
+begin
+  -- 5 and 6 are officers; 4 isn't checked in.
+  update public.profiles set is_officer = true where id in ('00000000-0000-0000-0000-000000000b05', '00000000-0000-0000-0000-000000000b06');
+  insert into public.events (title, starts_at, ends_at) values ('Pick night', now() - interval '1 hour', now() + interval '1 hour') returning id into v_e;
+  perform set_config('test.j_event', v_e::text, true);
+  insert into public.attendance (event_id, user_id) select v_e, ('00000000-0000-0000-0000-000000000b0' || i)::uuid from unnest(array[1, 2, 3, 5, 6]) i;
+  insert into public.event_teams (event_id, position, name, color, max_size, url) values
+    (v_e, 0, 'Red', '#ef4444', 1, 'https://www.roblox.com/share?code=secret-red'), (v_e, 1, 'Blue', '#3b82f6', null, null), (v_e, 2, 'Green', '#22c55e', null, null);
+  insert into public.event_team_settings (event_id) values (v_e);
+  perform set_config('test.j_teams', (select string_agg(id::text, ',' order by position) from public.event_teams where event_id = v_e), true);
+  assert not has_function_privilege('anon', 'public.join_event_team(uuid, uuid)', 'execute')
+     and not has_function_privilege('anon', 'public.event_teams_to_join(uuid)', 'execute'), 'pick: signed-in only';
+end $$;
+set local role authenticated;
+do $$
+declare v_seen jsonb; v_e uuid := current_setting('test.j_event')::uuid;
+begin
+  assert pg_temp.pick(4, 2) = '42501', 'pick: only members checked in';
+  assert pg_temp.pick(1, 1) = 'ok', 'pick: join a team with room';
+  assert pg_temp.pick(1, 1) = 'ok', 'pick: joining your own full team changes nothing';
+  assert pg_temp.pick(2, 1) = 'full', 'pick: a full team is refused';
+  assert (select team_name from public.my_event_teams() where event_id = v_e) is null, 'pick: a refusal places nobody';
+  v_seen := public.event_teams_to_join(v_e);
+  assert v_seen -> 'blocked' = 'null'::jsonb and v_seen -> 'team_id' = 'null'::jsonb and v_seen -> 'teams' -> 0 ->> 'blocked' = 'full'
+     and (v_seen -> 'teams' -> 0 ->> 'size')::int = 1 and v_seen -> 'teams' -> 1 -> 'blocked' = 'null'::jsonb, 'pick: sizes, limits and which are open';
+  assert (select array_agg(k order by k) from jsonb_object_keys(v_seen -> 'teams' -> 0) k) = array['blocked', 'color', 'id', 'max_size', 'name', 'size']
+     and v_seen::text !~ 'secret-red' and v_seen::text !~ 'Pick', 'pick: never who is on a team, or its link';
+  assert pg_temp.pick(2, 2) = 'ok' and pg_temp.pick(2, 3) = 'ok', 'pick: switch';
+  assert (select team_name from public.my_event_teams() where event_id = v_e) = 'Green', 'pick: on the new team only';
+  assert pg_temp.pick(2, null) = 'ok', 'pick: leave';
+  assert (select team_id from public.my_event_teams() where event_id = v_e) is null, 'pick: on no team after leaving';
+  assert pg_temp.pick(1, null) = 'ok' and pg_temp.pick(3, 1) = 'ok', 'pick: leaving frees the spot';
+  assert pg_temp.pick(5, 2) = 'officers_out', 'pick: officers can''t while officers aren''t included';
+end $$;
+reset role;
+update public.event_team_settings set include_officers = true where event_id = current_setting('test.j_event')::uuid;
+set local role authenticated;
+do $$ begin
+  assert pg_temp.pick(5, 2) = 'ok', 'pick: an officer joins when officers are included';
+  assert pg_temp.pick(6, 2) = 'officer_spread', 'pick: no second officer while an open team has none';
+  assert pg_temp.pick(6, 1) = 'full', 'pick: officers respect limits too';
+  assert pg_temp.pick(6, 3) = 'ok', 'pick: the open team without an officer (a full team doesn''t count)';
+  assert pg_temp.pick(6, 2) = 'officer_spread' and pg_temp.pick(5, 3) = 'officer_spread', 'pick: switching keeps them spread';
+  assert pg_temp.pick(2, 2) = 'ok', 'pick: members aren''t held to the officer rule';
+end $$;
+reset role;
+update public.event_team_settings set locked = true where event_id = current_setting('test.j_event')::uuid;
+set local role authenticated;
+do $$ begin
+  assert pg_temp.pick(2, 3) = 'locked' and pg_temp.pick(2, null) = 'locked', 'pick: locked: no joining, switching or leaving';
+end $$;
+reset role;
+update public.event_team_settings set locked = false where event_id = current_setting('test.j_event')::uuid;
+update public.events set starts_at = now() + interval '10 minutes' where id = current_setting('test.j_event')::uuid;
+set local role authenticated;
+do $$ begin assert pg_temp.pick(2, 3) = 'not_started', 'pick: not before the start'; end $$;
+reset role;
+update public.events set starts_at = now() - interval '2 hours', ends_at = now() - interval '1 minute' where id = current_setting('test.j_event')::uuid;
+set local role authenticated;
+do $$ begin assert pg_temp.pick(2, 3) = 'ended' and pg_temp.pick(2, null) = 'ended', 'pick: not after the end'; end $$;
+reset role;
+update public.events set ends_at = now() + interval '1 hour', state = 'cancelled' where id = current_setting('test.j_event')::uuid;
+set local role authenticated;
+do $$ begin assert pg_temp.pick(2, 3) = 'ended', 'pick: not at a cancelled event'; end $$;
+reset role;
+update public.events set state = 'active' where id = current_setting('test.j_event')::uuid;
+delete from private.rsvp_changes where user_id = '00000000-0000-0000-0000-000000000b02';
+set local role authenticated;
+do $$ begin
+  for i in 1..20 loop assert pg_temp.pick(2, 2 + i % 2) = 'ok', 'pick: 20 changes are fine'; end loop;
+  assert pg_temp.pick(2, null) = 'rate_limited', 'pick: the 21st in 10 minutes is refused';
+  assert pg_temp.pick(3, 2) = 'ok', 'pick: other members aren''t affected';
+end $$;
+reset role;
+drop function pg_temp.pick(int, int);
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;
