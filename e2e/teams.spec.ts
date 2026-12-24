@@ -453,7 +453,10 @@ test("auto-assign: 30 people checking in at once stay balanced, and check-in sta
         const { data, error } = await c.rpc("check_in", { p_code: code });
         expect(error).toBeNull();
         expect((data as { status: string }).status).toBe("ok");
-        return performance.now() - t;
+        const ms = performance.now() - t;
+        // As the site does right after a check-in: places whoever check_in() didn't wait to place.
+        expect((await c.rpc("place_me_on_team", { p_event_id: (data as { event: { id: string } }).event.id })).error).toBeNull();
+        return ms;
       }),
     );
     return times.sort((a, b) => a - b)[Math.floor(times.length / 2)];

@@ -3310,6 +3310,192 @@ reset role;
 -- empty; nothing about a quiz's answer reaches members before the reveal.
 -------------------------------------------------------------------------------
 
+-- place_me_on_team(): only yourself, only right after checking in, only with
+-- auto-assign on, once. Undone afterwards.
+savepoint place_me;
+insert into auth.users (id, email, raw_user_meta_data)
+select ('00000000-0000-0000-0000-0000000007' || lpad(n::text, 2, '0'))::uuid, 'placeme' || n || '@umich.edu', jsonb_build_object('full_name', 'Place Me' || n)
+  from generate_series(10, 13) n;
+update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-000000000710';
+create function pg_temp.place_as(n int) returns void language sql as $$
+  select set_config('request.jwt.claims',
+    json_build_object('sub', '00000000-0000-0000-0000-0000000007' || n, 'email', 'placeme' || n || '@umich.edu', 'role', 'authenticated')::text, true)
+$$;
+do $$
+declare v_e uuid;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Place night', now() - interval '1 hour', now() + interval '1 hour') returning id into v_e;
+  perform pg_temp.place_as(10);
+  perform public.set_event_team_count(v_e, 2);
+  insert into public.attendance (event_id, user_id) select v_e, id from public.profiles where uniqname in ('placeme11', 'placeme12');
+  perform pg_temp.place_as(11);
+  perform public.place_me_on_team(v_e);
+  assert not exists (select 1 from public.event_team_members where event_id = v_e), 'place me: nothing with auto-assign off';
+  update public.event_team_settings set auto_assign = true where event_id = v_e;
+  perform public.place_me_on_team(v_e);
+  perform public.place_me_on_team(v_e);
+  assert (select array_agg(user_id) from public.event_team_members where event_id = v_e) = array['00000000-0000-0000-0000-000000000711']::uuid[],
+    'place me: only the caller, once';
+  update public.attendance set checked_in_at = now() - interval '11 minutes' where event_id = v_e and user_id = '00000000-0000-0000-0000-000000000712';
+  perform pg_temp.place_as(12);
+  begin perform public.place_me_on_team(v_e);
+    raise exception 'FAIL place me: long after checking in';
+  exception when insufficient_privilege then null; end;
+  perform pg_temp.place_as(13);
+  begin perform public.place_me_on_team(v_e);
+    raise exception 'FAIL place me: not checked in';
+  exception when insufficient_privilege then null; end;
+end $$;
+-- Auto-assign's own rules, at check-in: a deleted account, an officer (unless
+-- officers are included) and anyone past the limits get no team; the
+-- attendance is saved every time.
+do $$
+declare v_e uuid; v_who text;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Rules at the door', now() - interval '1 hour', now() + interval '1 hour') returning id into v_e;
+  perform pg_temp.place_as(10);
+  perform public.set_event_team_count(v_e, 2);
+  update public.event_team_settings set auto_assign = true where event_id = v_e;
+  update public.event_teams set max_size = 1 where event_id = v_e;
+  update public.profiles set deactivated_at = now() where uniqname = 'placeme13';
+  foreach v_who in array array['placeme13', 'placeme10', 'placeme11', 'placeme12'] loop
+    insert into public.attendance (event_id, user_id) select v_e, id from public.profiles where uniqname = v_who;
+  end loop;
+  assert (select count(*) from public.attendance where event_id = v_e) = 4, 'auto-assign: every check-in is saved';
+  assert (select array_agg(p.uniqname order by p.uniqname) from public.event_team_members m join public.profiles p on p.id = m.user_id where m.event_id = v_e)
+       = array['placeme11', 'placeme12'], 'auto-assign: no deleted accounts, no officers';
+  -- Both teams are full now; an included officer still doesn't fit.
+  update public.event_team_settings set include_officers = true where event_id = v_e;
+  perform public.place_me_on_team(v_e);
+  assert (select count(*) from public.event_team_members where event_id = v_e) = 2, 'auto-assign: never over a team''s limit';
+  update public.event_teams set max_size = 2 where event_id = v_e;
+  perform public.place_me_on_team(v_e);
+  assert (select count(*) from public.event_team_members where event_id = v_e) = 3, 'auto-assign: officers when included';
+  -- A deleted account can't ask for a place either.
+  perform pg_temp.place_as(13);
+  begin perform public.place_me_on_team(v_e);
+    raise exception 'FAIL auto-assign: a deleted account asked for a team';
+  exception when insufficient_privilege then null; end;
+end $$;
+rollback to savepoint place_me;
+
+-- Polls and live questions left open stop with the event: an hour after it
+-- ends, or once it's cancelled or archived. Undone afterwards.
+savepoint event_is_over;
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-000000000610', 'overofficer@umich.edu', '{"full_name":"Over Officer"}'),
+  ('00000000-0000-0000-0000-000000000611', 'overmember@umich.edu', '{"full_name":"Over Member"}');
+update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-000000000610';
+create function pg_temp.over_as(who text) returns void language sql as $$
+  select set_config('request.jwt.claims',
+    json_build_object('sub', case who when 'overofficer' then '00000000-0000-0000-0000-000000000610' else '00000000-0000-0000-0000-000000000611' end,
+                      'email', who || '@umich.edu', 'role', 'authenticated')::text, true)
+$$;
+do $$
+declare v_e uuid; v_p uuid; v_q uuid; v_o uuid; v_what text;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Over night', now() - interval '3 hours', now() + interval '1 hour') returning id into v_e;
+  insert into public.attendance (event_id, user_id) values (v_e, '00000000-0000-0000-0000-000000000611');
+  perform pg_temp.over_as('overofficer');
+  v_p := public.create_event_poll(v_e, 'Left open?', 'single', array['A', 'B']);
+  perform public.open_event_poll(v_p);
+  v_q := public.ask_event_question(v_e, 'Left open too?');
+  select id into v_o from public.event_poll_options where poll_id = v_p and position = 1;
+  perform pg_temp.over_as('overmember');
+  update public.events set ends_at = now() - interval '59 minutes' where id = v_e;
+  assert exists (select 1 from public.my_open_polls()) and exists (select 1 from public.my_open_questions()), 'event over: still on for the first hour';
+  foreach v_what in array array['ended', 'cancelled', 'archived'] loop
+    if v_what = 'ended' then
+      update public.events set ends_at = now() - interval '61 minutes' where id = v_e;
+    else
+      update public.events set ends_at = now() + interval '1 hour', state = v_what where id = v_e;
+    end if;
+    perform pg_temp.over_as('overmember');
+    assert not exists (select 1 from public.my_open_polls()) and not exists (select 1 from public.my_open_questions()), 'event over: nothing pops up, ' || v_what;
+    begin perform public.vote_event_poll(v_p, array[v_o]);
+      raise exception 'FAIL event over: vote taken';
+    exception when raise_exception then assert sqlerrm = 'This poll is closed', sqlerrm; end;
+    begin perform public.answer_event_question(v_q, 'Late');
+      raise exception 'FAIL event over: answer taken';
+    exception when raise_exception then assert sqlerrm = 'This question is closed', sqlerrm; end;
+    perform pg_temp.over_as('overofficer');
+    begin perform public.open_event_poll(public.create_event_poll(v_e, 'New?', 'single', array['A', 'B']));
+      raise exception 'FAIL event over: poll opened';
+    exception when raise_exception then assert sqlerrm like 'This event is over%', sqlerrm; end;
+    begin perform public.ask_event_question(v_e, 'New?');
+      raise exception 'FAIL event over: question asked';
+    exception when raise_exception then assert sqlerrm like 'This event is over%', sqlerrm; end;
+  end loop;
+end $$;
+rollback to savepoint event_is_over;
+
+-- When results show: after voting, from 5 voters; or live if an officer turned
+-- that on before voting started. Own members and event; undone afterwards.
+savepoint poll_results_rules;
+insert into auth.users (id, email, raw_user_meta_data)
+select ('00000000-0000-0000-0000-0000000008' || lpad(n::text, 2, '0'))::uuid, 'pollrule' || n || '@umich.edu', jsonb_build_object('full_name', 'Rule Voter' || n)
+  from generate_series(10, 16) n;
+update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-000000000810';
+create function pg_temp.poll_as(n int) returns void language sql as $$
+  select set_config('request.jwt.claims',
+    json_build_object('sub', '00000000-0000-0000-0000-0000000008' || n, 'email', 'pollrule' || n || '@umich.edu', 'role', 'authenticated')::text, true)
+$$;
+do $$
+declare v_e uuid; v_p uuid; v_o uuid[]; v_live boolean;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Rules night', now() - interval '1 hour', now() + interval '1 hour') returning id into v_e;
+  insert into public.attendance (event_id, user_id) select v_e, id from public.profiles where uniqname ~ '^pollrule1[1-6]$';
+  foreach v_live in array array[false, true] loop
+    perform pg_temp.poll_as(10);
+    v_p := public.create_event_poll(v_e, 'Rules?', 'single', array['A', 'B']);
+    assert (select not live_results from public.event_polls where id = v_p), 'poll results: live is off by default';
+    perform public.set_poll_live_results(v_p, v_live);
+    perform public.open_event_poll(v_p);
+    select array_agg(id order by position) into v_o from public.event_poll_options where poll_id = v_p;
+    if not v_live then
+      begin perform public.set_poll_live_results(v_p, true);
+        raise exception 'FAIL poll results: live turned on during voting';
+      exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
+    end if;
+    for n in 11..14 loop
+      perform pg_temp.poll_as(n);
+      assert (select live_results = v_live from public.my_open_polls()), 'poll results: voters are told if results are live';
+      perform public.vote_event_poll(v_p, array[v_o[1]]);
+    end loop;
+    perform pg_temp.poll_as(10);
+    assert (select bool_and(votes is null and voters = 4) from public.event_poll_results(v_p)), 'poll results: 4 voters, no counts';
+    perform pg_temp.poll_as(15);
+    perform public.vote_event_poll(v_p, array[v_o[2]]);
+    perform pg_temp.poll_as(10);
+    assert (select array_agg(votes order by option_position) from public.event_poll_results(v_p)) is not distinct from
+           (case when v_live then array[4, 1] else array[null, null]::int[] end), 'poll results: 5 voters, counts during voting only if live';
+    if v_live then
+      perform public.set_poll_live_results(v_p, false);
+      assert (select bool_and(votes is null) from public.event_poll_results(v_p)), 'poll results: live turned off during voting hides them';
+      begin perform public.set_poll_live_results(v_p, true);
+        raise exception 'FAIL poll results: live turned back on';
+      exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
+    end if;
+    perform public.close_event_poll(v_p);
+    assert (select array_agg(votes order by option_position) from public.event_poll_results(v_p)) = array[4, 1], 'poll results: out once closed, with 5 voters';
+  end loop;
+  -- Closed with no votes: can be changed and re-opened.
+  v_p := public.create_event_poll(v_e, 'Nobody?', 'single', array['A', 'B']);
+  perform public.open_event_poll(v_p);
+  perform public.close_event_poll(v_p);
+  perform public.set_poll_live_results(v_p, true);
+  perform public.open_event_poll(v_p);
+  -- Members can't switch it.
+  perform pg_temp.poll_as(11);
+  begin perform public.set_poll_live_results(v_p, false);
+    raise exception 'FAIL poll results: a member changed a poll';
+  exception when insufficient_privilege then null; end;
+  assert not has_function_privilege('anon', 'public.set_poll_live_results(uuid, boolean)', 'execute')
+     and not has_function_privilege('anon', 'public.my_open_polls()', 'execute')
+     and has_function_privilege('authenticated', 'public.my_open_polls()', 'execute'), 'poll results: grants';
+end $$;
+rollback to savepoint poll_results_rules;
+
 -- Setup (as the test runner): b1 officer; b2, b3, b4 checked in to "Poll
 -- night"; b5 checked in to another event only; b6 not checked in anywhere.
 insert into auth.users (id, email, raw_user_meta_data) values
@@ -3742,9 +3928,9 @@ declare
   v_e uuid := current_setting('test.p_event')::uuid;
   v_single uuid := current_setting('test.p_single')::uuid;
 begin
-  assert (select array_agg(r.option_text || '=' || r.votes order by r.option_position) from public.event_poll_results(v_single) r)
-       = array['Obby=2', 'Tycoon=1', 'Horror=0'],
-    'polls: officers get a count per option, in order';
+  assert (select array_agg(r.option_text order by r.option_position) from public.event_poll_results(v_single) r) = array['Obby', 'Tycoon', 'Horror']
+     and (select bool_and(r.votes is null) from public.event_poll_results(v_single) r),
+    'polls: no counts while voting is open';
   assert (select bool_and(r.voters = 3) from public.event_poll_results(v_single) r), 'polls: officers get the number of voters';
   assert (select bool_and(not r.is_correct) from public.event_poll_results(v_single) r), 'polls: non-quiz options are never "correct"';
   assert pg_get_function_result('public.event_poll_results(uuid)'::regprocedure)
@@ -3758,10 +3944,15 @@ begin
   begin perform public.close_event_poll(v_single);
     raise exception 'FAIL polls: closed a poll twice';
   exception when no_data_found then null; end;
-  assert (select sum(r.votes) from public.event_poll_results(v_single) r) = 3, 'polls: closed polls keep their votes';
+  assert (select bool_and(r.votes is null and r.voters = 3) from public.event_poll_results(v_single) r), 'polls: closed with under 5 voters: still no counts';
   perform public.open_event_poll(current_setting('test.p_multi')::uuid);
 end $$;
 reset role;
+do $$ begin
+  assert (select array_agg(o.text || '=' || (select count(*) from public.poll_votes v where v.option_id = o.id) order by o.position)
+            from public.event_poll_options o where o.poll_id = current_setting('test.p_single')::uuid)
+       = array['Obby=2', 'Tycoon=1', 'Horror=0'], 'polls: closed polls keep their votes';
+end $$;
 
 -- After Close: gone for members and refuses votes. Multiple choice: 1 to max picks.
 select set_config('request.jwt.claims',
@@ -3804,9 +3995,8 @@ select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000000b1","email":"pollofficer@umich.edu","role":"authenticated"}', true);
 set local role authenticated;
 do $$ begin
-  assert (select bool_and(r.voters = 2) from public.event_poll_results(current_setting('test.p_multi')::uuid) r)
-     and (select sum(r.votes) from public.event_poll_results(current_setting('test.p_multi')::uuid) r) = 3,
-    'polls: Multiple choice counts voters once and every pick';
+  assert (select bool_and(r.voters = 2) from public.event_poll_results(current_setting('test.p_multi')::uuid) r),
+    'polls: Multiple choice counts voters once';
   perform public.close_event_poll(current_setting('test.p_multi')::uuid);
   perform public.open_event_poll(current_setting('test.p_any')::uuid);
 end $$;
@@ -3849,13 +4039,16 @@ select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000000b1","email":"pollofficer@umich.edu","role":"authenticated"}', true);
 set local role authenticated;
 do $$ begin
-  assert (select array_agg(r.votes order by r.option_position) from public.event_poll_results(current_setting('test.p_rating')::uuid) r)
-       = array[0, 0, 0, 1, 0],
-    'polls: a rating counts one star';
   perform public.close_event_poll(current_setting('test.p_rating')::uuid);
   perform public.open_event_poll(current_setting('test.p_quiz')::uuid);
 end $$;
 reset role;
+
+do $$ begin
+  assert (select count(*) from public.poll_votes where poll_id = current_setting('test.p_multi')::uuid) = 3, 'polls: Multiple choice keeps every pick';
+  assert (select array_agg(o.position::int) from public.poll_votes v join public.event_poll_options o on o.id = v.option_id
+           where v.poll_id = current_setting('test.p_rating')::uuid) = array[4], 'polls: a rating counts one star';
+end $$;
 
 -- Quiz: before the reveal nothing about the answer reaches members.
 select set_config('request.jwt.claims',
@@ -3915,7 +4108,7 @@ do $$ begin
 end $$;
 reset role;
 
--- Close, then re-open: a revealed quiz can't be; a closed poll can, votes kept, still one each.
+-- Close, then re-open: a revealed quiz can't be, nor a closed poll with votes.
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000000b1","email":"pollofficer@umich.edu","role":"authenticated"}', true);
 set local role authenticated;
@@ -3924,10 +4117,34 @@ do $$ begin
   begin perform public.open_event_poll(current_setting('test.p_quiz')::uuid);
     raise exception 'FAIL polls: re-opened a revealed quiz';
   exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
-  perform public.open_event_poll(current_setting('test.p_single')::uuid);
-  assert (select status = 'open' and closed_at is null from public.event_polls where id = current_setting('test.p_single')::uuid), 'polls: re-open';
+  begin perform public.open_event_poll(current_setting('test.p_single')::uuid);
+    raise exception 'FAIL polls: re-opened a poll with votes';
+  exception when raise_exception then
+    assert sqlerrm = 'This poll already has votes. Create a new one to ask again', sqlerrm;
+  end;
 end $$;
 reset role;
+-- Closed right after the reveal: its voters still get the answer, for 5 minutes.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b3","email":"pollvoterb@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert not exists (select 1 from public.my_open_polls()), 'polls: the grace period is only for people who voted';
+end $$;
+reset role;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b2","email":"pollvotera@umich.edu","role":"authenticated"}', true);
+do $$ begin
+  assert (select revealed and correct_option_id = current_setting('test.p_2006')::uuid from public.my_open_polls()),
+    'polls: a voter still gets the answer after a quick close';
+  begin perform public.vote_event_poll(current_setting('test.p_quiz')::uuid, array[current_setting('test.p_2006')::uuid]);
+    raise exception 'FAIL polls: voted in the grace period';
+  exception when raise_exception then assert sqlerrm = 'This poll is closed', sqlerrm; end;
+  update public.event_polls set revealed_at = now() - interval '6 minutes' where id = current_setting('test.p_quiz')::uuid;
+  assert not exists (select 1 from public.my_open_polls()), 'polls: gone 5 minutes after the reveal';
+end $$;
+-- One that was re-opened before that rule: still one vote each.
+update public.event_polls set status = 'open', closed_at = null where id = current_setting('test.p_single')::uuid;
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000000b2","email":"pollvotera@umich.edu","role":"authenticated"}', true);
 set local role authenticated;
@@ -4517,8 +4734,15 @@ end $$;
 reset role;
 rollback to savepoint teams_trigger_fail;
 do $$ begin
-  assert pg_get_functiondef('private.auto_assign_team()'::regprocedure) ~ 'lock_timeout',
-    'teams: the trigger waits at most a short lock_timeout';
+  assert pg_get_functiondef('private.auto_assign_team()'::regprocedure) ~ 'lock_timeout'
+     and pg_get_functiondef('private.auto_assign_team()'::regprocedure) ~ 'pg_try_advisory_xact_lock'
+     and pg_get_functiondef('private.auto_assign_team()'::regprocedure) !~ 'perform private.lock_event_teams',
+    'teams: the check-in trigger never waits for the team lock';
+  assert pg_get_functiondef('public.place_me_on_team(uuid)'::regprocedure) ~ 'lock_event_teams.*auto_place'
+     and pg_get_functiondef('private.auto_place(uuid, uuid)'::regprocedure) ~ 'auto_assign',
+    'teams: placed after the lock, with the settings read then';
+  assert not has_function_privilege('anon', 'public.place_me_on_team(uuid)', 'execute')
+     and not has_function_privilege('authenticated', 'private.auto_place(uuid, uuid)', 'execute'), 'teams: placing grants';
   assert pg_get_functiondef('private.lock_event_teams(uuid)'::regprocedure) ~ 'pg_advisory_xact_lock',
     'teams: one lock per event serializes team changes';
 end $$;
@@ -4858,7 +5082,7 @@ reset role;
 rollback to savepoint capacity_fail;
 do $$ begin
   assert pg_get_functiondef('private.auto_assign_team()'::regprocedure)
-           ~ 'begin.*assign_to_smallest_team.*exception when others',
+           ~ 'begin.*auto_place.*exception when others',
     'capacity: auto-assign still places people inside the error-swallowing block';
   assert not exists (select 1 from realtime.messages where topic like 'team:%' and (payload - 'id') <> '{}'::jsonb),
     'capacity: every live message was empty';
@@ -5087,8 +5311,7 @@ declare
   c_uid constant uuid := '00000000-0000-0000-0000-000000000901';
   v_row jsonb; v_placed uuid[];
 begin
-  assert (select votes = 2 and voters = 2 from public.event_poll_results(current_setting('test.d_poll')::uuid)),
-    'delete account: poll votes and voters still match';
+  assert (select voters = 2 from public.event_poll_results(current_setting('test.d_poll')::uuid)), 'delete account: poll voters still counted';
   assert (select count(*) from public.attendance a join public.profiles p on p.id = a.user_id
            where a.event_id = v_event and p.full_name = 'Test leaver901') = 1, 'delete account: officers still read their attendance by name';
   assert (select total_attendance = 1 and deactivated_at is not null from public.member_attendance where id = c_uid), 'delete account: still in the member list, marked';

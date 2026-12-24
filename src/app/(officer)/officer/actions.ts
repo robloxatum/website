@@ -620,6 +620,7 @@ export async function askQuestion(eventId: string, _prev: AskFormState, formData
   const { error } = await supabase.rpc("ask_event_question", { p_event_id: eventId, p_text: text });
   if (error) {
     if (/close the open question/i.test(error.message)) return { error: "Close the open question first.", text };
+    if (/event is over/i.test(error.message)) return { error: `${error.message}.`, text };
     return { error: "Couldn't ask the question. Please try again.", text };
   }
   refresh();
@@ -718,6 +719,17 @@ export async function pollAction(pollId: string, action: PollAction): Promise<{ 
     if (error.code === "P0001") return { error: `${error.message}.` };
     return { error: `Couldn't ${action} the poll. It may have changed; refresh the page.` };
   }
+  refresh();
+  return {};
+}
+
+/** Show a poll's results while people vote (or not). Only before voting starts; off any time. */
+export async function setPollLiveResults(pollId: string, on: boolean): Promise<{ error?: string }> {
+  await requireOfficerAction();
+  if (!isUuid(pollId)) return { error: "Unknown poll." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_poll_live_results", { p_poll_id: pollId, p_on: on === true });
+  if (error) return { error: error.code === "P0001" ? `${error.message}.` : "Couldn't change the poll. It may have changed; refresh the page." };
   refresh();
   return {};
 }

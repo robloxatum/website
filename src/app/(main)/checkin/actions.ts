@@ -1,6 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { after } from "next/server";
 import { getUser } from "@/lib/auth";
 import { normalizeCode } from "@/lib/checkin-state";
 import { isUuid } from "@/lib/events";
@@ -22,6 +23,16 @@ export async function checkIn(rawCode: string): Promise<CheckinResult> {
     return { status: "error", event_title: null };
   }
   const result = data as CheckinResult;
+  // Teams with auto-assign: check_in() places them unless someone else is being
+  // placed at that moment; then this does, waiting its turn (after the response:
+  // the check-in never waits for it, and the team card updates live).
+  const eventId = result.event?.id;
+  if (result.status === "ok" && eventId) {
+    after(async () => {
+      const { error: placeError } = await supabase.rpc("place_me_on_team", { p_event_id: eventId });
+      if (placeError) console.error("place_me_on_team failed", placeError.message); // officers can still Assign newcomers
+    });
+  }
   // The nav swaps Check In for Play during a live event you're checked in to.
   if (result.status === "ok" || result.status === "already_checked_in") refresh();
   return result;

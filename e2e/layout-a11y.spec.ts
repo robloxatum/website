@@ -100,6 +100,30 @@ test.describe("officer", () => {
   }
 });
 
+test("attendance and RSVP tables too wide for a phone: the keyboard can scroll them", async ({ page }) => {
+  const event = await createEvent({ title: "Late Night" });
+  const wide = await createUser({ fullName: "Maximiliana Featherstonehaugh", nickname: "Maximiliana" });
+  // 10:45 PM in Ann Arbor: a two-digit hour is the widest the time gets.
+  const at = "2026-12-02T03:45:00Z";
+  expect((await admin.from("attendance").insert({ event_id: event.id, user_id: wide.id, checked_in_at: at })).error).toBeNull();
+  await rsvpAs(wide, event.id);
+
+  await page.setViewportSize({ width: 320, height: 700 });
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=attendance`);
+  await expect(page.getByRole("cell", { name: "10:45 PM" })).toBeVisible();
+  for (const name of ["Attendance table", "RSVP table"]) {
+    const table = page.getByRole("region", { name });
+    expect(await table.evaluate((el) => el.scrollWidth > el.clientWidth), `${name} is wider than the screen`).toBe(true);
+    await table.focus();
+    await expect(table).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => table.evaluate((el) => el.scrollLeft), { message: `${name} scrolls` }).toBeGreaterThan(0);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectLayoutOk(page, "attendance tab with a late check-in");
+  await expectAccessible(page, "attendance tab with a late check-in");
+});
+
 test("analytics on a phone: no chart tooltip reaches past the chart, wherever its point is", async ({ page }) => {
   for (let i = 1; i <= 6; i++) {
     const past = await createEvent({ title: `A Past Event With Quite A Long Title Number ${i}`, startMin: -60 * 24 * i - 120, endMin: -60 * 24 * i });

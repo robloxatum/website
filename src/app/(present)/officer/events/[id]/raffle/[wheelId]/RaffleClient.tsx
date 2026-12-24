@@ -171,6 +171,8 @@ export function RaffleClient({
     // Audio may only start from a click (only if the sound is on).
     unlockSound();
     const epicNow = epicOn;
+    // Any sound that didn't load before gets another try.
+    if (epicNow && soundOn) void preloadSounds();
     start(async () => {
       const res = await action();
       if (!res.draw || !res.pool) {

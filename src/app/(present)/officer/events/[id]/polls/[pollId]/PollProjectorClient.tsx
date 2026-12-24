@@ -8,13 +8,14 @@ import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { button } from "@/components/ui/styles";
 import { kindLabel, starLabel, type PollResultRow } from "@/lib/live-polls";
 import { loadClient } from "@/lib/supabase/client-lazy";
-import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
+import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import { loadProjectorPoll, type ProjectorPoll } from "./load";
 
 /**
  * Projector view for one poll: the question and its options. RESULTS ARE
  * HIDDEN until an officer taps Show results here (and again on every load),
- * so nothing reaches the screen by accident. Shown: a bar per option, live.
+ * so nothing reaches the screen by accident. Shown: a bar per option once voting is over
+ * (or live, if the poll was set to), from 5 voters.
  * Quiz: Reveal answer turns the correct option green with a check.
  * Live: an empty "changed" on poll-results:<event id> (officers only), then a
  * re-read. Plain text only.
@@ -28,17 +29,17 @@ export function PollProjectorClient({ eventId, eventTitle, initial }: { eventId:
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
-  const begin = useNewestOnly();
-  const reload = useCallback(async () => {
-    const isNewest = begin();
-    const supabase = await loadClient();
-    const next = await loadProjectorPoll(supabase, eventId, initial.id);
-    // Counts are read only while they're on screen.
-    const rows = shownRef.current ? (await supabase.rpc("event_poll_results", { p_poll_id: initial.id })).data : null;
-    if (!isNewest()) return;
-    setPoll(next);
-    setResults(Array.isArray(rows) ? (rows as PollResultRow[]) : null);
-  }, [eventId, initial.id, begin]);
+  const reload = useRefresh(
+    useCallback(async (isNewest) => {
+      const supabase = await loadClient();
+      const next = await loadProjectorPoll(supabase, eventId, initial.id);
+      // Counts are read only while they're on screen.
+      const rows = shownRef.current ? (await supabase.rpc("event_poll_results", { p_poll_id: initial.id })).data : null;
+      if (!isNewest()) return;
+      setPoll(next);
+      setResults(Array.isArray(rows) ? (rows as PollResultRow[]) : null);
+    }, [eventId, initial.id]),
+  );
 
   useLiveTopics([`poll-results:${eventId}`], () => void reload(), 10_000);
 
@@ -126,7 +127,7 @@ export function PollProjectorClient({ eventId, eventTitle, initial }: { eventId:
       {poll && (
         <div className="mx-auto mt-4 min-h-0 w-full max-w-5xl flex-1 overflow-y-auto overscroll-contain sm:mt-8" data-testid="poll-body">
           {shown && results ? (
-            <PollResults kind={poll.kind} rows={results} revealed={poll.revealed} big />
+            <PollResults kind={poll.kind} rows={results} status={poll.status} live={poll.live_results} revealed={poll.revealed} big />
           ) : (
             <Options poll={poll} />
           )}

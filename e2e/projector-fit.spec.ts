@@ -453,6 +453,7 @@ test("live presenter fits one screen: a quiz of 8 long options and a text questi
     p_correct: 7,
   });
   expect(error).toBeNull();
+  expect((await officerClient.rpc("set_poll_live_results", { p_poll_id: pollId, p_on: true })).error).toBeNull();
   expect((await officerClient.rpc("open_event_poll", { p_poll_id: pollId })).error).toBeNull();
   const { data: questionId } = await officerClient.rpc("ask_event_question", {
     p_event_id: event.id,

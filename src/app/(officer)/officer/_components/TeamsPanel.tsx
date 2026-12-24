@@ -24,7 +24,7 @@ import {
 } from "@/lib/teams";
 import { useFocusBack } from "@/lib/use-focus-back";
 import { SectionIntro } from "./SectionIntro";
-import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
+import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import {
   assignNewcomers,
   deleteTeams,
@@ -59,13 +59,13 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
   const [message, setMessage] = useState<Message>(null);
   const [pending, start] = useTransition();
 
-  const begin = useNewestOnly();
-  const reload = useCallback(async () => {
-    const isNewest = begin();
-    const supabase = await loadClient();
-    const { data, error } = await supabase.rpc("event_teams_overview", { p_event_id: eventId });
-    if (!error && isNewest()) setOverview(parseOverview(data));
-  }, [eventId, begin]);
+  const reload = useRefresh(
+    useCallback(async (isNewest) => {
+      const supabase = await loadClient();
+      const { data, error } = await supabase.rpc("event_teams_overview", { p_event_id: eventId });
+      if (!error && isNewest()) setOverview(parseOverview(data));
+    }, [eventId]),
+  );
   useLiveTopics([`team:${eventId}`], () => void reload());
 
   /** Runs an action, shows its error (or `ok`), then re-reads. */

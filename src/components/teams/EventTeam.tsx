@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { button, card } from "@/components/ui/styles";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { joinError, parseTeamsToJoin, teamLabel, type MyTeam, type TeamsToJoin, type TeamToJoin } from "@/lib/teams";
-import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
+import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import { TeamCard } from "./MyTeamCards";
 
 /**
@@ -22,18 +22,18 @@ export function EventTeam({ eventId, children }: { eventId: string; children: Re
   const [pending, start] = useTransition();
   const status = useRef<HTMLParagraphElement>(null);
 
-  const begin = useNewestOnly();
-  const reload = useCallback(async () => {
-    const isNewest = begin();
-    const supabase = await loadClient();
-    const [teams, own] = await Promise.all([
-      supabase.rpc("event_teams_to_join", { p_event_id: eventId }),
-      supabase.rpc("my_event_teams"),
-    ]);
-    if (!isNewest() || teams.error || own.error) return;
-    setData(parseTeamsToJoin(teams.data));
-    setMine(((own.data ?? []) as MyTeam[]).find((r) => r.event_id === eventId && r.team_id) ?? null);
-  }, [eventId, begin]);
+  const reload = useRefresh(
+    useCallback(async (isNewest) => {
+      const supabase = await loadClient();
+      const [teams, own] = await Promise.all([
+        supabase.rpc("event_teams_to_join", { p_event_id: eventId }),
+        supabase.rpc("my_event_teams"),
+      ]);
+      if (!isNewest() || teams.error || own.error) return;
+      setData(parseTeamsToJoin(teams.data));
+      setMine(((own.data ?? []) as MyTeam[]).find((r) => r.event_id === eventId && r.team_id) ?? null);
+    }, [eventId]),
+  );
   useLiveTopics([`team:${eventId}`], () => void reload(), 20_000, true);
 
   // The button that was tapped can be gone: focus the result, which also reads it out.

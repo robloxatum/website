@@ -4,6 +4,17 @@
 // Audio API. Nothing plays until `unlockSound()` runs from a click (browsers
 // only allow audio after one), and nothing plays while the sound is off.
 
+/** A sound that can't play must never interrupt the draw or the show. */
+function quiet<A extends unknown[]>(play: (...args: A) => void) {
+  return (...args: A) => {
+    try {
+      play(...args);
+    } catch (e) {
+      console.warn("Raffle sound failed", e);
+    }
+  };
+}
+
 type Ctx = { ctx: AudioContext; out: GainNode; noise: AudioBuffer };
 
 let audio: Ctx | null = null;
@@ -26,24 +37,29 @@ const buffers = new Map<SoundName, AudioBuffer>();
 let loading: Promise<void> | null = null;
 
 /**
- * Fetches and decodes the recordings (once), so they're ready before the
- * spin. Decoded on an offline context: no click needed, and an AudioBuffer
- * plays on any context. A file that fails is simply not played.
+ * Fetches and decodes the recordings, so they're ready before the spin.
+ * Decoded on an offline context: no click needed, and an AudioBuffer plays on
+ * any context. A file that fails is not played this time; the next call (each
+ * spin with sound on makes one) tries it again, and only it.
  */
 export function preloadSounds(): Promise<void> {
-  if (loading || typeof window === "undefined" || typeof OfflineAudioContext === "undefined") return loading ?? Promise.resolve();
-  const decoder = new OfflineAudioContext(2, 1, 48000);
+  if (loading) return loading;
+  const missing = (Object.entries(FILES) as [SoundName, string][]).filter(([name]) => !buffers.has(name));
+  if (!missing.length || typeof window === "undefined" || typeof OfflineAudioContext === "undefined") return Promise.resolve();
   loading = Promise.all(
-    (Object.entries(FILES) as [SoundName, string][]).map(async ([name, url]) => {
+    missing.map(async ([name, url]) => {
       try {
-        const res = await fetch(url);
+        const res = await fetch(url, { signal: AbortSignal.timeout(15_000) }); // a stuck download can't block the next try
         if (!res.ok) return;
+        const decoder = new OfflineAudioContext(2, 1, 48000);
         buffers.set(name, await decoder.decodeAudioData(await res.arrayBuffer()));
       } catch {
-        // Missing or undecodable: that sound stays silent.
+        // Missing or undecodable: silent until the next try.
       }
     }),
-  ).then(() => {});
+  ).then(() => {
+    loading = null;
+  });
   return loading;
 }
 
@@ -69,36 +85,41 @@ function play(name: SoundName, opts: { gain: number; at?: number; offset?: numbe
 }
 
 /** Call from a click. Creates (or wakes) the audio, if the sound is on. */
-export function unlockSound() {
+export const unlockSound = quiet(() => {
   if (!enabled || typeof window === "undefined") return;
   if (!audio) {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
     const ctx = new AC();
-    // A limiter, so stacked hits never clip on a projector's speakers.
-    const limit = ctx.createDynamicsCompressor();
-    limit.threshold.value = -10;
-    limit.ratio.value = 12;
-    const out = ctx.createGain();
-    out.gain.value = 0.8;
-    out.connect(limit).connect(ctx.destination);
-    const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-    const data = noise.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    audio = { ctx, out, noise };
+    try {
+      // A limiter, so stacked hits never clip on a projector's speakers.
+      const limit = ctx.createDynamicsCompressor();
+      limit.threshold.value = -10;
+      limit.ratio.value = 12;
+      const out = ctx.createGain();
+      out.gain.value = 0.8;
+      out.connect(limit).connect(ctx.destination);
+      const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const data = noise.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      audio = { ctx, out, noise };
+    } catch (e) {
+      void ctx.close().catch(() => {});
+      throw e; // the next click tries again
+    }
   }
-  if (audio.ctx.state === "suspended") void audio.ctx.resume();
-}
+  if (audio.ctx.state === "suspended") void audio.ctx.resume().catch(() => {});
+});
 
 /** Sound on or off. Off silences anything playing at once. */
-export function setSoundEnabled(on: boolean) {
+export const setSoundEnabled = quiet((on: boolean) => {
   enabled = on;
   if (!audio) return;
   const { ctx, out } = audio;
   out.gain.cancelScheduledValues(ctx.currentTime);
   out.gain.setTargetAtTime(on ? 0.8 : 0, ctx.currentTime, 0.02);
   if (!on) stopDrumroll(false);
-}
+});
 
 function ready(): Ctx | null {
   return enabled && audio && audio.ctx.state !== "closed" ? audio : null;
@@ -148,14 +169,14 @@ function tone(a: Ctx, at: number, opts: { type: OscillatorType; from: number; to
  * fills the countdown. If the recording is still loading, it starts when it
  * arrives, at the point it would have reached by then.
  */
-export function startDrumroll(ms: number) {
+export const startDrumroll = quiet((ms: number) => {
   const a = ready();
   if (!a) return;
   stopDrumroll(false);
   const peakAt = a.ctx.currentTime + ms / 1000;
   const r: NonNullable<typeof roll> = { level: null, src: null, cancelled: false };
   roll = r;
-  const go = () => {
+  const go = quiet(() => {
     const b = ready();
     if (r.cancelled || !b) return;
     const now = b.ctx.currentTime;
@@ -165,13 +186,13 @@ export function startDrumroll(ms: number) {
     const at = now + Math.max(0, left - DRUMROLL_PEAK_S);
     const played = play("drumroll", { gain: 0.9, at, offset: DRUMROLL_PEAK_S - Math.min(left, DRUMROLL_PEAK_S), fadeIn: 0.12 });
     if (played) Object.assign(r, played);
-  };
+  });
   if (buffers.has("drumroll")) go();
   else void preloadSounds().then(go);
-}
+});
 
 /** Ends the drumroll (a quick fade, or a cut if `fade` is false). */
-export function stopDrumroll(fade = true) {
+export const stopDrumroll = quiet((fade: boolean = true) => {
   const r = roll;
   roll = null;
   if (!r) return;
@@ -185,49 +206,49 @@ export function stopDrumroll(fade = true) {
   } catch {
     // Already stopped.
   }
-}
+});
 
 /** A short, soft whoosh as the wheel launches. */
-export function whoosh() {
+export const whoosh = quiet(() => {
   play("whoosh", { gain: 0.55 });
-}
+});
 
 /** The low boom under each countdown number. */
-export function boom() {
+export const boom = quiet(() => {
   const a = ready();
   if (!a) return;
   const at = a.ctx.currentTime;
   tone(a, at, { type: "sine", from: 140, to: 42, gain: 0.9, decay: 0.55 });
   noiseHit(a, at, { type: "lowpass", freq: 500, gain: 0.5, decay: 0.18 });
-}
+});
 
 /**
  * One wheel tick, `inSec` seconds from now (to keep ticks evenly spaced when
  * several fall in one frame). `loud` 0 to 1: the slower the wheel, the louder.
  * How many play is up to the caller (epicTicker caps them).
  */
-export function tick(loud: number, inSec = 0) {
+export const tick = quiet((loud: number, inSec: number = 0) => {
   const a = ready();
   if (!a) return;
   const at = a.ctx.currentTime + Math.max(0, inSec);
   const l = Math.max(0.05, Math.min(1, loud));
   tone(a, at, { type: "square", from: 2400, to: 1300, gain: 0.05 + 0.4 * l, decay: 0.03 + 0.03 * l, attack: 0.001 });
   noiseHit(a, at, { type: "highpass", freq: 4000, gain: 0.08 + 0.45 * l, decay: 0.02 + 0.02 * l });
-}
+});
 
 /** The big hit at the reveal (cuts any drumroll). */
-export function bigHit() {
+export const bigHit = quiet(() => {
   stopDrumroll(false);
   play("bigHit", { gain: 0.85 });
-}
+});
 
 /** The crowd cheering the winner. */
-export function cheer() {
+export const cheer = quiet(() => {
   play("cheer", { gain: 0.8, fadeIn: 0.05 });
-}
+});
 
 /** Every sound stops at once, even ones already scheduled (Exit, or skipping to the end). */
-export function silence() {
+export const silence = quiet(() => {
   stopDrumroll(false);
   if (bus && audio) {
     const b = bus;
@@ -236,4 +257,4 @@ export function silence() {
     setTimeout(() => b.disconnect(), 120);
   }
   bus = null;
-}
+});

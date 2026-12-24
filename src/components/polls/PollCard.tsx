@@ -5,39 +5,13 @@ import { useId, useState, useTransition } from "react";
 import { button } from "@/components/ui/styles";
 import { votePoll } from "@/app/(main)/checkin/actions";
 import { maxPicksFor, picksHint, starLabel, type OpenPoll } from "@/lib/live-polls";
-
-const PICKS_KEY = "live-poll-picks";
-
-/**
- * This phone's own picks, so it can say "Correct!" or "Not quite" when a
- * quiz's answer is revealed. Kept only on this device: the database stores
- * who voted and what was picked separately, and never matches them up.
- */
-export function rememberPicks(pollId: string, optionIds: string[]) {
-  try {
-    const all = { ...(JSON.parse(localStorage.getItem(PICKS_KEY) ?? "{}") as Record<string, string[]>), [pollId]: optionIds };
-    // Only the last few polls.
-    const recent = Object.fromEntries(Object.entries(all).slice(-20));
-    localStorage.setItem(PICKS_KEY, JSON.stringify(recent));
-  } catch {
-    // Private mode or storage full: no Correct!/Not quite, the answer is still shown.
-  }
-}
-
-function rememberedPicks(pollId: string): string[] | null {
-  try {
-    const picks = (JSON.parse(localStorage.getItem(PICKS_KEY) ?? "{}") as Record<string, unknown>)[pollId];
-    return Array.isArray(picks) ? picks.map(String) : null;
-  } catch {
-    return null;
-  }
-}
+import { quizPicks, rememberQuizPicks } from "@/lib/quiz-picks";
 
 /**
  * A live poll in the member popup: the question and options (radio buttons,
  * checkboxes up to max picks, or 1–5 stars), then Vote. After voting: "Vote
  * received", never results or counts. A revealed quiz: "Correct!" or "Not
- * quite", from this phone's remembered pick.
+ * quite", from the pick this tab remembered.
  */
 export function PollCard({
   poll,
@@ -93,6 +67,7 @@ export function PollCard({
             Vote received
           </p>
           {poll.kind === "quiz" && <p className="text-sm text-fg-2">Watch the screen for the answer.</p>}
+          {poll.live_results && <p className="text-sm text-fg-2">Results are shown live once 5 people have voted.</p>}
           <button type="button" autoFocus onClick={onClose} className={button({ variant: "secondary", full: true })}>
             Done
           </button>
@@ -105,7 +80,7 @@ export function PollCard({
             setError(null);
             start(async () => {
               const res = await votePoll(poll.poll_id, picked);
-              if (res.ok) rememberPicks(poll.poll_id, picked);
+              if (res.ok && poll.kind === "quiz") rememberQuizPicks(poll.poll_id, picked);
               if (res.ok || res.already) return onSent();
               setError(res.error ?? "Couldn't send your vote. Please try again.");
               if (res.closed) onGone();
@@ -146,7 +121,7 @@ export function PollCard({
             )}
           </fieldset>
           <p id={`${id}-note`} className="text-xs text-fg-3">
-            Anonymous. One vote each.
+            Anonymous. One vote each.{poll.live_results && " Results are shown live once 5 people have voted."}
           </p>
           <button type="submit" disabled={pending || picked.length === 0} className={button({ size: "lg", full: true })}>
             <Vote aria-hidden="true" />
@@ -186,7 +161,7 @@ function Stars({ poll, picked, onPick }: { poll: OpenPoll; picked: string[]; onP
 /** A revealed quiz: Correct! / Not quite (from this phone's pick), and the answer. */
 function Revealed({ poll, onClose }: { poll: OpenPoll; onClose: () => void }) {
   // Read once, on the reveal (browser only: this renders after the popup opens).
-  const [mine] = useState(() => (typeof window === "undefined" ? null : rememberedPicks(poll.poll_id)));
+  const [mine] = useState(() => (typeof window === "undefined" ? null : quizPicks(poll.poll_id)));
   const answer = poll.options.find((o) => o.id === poll.correct_option_id)?.text;
   const right = mine ? mine.includes(poll.correct_option_id!) : null;
   return (

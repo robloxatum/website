@@ -7,7 +7,7 @@ import { button } from "@/components/ui/styles";
 import { shortName } from "@/lib/names";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { assignmentOf, fitNames, gridColumns, isReshuffle, parseOverview, teamLabel, textOn, type Team, type TeamsOverview } from "@/lib/teams";
-import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
+import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import { shuffleTeams } from "@/app/(officer)/officer/actions";
 
 const GAP = 12;
@@ -46,21 +46,21 @@ export function TeamsProjectorClient({ eventId, eventTitle, initial }: { eventId
   const [pending, start] = useTransition();
   const last = useRef(assignmentOf(initial));
 
-  const begin = useNewestOnly();
-  const reload = useCallback(async () => {
-    const isNewest = begin();
-    const supabase = await loadClient();
-    const { data, error: readError } = await supabase.rpc("event_teams_overview", { p_event_id: eventId });
-    if (readError || !isNewest()) return;
-    const next = parseOverview(data);
-    const assignment = assignmentOf(next);
-    if (isReshuffle(last.current, assignment)) {
-      setRevealing(true);
-      setRevealKey((k) => k + 1);
-    }
-    last.current = assignment;
-    setOverview(next);
-  }, [eventId, begin]);
+  const reload = useRefresh(
+    useCallback(async (isNewest) => {
+      const supabase = await loadClient();
+      const { data, error: readError } = await supabase.rpc("event_teams_overview", { p_event_id: eventId });
+      if (readError || !isNewest()) return;
+      const next = parseOverview(data);
+      const assignment = assignmentOf(next);
+      if (isReshuffle(last.current, assignment)) {
+        setRevealing(true);
+        setRevealKey((k) => k + 1);
+      }
+      last.current = assignment;
+      setOverview(next);
+    }, [eventId]),
+  );
   useLiveTopics([`team:${eventId}`], () => void reload(), 10_000);
 
   useEffect(() => {

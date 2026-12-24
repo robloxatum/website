@@ -7,7 +7,7 @@ import { button, card, field, label } from "@/components/ui/styles";
 import { counter, QUESTION_MAX, type Answer } from "@/lib/live-questions";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { formatTime } from "@/lib/time";
-import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
+import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import { askQuestion, closeQuestion, deleteQuestion, setAnswerShown, type AskFormState } from "../actions";
 import { SectionIntro } from "./SectionIntro";
 import type { EventQuestionRow } from "../data";
@@ -24,24 +24,24 @@ import type { EventQuestionRow } from "../data";
 export function LiveQuestionsPanel({ eventId, initial }: { eventId: string; initial: EventQuestionRow[] }) {
   const [questions, setQuestions] = useState(initial);
 
-  const begin = useNewestOnly();
-  const reload = useCallback(async () => {
-    const isNewest = begin();
-    const supabase = await loadClient();
-    const { data } = await supabase
-      .from("event_questions")
-      .select("id, text, is_open, created_at, closed_at")
-      .eq("event_id", eventId)
-      .order("created_at", { ascending: false });
-    if (!Array.isArray(data)) return;
-    const withAnswers = await Promise.all(
-      data.map(async (q) => {
-        const { data: rows } = await supabase.rpc("list_question_answers", { p_question_id: q.id });
-        return { ...(q as Omit<EventQuestionRow, "answers">), answers: Array.isArray(rows) ? (rows as Answer[]) : [] };
-      }),
-    );
-    if (isNewest()) setQuestions(withAnswers);
-  }, [eventId, begin]);
+  const reload = useRefresh(
+    useCallback(async (isNewest) => {
+      const supabase = await loadClient();
+      const { data } = await supabase
+        .from("event_questions")
+        .select("id, text, is_open, created_at, closed_at")
+        .eq("event_id", eventId)
+        .order("created_at", { ascending: false });
+      if (!Array.isArray(data)) return;
+      const withAnswers = await Promise.all(
+        data.map(async (q) => {
+          const { data: rows } = await supabase.rpc("list_question_answers", { p_question_id: q.id });
+          return { ...(q as Omit<EventQuestionRow, "answers">), answers: Array.isArray(rows) ? (rows as Answer[]) : [] };
+        }),
+      );
+      if (isNewest()) setQuestions(withAnswers);
+    }, [eventId]),
+  );
 
   useLiveTopics([`answers:${eventId}`, `question:${eventId}`], () => void reload());
 

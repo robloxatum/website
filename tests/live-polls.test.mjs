@@ -17,6 +17,7 @@ import {
   POLL_QUESTION_MAX,
   ratingAverage,
   resultBars,
+  resultsNote,
   RATING_STARS,
 } from "../src/lib/live-polls.ts";
 import { answerWords, CLOUD_COLORS, cloudColors, cloudFontSize, cloudOrder, hashString, seededRandom, wordCloud, wordRotation } from "../src/lib/word-cloud.ts";
@@ -104,6 +105,17 @@ describe("results", () => {
     const { bars, voters } = resultBars([row(1, 0, 0), row(2, 0, 0)]);
     assert.equal(voters, 0);
     assert.ok(bars.every((b) => b.percent === 0 && !b.leader));
+  });
+  it("says why there are no results yet", () => {
+    const held = [row(1, null, 4), row(2, null, 4)];
+    const note = (rows, status, live_results = false, revealed = false) => resultsNote(rows, { status, live_results, revealed });
+    assert.equal(note(held, "open"), "Results show when voting closes.");
+    assert.equal(note(held, "open", true), "Results show once 5 people have voted.");
+    assert.match(note(held, "closed"), /^Fewer than 5 people voted/);
+    assert.match(note(held, "open", false, true), /^Fewer than 5 people voted/); // a revealed quiz: voting is over
+    assert.equal(note([row(1, 5, 5), row(2, 0, 5)], "closed"), null);
+    assert.equal(ratingAverage(held), null);
+    assert.ok(resultBars(held).bars.every((b) => b.percent === 0 && !b.leader));
   });
   it("rating average, one decimal", () => {
     assert.equal(ratingAverage([row(1, 0, 3), row(2, 0, 3), row(3, 0, 3), row(4, 2, 3), row(5, 1, 3)]), 4.3);
