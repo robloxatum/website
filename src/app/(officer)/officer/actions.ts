@@ -620,6 +620,7 @@ export async function askQuestion(eventId: string, _prev: AskFormState, formData
   const { error } = await supabase.rpc("ask_event_question", { p_event_id: eventId, p_text: text });
   if (error) {
     if (/close the open question/i.test(error.message)) return { error: "Close the open question first.", text };
+    if (/event is over/i.test(error.message)) return { error: `${error.message}.`, text };
     return { error: "Couldn't ask the question. Please try again.", text };
   }
   refresh();

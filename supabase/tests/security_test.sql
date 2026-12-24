@@ -3379,6 +3379,56 @@ begin
 end $$;
 rollback to savepoint place_me;
 
+-- Polls and live questions left open stop with the event: an hour after it
+-- ends, or once it's cancelled or archived. Undone afterwards.
+savepoint event_is_over;
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-000000000610', 'overofficer@umich.edu', '{"full_name":"Over Officer"}'),
+  ('00000000-0000-0000-0000-000000000611', 'overmember@umich.edu', '{"full_name":"Over Member"}');
+update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-000000000610';
+create function pg_temp.over_as(who text) returns void language sql as $$
+  select set_config('request.jwt.claims',
+    json_build_object('sub', case who when 'overofficer' then '00000000-0000-0000-0000-000000000610' else '00000000-0000-0000-0000-000000000611' end,
+                      'email', who || '@umich.edu', 'role', 'authenticated')::text, true)
+$$;
+do $$
+declare v_e uuid; v_p uuid; v_q uuid; v_o uuid; v_what text;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Over night', now() - interval '3 hours', now() + interval '1 hour') returning id into v_e;
+  insert into public.attendance (event_id, user_id) values (v_e, '00000000-0000-0000-0000-000000000611');
+  perform pg_temp.over_as('overofficer');
+  v_p := public.create_event_poll(v_e, 'Left open?', 'single', array['A', 'B']);
+  perform public.open_event_poll(v_p);
+  v_q := public.ask_event_question(v_e, 'Left open too?');
+  select id into v_o from public.event_poll_options where poll_id = v_p and position = 1;
+  perform pg_temp.over_as('overmember');
+  update public.events set ends_at = now() - interval '59 minutes' where id = v_e;
+  assert exists (select 1 from public.my_open_polls()) and exists (select 1 from public.my_open_questions()), 'event over: still on for the first hour';
+  foreach v_what in array array['ended', 'cancelled', 'archived'] loop
+    if v_what = 'ended' then
+      update public.events set ends_at = now() - interval '61 minutes' where id = v_e;
+    else
+      update public.events set ends_at = now() + interval '1 hour', state = v_what where id = v_e;
+    end if;
+    perform pg_temp.over_as('overmember');
+    assert not exists (select 1 from public.my_open_polls()) and not exists (select 1 from public.my_open_questions()), 'event over: nothing pops up, ' || v_what;
+    begin perform public.vote_event_poll(v_p, array[v_o]);
+      raise exception 'FAIL event over: vote taken';
+    exception when raise_exception then assert sqlerrm = 'This poll is closed', sqlerrm; end;
+    begin perform public.answer_event_question(v_q, 'Late');
+      raise exception 'FAIL event over: answer taken';
+    exception when raise_exception then assert sqlerrm = 'This question is closed', sqlerrm; end;
+    perform pg_temp.over_as('overofficer');
+    begin perform public.open_event_poll(public.create_event_poll(v_e, 'New?', 'single', array['A', 'B']));
+      raise exception 'FAIL event over: poll opened';
+    exception when raise_exception then assert sqlerrm like 'This event is over%', sqlerrm; end;
+    begin perform public.ask_event_question(v_e, 'New?');
+      raise exception 'FAIL event over: question asked';
+    exception when raise_exception then assert sqlerrm like 'This event is over%', sqlerrm; end;
+  end loop;
+end $$;
+rollback to savepoint event_is_over;
+
 -- When results show: after voting, from 5 voters; or live if an officer turned
 -- that on before voting started. Own members and event; undone afterwards.
 savepoint poll_results_rules;
