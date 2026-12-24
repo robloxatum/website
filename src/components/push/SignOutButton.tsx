@@ -5,10 +5,12 @@ import { useState } from "react";
 import { turnOffNotifications } from "@/app/(main)/profile/notification-actions";
 import { button } from "@/components/ui/styles";
 import { currentSubscription } from "@/lib/push/browser";
+import { forgetQuizPicks } from "@/lib/quiz-picks";
 
 /**
  * Sign out. Turns this device's notifications off first (best effort, briefly),
- * so the next person on a shared phone doesn't get this member's notifications.
+ * so the next person on a shared phone doesn't get this member's notifications,
+ * and forgets their quiz picks.
  */
 export function SignOutButton() {
   const [pending, setPending] = useState(false);
@@ -17,6 +19,7 @@ export function SignOutButton() {
     e.preventDefault();
     const form = e.currentTarget;
     setPending(true);
+    forgetQuizPicks();
     try {
       await Promise.race([
         (async () => {

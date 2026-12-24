@@ -334,7 +334,16 @@ test("a quiz closed before the reveal, or while a phone is away, still tells vot
   await expect(popup).toHaveCount(0);
   await quiz.getByRole("button", { name: "Reveal answer" }).click();
   await expect(popup.getByText("Correct!")).toBeVisible();
+  // The pick is in this tab only, and forgotten once they've seen the answer.
+  const stored = () => page.evaluate(() => ({ tab: sessionStorage.getItem("quiz-picks"), device: localStorage.getItem("live-poll-picks") }));
+  expect((await stored()).tab).toContain("[");
+  expect((await stored()).device).toBeNull();
   await popup.getByRole("button", { name: "Done" }).click();
+  await expect(popup).toHaveCount(0);
+  expect((await stored()).tab).not.toContain("[");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: /Event Check-In/ })).toBeVisible();
+  await page.waitForTimeout(1000);
   await expect(popup).toHaveCount(0);
 
   // A poll left open when the event is over: gone from the phone, by its regular re-read.

@@ -7,6 +7,7 @@ import { answerQuestion } from "@/app/(main)/checkin/actions";
 import { PollCard } from "@/components/polls/PollCard";
 import type { OpenPoll } from "@/lib/live-polls";
 import { ANSWER_MAX, counter, type OpenQuestion } from "@/lib/live-questions";
+import { dropOldPicks, quizAnswerSeen, wasQuizAnswerSeen } from "@/lib/quiz-picks";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
 
@@ -56,8 +57,12 @@ export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
     const isNewest = beginPolls();
     const supabase = await loadClient();
     const { data, error } = await supabase.rpc("my_open_polls");
-    if (!error && Array.isArray(data) && isNewest()) setPolls(data as OpenPoll[]);
+    if (!error && Array.isArray(data) && isNewest()) {
+      // A quiz answer they've already seen doesn't come back after a reload.
+      setPolls((data as OpenPoll[]).filter((p) => !(p.revealed && wasQuizAnswerSeen(p.poll_id))));
+    }
   }, [beginPolls]);
+  useEffect(dropOldPicks, []);
   const pollTopics = [...eventIds, ...polls.map((p) => p.event_id)].map((id) => `poll:${id}`);
   useLiveTopics(pollTopics, () => void reloadPolls(), 30_000, true);
 
@@ -101,6 +106,7 @@ export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
     if (sentId === id) setSentId(null);
   };
   const dismissPoll = (p: OpenPoll) => {
+    if (p.revealed) quizAnswerSeen(p.poll_id);
     setDismissedPolls((s) => new Set(s).add(pollKey(p)));
     if (votedId === p.poll_id && !p.revealed) setVotedId(null);
   };
