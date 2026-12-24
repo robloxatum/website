@@ -1,0 +1,182 @@
+"use client";
+
+import { Ellipsis, MonitorPlay } from "lucide-react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCheckinLive } from "@/components/present/checkin-live";
+import { button } from "@/components/ui/styles";
+import { isEventTab, type EventTabId } from "@/lib/event-tabs";
+import type { OfficerEvent } from "@/lib/types";
+import type { CheckinFlags } from "../actions";
+import { CapacityMeter } from "./CapacityMeter";
+import { CheckinToggleView, useCheckinFlags } from "./CheckinControls";
+
+export type EventTab = { id: EventTabId; label: string; icon: ReactNode; count?: number; content: ReactNode };
+
+type Live = ReturnType<typeof useCheckinFlags> & { count: number };
+const LiveContext = createContext<Live | null>(null);
+
+/** Phones have room for the five event tabs; these two share one, "After". */
+const AFTER: EventTabId[] = ["attendance", "details"];
+
+/**
+ * The officer event page below its title: a bar that stays at the top (check-in
+ * state, live count, Present QR, tabs) and one section at a time. The tab is in
+ * the URL (?tab=raffle), so refreshing and coming back from the projector keep
+ * it. Every section stays mounted, so half-typed forms and live updates survive
+ * a switch.
+ */
+export function EventConsole({
+  eventId,
+  state,
+  initialFlags,
+  initialCount,
+  defaultTab,
+  saved,
+  tabs,
+}: {
+  eventId: string;
+  state: OfficerEvent["state"];
+  initialFlags: CheckinFlags;
+  initialCount: number;
+  defaultTab: EventTabId;
+  /** Just created or saved: Details, where the form and its "Saved!" are. */
+  saved: boolean;
+  tabs: EventTab[];
+}) {
+  const live = useCheckinFlags(eventId, initialFlags);
+  const { count } = useCheckinLive(eventId, initialCount, live.setFlags);
+  // Fresh check-in settings from the server (after an edit) replace the ones here.
+  const fromServer = `${initialFlags.checkin_open}-${initialFlags.checkin_reopened}-${initialFlags.ends_at}`;
+  const [seen, setSeen] = useState(fromServer);
+  if (seen !== fromServer) {
+    setSeen(fromServer);
+    live.setFlags(initialFlags);
+  }
+
+  // The first default sticks: the page doesn't jump to another tab when the event starts or ends.
+  const [landing] = useState(defaultTab);
+  const param = useSearchParams().get("tab");
+  const active: EventTabId = isEventTab(param) ? param : saved ? "details" : landing;
+
+  // Someone checked in since the list was loaded: reload it while it's on screen.
+  const router = useRouter();
+  const listStale = active === "attendance" && count !== initialCount;
+  useEffect(() => {
+    if (!listStale) return;
+    const t = setTimeout(() => router.refresh(), 1000);
+    return () => clearTimeout(t);
+  }, [listStale, count, router]);
+
+  const top = useRef<HTMLDivElement>(null);
+  function open(e: React.MouseEvent, id: EventTabId) {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return; // new tab or window
+    e.preventDefault();
+    window.history.replaceState(null, "", `?tab=${id}`);
+    // Scrolled down in the last section: start the next one at its top.
+    const el = top.current;
+    if (el && el.getBoundingClientRect().top < 64) el.scrollIntoView({ block: "start", behavior: "instant" });
+  }
+
+  const tabLink = "relative flex min-h-13 flex-auto flex-col items-center justify-center gap-1 px-1 text-xs font-semibold whitespace-nowrap transition-colors xl:min-h-12 xl:flex-none xl:flex-row xl:gap-2 xl:px-3.5 xl:text-[15px] [&_svg]:size-5 [&_svg]:shrink-0";
+  const tone = (on: boolean) =>
+    on
+      ? "text-maize after:absolute after:inset-x-1 after:bottom-0 after:h-[3px] after:rounded-t after:bg-maize"
+      : "text-fg-2 hover:text-fg";
+  const inAfter = AFTER.includes(active);
+
+  return (
+    <LiveContext value={{ ...live, count }}>
+      <div ref={top} className="scroll-mt-[calc(4rem+env(safe-area-inset-top,0px))]" />
+      {/* Not sticky on very short screens (a phone on its side), where it would cover most of the page. */}
+      <div className="z-20 -mx-4 border-b border-line/70 bg-bg px-4 pt-2 [@media(min-height:500px)]:sticky [@media(min-height:500px)]:top-[calc(4rem+env(safe-area-inset-top,0px))]">
+        <div className="flex items-center justify-between gap-3">
+          <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-sm font-semibold text-fg-2">
+            <span className={`inline-flex items-center gap-1.5 ${live.isOpen && state === "active" ? "text-ok" : ""}`}>
+              <span aria-hidden="true" className={`size-2 rounded-full ${live.isOpen && state === "active" ? "bg-ok" : "bg-fg-3"}`} />
+              {state === "active" ? `Check-in ${live.isOpen ? "open" : "closed"}` : state === "cancelled" ? "Cancelled" : "Archived"}
+            </span>
+            <span aria-hidden="true" className="max-[379px]:hidden">·</span>
+            <span className="tabular-nums" data-testid="live-count">{count} checked in</span>
+          </p>
+          <Link href={`/officer/events/${eventId}/present`} className={button({ size: "sm", className: "shrink-0" })}>
+            <MonitorPlay aria-hidden="true" className="max-sm:hidden" />
+            Present QR
+          </Link>
+        </div>
+        <nav aria-label="Event sections" className="mt-1 flex max-md:-mx-3">
+          {tabs.map((t) => (
+            <a
+              key={t.id}
+              href={`?tab=${t.id}`}
+              onClick={(e) => open(e, t.id)}
+              aria-current={t.id === active ? "page" : undefined}
+              className={`${tabLink} ${tone(t.id === active)} ${AFTER.includes(t.id) ? "max-md:hidden" : ""} ${t.id === AFTER[0] ? "xl:ml-3 xl:before:absolute xl:before:inset-y-3 xl:before:-left-1.5 xl:before:w-px xl:before:bg-line" : ""}`}
+            >
+              {t.icon}
+              {t.label}
+              {!!t.count && <span className="text-fg-3 tabular-nums max-xl:hidden">{t.id === "attendance" ? count : t.count}</span>}
+            </a>
+          ))}
+          <a
+            href={`?tab=${AFTER[0]}`}
+            onClick={(e) => open(e, inAfter ? active : AFTER[0])}
+            aria-current={inAfter ? "true" : undefined}
+            className={`${tabLink} ${tone(inAfter)} md:hidden`}
+          >
+            <Ellipsis aria-hidden="true" />
+            After<span className="sr-only"> the event: attendance and details</span>
+          </a>
+        </nav>
+      </div>
+
+      {/* Phones: the two sections under "After". */}
+      {inAfter && (
+        <nav aria-label="After the event" className="mt-4 grid grid-cols-2 rounded-xl border border-line/70 bg-bg-2 p-1 md:hidden">
+          {tabs
+            .filter((t) => AFTER.includes(t.id))
+            .map((t) => (
+              <a
+                key={t.id}
+                href={`?tab=${t.id}`}
+                onClick={(e) => open(e, t.id)}
+                aria-current={t.id === active ? "page" : undefined}
+                className={`flex min-h-11 items-center justify-center rounded-lg text-sm font-semibold ${t.id === active ? "bg-elevated text-fg" : "text-fg-2 hover:text-fg"}`}
+              >
+                {t.label}
+              </a>
+            ))}
+        </nav>
+      )}
+
+      {tabs.map((t) => (
+        <div
+          key={t.id}
+          hidden={t.id !== active}
+          data-event-tab={t.id}
+          // Controls reached with the keyboard scroll to below the bar, not under it.
+          className="space-y-8 pt-5 sm:pt-6 [&_:is(a,button,input,select,textarea,summary,[tabindex])]:scroll-mt-52"
+        >
+          {t.content}
+        </div>
+      ))}
+    </LiveContext>
+  );
+}
+
+function useLive() {
+  const live = useContext(LiveContext);
+  if (!live) throw new Error("Use inside EventConsole");
+  return live;
+}
+
+/** Open or close check-in, in step with the bar. */
+export function LiveCheckinToggle() {
+  return <CheckinToggleView {...useLive()} />;
+}
+
+/** "12 checked in" (with a meter if there's a capacity), live. */
+export function LiveCapacity({ capacity }: { capacity: number | null }) {
+  return <CapacityMeter count={useLive().count} capacity={capacity} />;
+}

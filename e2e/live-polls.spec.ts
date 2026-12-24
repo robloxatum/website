@@ -50,7 +50,7 @@ test("officer creates Single and Multiple choice polls → member votes in the p
   await expect(page.getByRole("heading", { name: /Event Check-In/ })).toBeVisible();
 
   const officer = await browser.newPage();
-  await signIn(officer, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(officer, SEEDED.officer, `/officer/events/${event.id}?tab=polls`);
   const panel = officer.getByRole("region", { name: "Live polls" });
 
   // Single choice: a draft until it's opened (no popup yet).
@@ -169,7 +169,7 @@ test("quiz and rating polls: projector hides results until shown; Reveal answer 
   for (const u of [ada, ben]) expect(await checkInAs(u, event.code)).toBe("ok");
 
   const officer = await browser.newPage();
-  await signIn(officer, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(officer, SEEDED.officer, `/officer/events/${event.id}?tab=polls`);
   const quiz = await createPoll(officer, { question: "What year did Roblox launch?", kind: "Quiz", options: ["2004", "2006", "2010"], correct: 1 });
   await expect(quiz.getByText("Correct answer")).toBeVisible(); // officers see which one
   await quiz.getByRole("button", { name: "Open" }).click();
@@ -195,7 +195,7 @@ test("quiz and rating polls: projector hides results until shown; Reveal answer 
 
   // Projector: the options, results hidden until Show results.
   const projector = await browser.newPage();
-  await signIn(projector, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(projector, SEEDED.officer, `/officer/events/${event.id}?tab=polls`);
   await projector.getByRole("article", { name: "What year did Roblox launch?" }).getByRole("link", { name: "Present results" }).click();
   const main = projector.getByRole("main");
   await expect(main.getByRole("heading", { level: 1, name: "What year did Roblox launch?" })).toBeVisible();

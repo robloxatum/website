@@ -42,7 +42,7 @@ test("RSVP counts show only to officers; the CSV includes RSVP'd no-shows", asyn
   await signIn(officer, SEEDED.officer, "/officer/events");
   const card = officer.locator("article, li").filter({ has: officer.getByText(event.title, { exact: true }) }).last();
   await expect(card).toContainText(/2\s*\/\s*20\s*going/);
-  await officer.goto(`/officer/events/${event.id}`);
+  await officer.goto(`/officer/events/${event.id}?tab=attendance`);
   await expect(officer.getByRole("heading", { name: /RSVPs/ })).toContainText("2");
 
   const res = await officer.request.get(`/officer/events/${event.id}/attendance.csv`);

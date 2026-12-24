@@ -60,7 +60,7 @@ export function PollProjectorClient({ eventId, eventTitle, initial }: { eventId:
 
   return (
     <ProjectorShell
-      exitHref={`/officer/events/${eventId}`}
+      exitHref={`/officer/events/${eventId}?tab=polls`}
       actions={
         poll && (
           <>

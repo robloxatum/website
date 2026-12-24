@@ -56,7 +56,7 @@ test("the owner deletes a member's account: signed out for good, attendance stay
   expect(wins).toEqual([{ status: "won" }]);
   const { count: rsvps } = await admin.from("event_rsvps").select("*", { count: "exact", head: true }).eq("user_id", member.id);
   expect(rsvps).toBe(0);
-  await page.goto(`/officer/events/${event.id}`);
+  await page.goto(`/officer/events/${event.id}?tab=attendance`);
   await expect(page.getByText("Dora Delete").filter({ visible: true }).first()).toBeVisible();
   const csv = await (await page.request.get(`/officer/events/${event.id}/attendance.csv`)).text();
   expect(csv).toContain("Dora Delete");

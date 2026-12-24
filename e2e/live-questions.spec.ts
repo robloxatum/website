@@ -23,7 +23,7 @@ test("officer asks → member answers in the popup → officer sees it live → 
 
   // The officer asks.
   const officer = await browser.newPage();
-  await signIn(officer, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(officer, SEEDED.officer, `/officer/events/${event.id}?tab=questions`);
   const panel = officer.getByRole("region", { name: "Live questions" });
   await panel.getByLabel("Question", { exact: true }).fill("  What should   we build next? ");
   await expect(panel.getByText("31 / 140")).toBeVisible();
@@ -126,7 +126,7 @@ test("officer deletes a question: confirm step, answers gone, the popup and proj
 
   // The officer asks; Ben answers; the answer goes on the projector.
   const officer = await browser.newPage();
-  await signIn(officer, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(officer, SEEDED.officer, `/officer/events/${event.id}?tab=questions`);
   const panel = officer.getByRole("region", { name: "Live questions" });
   await panel.getByLabel("Question", { exact: true }).fill("Which game should we play?");
   await panel.getByRole("button", { name: "Ask" }).click();

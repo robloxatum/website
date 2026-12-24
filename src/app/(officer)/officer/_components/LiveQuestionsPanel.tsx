@@ -9,6 +9,7 @@ import { loadClient } from "@/lib/supabase/client-lazy";
 import { formatTime } from "@/lib/time";
 import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
 import { askQuestion, closeQuestion, deleteQuestion, setAnswerShown, type AskFormState } from "../actions";
+import { SectionIntro } from "./SectionIntro";
 import type { EventQuestionRow } from "../data";
 
 /**
@@ -59,10 +60,10 @@ export function LiveQuestionsPanel({ eventId, initial }: { eventId: string; init
           Present answers
         </Link>
       </div>
-      <p className="mb-4 text-sm text-fg-2">
+      <SectionIntro about="live questions" summary="Members answer in a popup, anonymously.">
         Ask a question and members checked in to this event get a popup to answer (once each, up to 50 characters).
         Answers are anonymous, even to officers. Tap Show to put an answer on the projector.
-      </p>
+      </SectionIntro>
 
       <div className="space-y-4">
         {open ? (

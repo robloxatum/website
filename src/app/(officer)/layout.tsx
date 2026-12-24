@@ -12,7 +12,7 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
   return (
     <div className="flex min-h-dvh flex-col">
       <SkipLink />
-      <SiteHeader />
+      <SiteHeader solid />
       <div className={`${container} max-w-7xl! flex-1 lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10`}>
         <aside className="hidden pt-10 lg:block">
           <OfficerSidebar />

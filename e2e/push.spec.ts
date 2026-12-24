@@ -81,7 +81,7 @@ test("game link is live: a push to checked-in members who want it, without the l
   await register(gone, d.gone);
   await register(officer, d.officer); // the one posting it doesn't need telling
 
-  await signIn(page, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=checkin`);
   await postLink(page, LINK, "Server 1");
 
   await expect.poll(async () => (await to(d.wants)).length).toBe(1);
@@ -117,7 +117,7 @@ test("a link posted before the event starts sends nothing (members can't open it
   expect(await checkInAs(member, event.code)).toBe("ok");
   const d = device();
   await register(member, d);
-  await signIn(page, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=checkin`);
   await postLink(page, LINK);
   await page.waitForTimeout(1500);
   expect((await to(d))).toEqual([]);

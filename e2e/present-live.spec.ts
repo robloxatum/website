@@ -84,7 +84,7 @@ test("text question: Present → question and how to answer; R shows the word cl
   await rpc("hide_question_answer", { p_answer_id: ids.get("Secret word") });
   // "Lava" is left as is: not shown, not hidden.
 
-  await signIn(page, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=questions`);
   await page.getByRole("region", { name: "Live questions" }).getByRole("link", { name: "Present", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/officer/events/${event.id}/present/question/${questionId}$`));
   const main = page.getByRole("main");
@@ -171,7 +171,7 @@ test("single-choice poll: options; Show results → bars with count and %, live;
   await vote(people[1], pollId, [0]);
   await vote(people[2], pollId, [1]);
 
-  await signIn(page, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=polls`);
   await page.getByRole("article", { name: "Best game night snack?" }).getByRole("link", { name: "Present", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/officer/events/${event.id}/present/poll/${pollId}$`));
   const main = page.getByRole("main");
@@ -266,7 +266,7 @@ test("quiz: options never mark the answer; Show results → bars, Reveal answer 
   await vote(people[1], pollId, [1]);
   await vote(people[2], pollId, [0]);
 
-  await signIn(page, SEEDED.officer, `/officer/events/${event.id}`);
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=polls`);
   await page.getByRole("article", { name: "What year did Roblox launch?" }).getByRole("link", { name: "Present", exact: true }).click();
   const main = page.getByRole("main");
   const options = main.getByRole("list", { name: "Options" });

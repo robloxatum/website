@@ -73,7 +73,7 @@ export function AnswersClient({ eventId, eventTitle, initial }: { eventId: strin
 
   return (
     <ProjectorShell
-      exitHref={`/officer/events/${eventId}`}
+      exitHref={`/officer/events/${eventId}?tab=questions`}
       actions={
         <button
           type="button"

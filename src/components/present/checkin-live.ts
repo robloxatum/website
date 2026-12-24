@@ -36,12 +36,17 @@ export function useCheckinLive(eventId: string, initialCount: number, setFlags: 
       if (row && !cancelled) setFlags(row);
     }
 
-    const channel = supabase.channel(`attendance:${eventId}`, { config: { private: true } });
+    let channel: ReturnType<typeof supabase.channel> | null = null;
     void (async () => {
       // Private channels authorize with the user's JWT.
       await supabase.realtime.setAuth();
+      // Coming from another view of this event: its channel may still be closing,
+      // and the client would hand that one back.
+      const old = supabase.getChannels().find((c) => c.topic === `realtime:attendance:${eventId}`);
+      if (old) await supabase.removeChannel(old);
       if (cancelled) return;
-      channel
+      channel = supabase
+        .channel(`attendance:${eventId}`, { config: { private: true } })
         .on("broadcast", { event: "count" }, ({ payload }) => {
           if (typeof payload?.count === "number") applyCount(payload.count);
         })
@@ -55,7 +60,7 @@ export function useCheckinLive(eventId: string, initialCount: number, setFlags: 
     return () => {
       cancelled = true;
       clearInterval(poll);
-      void supabase.removeChannel(channel);
+      if (channel) void supabase.removeChannel(channel);
     };
   }, [eventId, setFlags]);
 

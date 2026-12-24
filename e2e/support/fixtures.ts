@@ -104,7 +104,8 @@ async function findLayoutProblems(): Promise<string[]> {
   const visible = (el: Element) => {
     const s = getComputedStyle(el);
     const r = el.getBoundingClientRect();
-    return s.visibility !== "hidden" && s.display !== "none" && r.width > 2 && r.height > 2;
+    // checkVisibility: text in a closed <details> keeps its size but isn't shown.
+    return el.checkVisibility() && s.visibility !== "hidden" && s.display !== "none" && r.width > 2 && r.height > 2;
   };
   // Clipped by a scrolling/hidden-overflow ancestor (carousels, tables): fine.
   const clipped = (el: Element) => {

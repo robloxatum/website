@@ -31,6 +31,13 @@ async function check(page: import("@playwright/test").Page, path: string) {
   await page.waitForLoadState("networkidle");
   await expectLayoutOk(page, path);
   await expectAccessible(page, path);
+  // Officer sections with a "How it works": open it and look again.
+  const intro = page.locator("summary", { hasText: "How it works" }).filter({ visible: true }).first();
+  if (await intro.count()) {
+    await intro.click();
+    await expectLayoutOk(page, `${path} (How it works open)`);
+    await expectAccessible(page, `${path} (How it works open)`);
+  }
 }
 
 const PUBLIC = ["/", "/join", "/events", "EVENT", "/links", "/privacy", "/terms", "/about", "/login", "/install", "/this-page-does-not-exist"];
@@ -39,7 +46,13 @@ const OFFICER = [
   "/officer",
   "/officer/events",
   "/officer/events/new",
-  "/officer/events/EVENT",
+  "/officer/events/EVENT?tab=checkin",
+  "/officer/events/EVENT?tab=raffle",
+  "/officer/events/EVENT?tab=polls",
+  "/officer/events/EVENT?tab=teams",
+  "/officer/events/EVENT?tab=questions",
+  "/officer/events/EVENT?tab=attendance",
+  "/officer/events/EVENT?tab=details",
   "/officer/members",
   "/officer/announcement",
   "/officer/content",

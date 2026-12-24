@@ -53,7 +53,10 @@ export function StatusBadge({ isOpen, label }: { isOpen: boolean; label: string 
 }
 
 export function CheckinToggle({ eventId, initial }: { eventId: string; initial: CheckinFlags }) {
-  const { flags, isOpen, ended, pending, error, toggle } = useCheckinFlags(eventId, initial);
+  return <CheckinToggleView {...useCheckinFlags(eventId, initial)} />;
+}
+
+export function CheckinToggleView({ flags, isOpen, ended, pending, error, toggle }: ReturnType<typeof useCheckinFlags>) {
   return (
     <div className="flex flex-wrap items-center gap-3">
       <span role="status">
