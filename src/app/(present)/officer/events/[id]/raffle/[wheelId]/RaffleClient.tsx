@@ -635,6 +635,10 @@ function Wheel({
         <g
           ref={spinRef}
           data-epic-spin
+          // The slices change at once. With reduced motion, globals.css gives
+          // everything a 0.01ms transition: they'd keep their old shapes for one
+          // frame, and the pointer would be on a neighbor of the winner.
+          className="[&_*]:transition-none"
           style={{
             transform: manual ? undefined : `rotate(${rotation}deg)`,
             transition: animate ? `transform ${SPIN_MS}ms cubic-bezier(0.12, 0.7, 0.1, 1)` : "none",

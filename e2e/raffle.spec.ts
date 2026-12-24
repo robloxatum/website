@@ -204,6 +204,53 @@ test("over 30 entrants: unlabeled maize-and-blue slices, a name ticker above the
   expect(await atPointer(page)).toBe(next);
 });
 
+test("reduced motion, over 30 entrants: the pointer is on the winner from the first frame they show", async ({ page }) => {
+  const event = await createEvent({ title: "Calm Raffle Night" });
+  const users = await Promise.all(Array.from({ length: 40 }, (_, i) => createUser({ fullName: `Calm${i} Person${i}` })));
+  const { error } = await admin.from("attendance").insert(users.map((u) => ({ event_id: event.id, user_id: u.id })));
+  expect(error).toBeNull();
+  const officer = await clientAs(await userByUniqname(SEEDED.officer));
+  const { data: wheelId } = await officer.rpc("create_raffle_wheel", { p_event_id: event.id, p_name: "Calm prize" });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/raffle/${wheelId}`);
+
+  // The first spin takes nobody off the wheel; every later one redraws all its slices.
+  for (let spin = 0; spin < 6; spin++) {
+    const button = page.getByRole("button", { name: spin ? "Spin again" : "Spin", exact: true });
+    await expect(button).toBeEnabled();
+    // Watched from inside the page, frame by frame, starting before the click.
+    const frames = page.evaluate(async () => {
+      const winner = () => document.querySelector('button [data-testid="wheel-name"]')?.textContent ?? null;
+      const before = winner();
+      const seen: { winner: string; atPointer: string | null; moving: number }[] = [];
+      const end = performance.now() + 10_000;
+      while (seen.length < 5 && performance.now() < end) {
+        await new Promise(requestAnimationFrame);
+        const name = winner();
+        if (!name || (name === before && seen.length === 0)) continue;
+        const wheel = document.querySelector('[data-testid="raffle-wheel"]')!;
+        const r = wheel.getBoundingClientRect();
+        const hit = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height * 0.1).find((el) => el.closest("[data-name]"));
+        seen.push({
+          winner: name,
+          atPointer: hit?.closest("[data-name]")?.getAttribute("data-name") ?? null,
+          moving: wheel.getAnimations({ subtree: true }).length,
+        });
+      }
+      return seen;
+    });
+    await button.click();
+    const seen = await frames;
+    expect(seen).toHaveLength(5);
+    const winner = seen[0].winner;
+    expect(seen, `spin ${spin + 1}`).toEqual(seen.map(() => ({ winner, atPointer: winner, moving: 0 })));
+    const draws = await drawsOn(wheelId as string);
+    expect(draws).toHaveLength(spin + 1);
+    const drawn = users.find((u) => u.id === draws.at(-1)!.winner_user_id)!;
+    expect(winner).toBe(`${drawn.fullName.split(" ")[0]} P.`);
+  }
+});
+
 test("members and visitors can't open a raffle wheel", async ({ page }) => {
   const event = await createEvent();
   const officer = await clientAs(await userByUniqname(SEEDED.officer));
