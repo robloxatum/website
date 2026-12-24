@@ -18,13 +18,14 @@ import {
 } from "@/lib/live-polls";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
-import { createPoll, pollAction, type PollFormState } from "../actions";
+import { createPoll, pollAction, setPollLiveResults, type PollFormState } from "../actions";
 import { SectionIntro } from "./SectionIntro";
 import type { EventPollRow } from "../data";
 
 /**
  * Live polls on the officer event page: create one (a draft), Open it (one
- * open poll per event), watch the results live, Reveal a quiz's answer, Close,
+ * open poll per event), see how many voted, Reveal a quiz's answer, Close (then
+ * the results show, from 5 voters; or while voting with Show results live),
  * Delete. "Present results" opens the projector view, where results stay
  * hidden until you show them there.
  *
@@ -64,7 +65,8 @@ export function LivePollsPanel({ eventId, initial }: { eventId: string; initial:
       </h2>
       <SectionIntro about="live polls" summary="Members vote in a popup, anonymously.">
         Create a poll, then Open it: members checked in to this event get a popup to vote (once each). Votes are anonymous,
-        even to officers, and only officers see results. Results reach the projector only if you open Present results.
+        even to officers. Results show when voting closes, if at least 5 people voted; turn on Show results live first to see
+        them during voting (voters are told). Results reach the projector only if you open Present results.
       </SectionIntro>
 
       <div className="space-y-4">
@@ -260,9 +262,21 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
       else await onChanged();
     });
   };
+  const toggleLive = () => {
+    setError(null);
+    start(async () => {
+      const res = await setPollLiveResults(poll.id, !poll.live_results);
+      if (res.error) setError(res.error);
+      else await onChanged();
+    });
+  };
+  const voters = poll.results[0]?.voters ?? 0;
   const status = STATUS[poll.status];
   const revealed = !!poll.revealed_at;
-  const canOpen = poll.status !== "open" && !revealed;
+  // A closed poll with votes can't be re-opened: its results are out.
+  const canOpen = poll.status !== "open" && !revealed && voters === 0;
+  // On only before voting starts (so every voter is told); off any time during it.
+  const canSetLive = canOpen || (poll.status === "open" && !revealed && poll.live_results);
 
   return (
     <article className={`${card} overflow-hidden ${poll.status === "open" ? "border-maize/60" : ""}`} aria-labelledby={`poll-${poll.id}`}>
@@ -292,10 +306,29 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
       </div>
 
       <div className="border-t border-line/50 px-5 py-4" aria-live="polite">
-        <PollResults kind={poll.kind} rows={poll.results} revealed={revealed} showCorrect />
+        <PollResults kind={poll.kind} rows={poll.results} status={poll.status} live={poll.live_results} revealed={revealed} showCorrect />
+        {canSetLive && (
+          <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={poll.live_results}
+              disabled={pending}
+              onChange={toggleLive}
+              aria-describedby={`poll-${poll.id}`}
+              className="size-5 shrink-0 accent-maize"
+            />
+            <span>
+              <span className="block font-semibold text-fg">Show results live</span>
+              <span className="block text-xs text-fg-3">
+                {poll.status === "open" ? "Once off, it can't be turned back on for this poll." : "Bars during voting, from 5 voters. Voters are told."}
+              </span>
+            </span>
+          </label>
+        )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-line/50 px-5 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-t border-line/50 px-5 py-3 empty:hidden">
         {canOpen && (
           <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending || otherOpen} onClick={() => run("open")} className={button({ size: "sm" })}>
             <Play aria-hidden="true" />

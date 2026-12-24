@@ -722,6 +722,17 @@ export async function pollAction(pollId: string, action: PollAction): Promise<{ 
   return {};
 }
 
+/** Show a poll's results while people vote (or not). Only before voting starts; off any time. */
+export async function setPollLiveResults(pollId: string, on: boolean): Promise<{ error?: string }> {
+  await requireOfficerAction();
+  if (!isUuid(pollId)) return { error: "Unknown poll." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_poll_live_results", { p_poll_id: pollId, p_on: on === true });
+  if (error) return { error: error.code === "P0001" ? `${error.message}.` : "Couldn't change the poll. It may have changed; refresh the page." };
+  refresh();
+  return {};
+}
+
 // ---------------------------------------------------------------------------
 // Event teams. The SQL functions are the gate (officers only; Add to team is
 // owner only); these give friendly errors. The Teams panel and the projector

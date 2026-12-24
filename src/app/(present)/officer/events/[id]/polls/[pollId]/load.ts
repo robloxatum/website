@@ -8,6 +8,7 @@ export type ProjectorPoll = {
   max_picks: number | null;
   status: PollStatus;
   revealed: boolean;
+  live_results: boolean;
   options: { id: string; position: number; text: string }[];
   /** Quiz only (officers set it). Shown on screen only once revealed. */
   correct_position: number | null;
@@ -17,7 +18,7 @@ export type ProjectorPoll = {
 export async function loadProjectorPoll(supabase: SupabaseClient, eventId: string, pollId: string): Promise<ProjectorPoll | null> {
   const { data } = await supabase
     .from("event_polls")
-    .select("id, question, kind, max_picks, status, revealed_at, correct_position, event_poll_options(id, position, text)")
+    .select("id, question, kind, max_picks, status, revealed_at, live_results, correct_position, event_poll_options(id, position, text)")
     .eq("id", pollId)
     .eq("event_id", eventId)
     .maybeSingle<{
@@ -27,6 +28,7 @@ export async function loadProjectorPoll(supabase: SupabaseClient, eventId: strin
       max_picks: number | null;
       status: PollStatus;
       revealed_at: string | null;
+      live_results: boolean;
       correct_position: number | null;
       event_poll_options: { id: string; position: number; text: string }[];
     }>();

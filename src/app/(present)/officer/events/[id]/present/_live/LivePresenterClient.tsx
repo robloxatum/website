@@ -273,7 +273,7 @@ function PollSide({ state, shown, eventTitle, reload }: { state: Extract<State, 
           <Loading />
         ) : (
           <>
-            <PollResults kind={poll.kind} rows={state.results} revealed={poll.revealed} big />
+            <PollResults kind={poll.kind} rows={state.results} status={poll.status} live={poll.live_results} revealed={poll.revealed} big />
             {canReveal && (
               <button
                 type="button"

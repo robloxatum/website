@@ -93,6 +93,7 @@ export function PollCard({
             Vote received
           </p>
           {poll.kind === "quiz" && <p className="text-sm text-fg-2">Watch the screen for the answer.</p>}
+          {poll.live_results && <p className="text-sm text-fg-2">Results are shown live once 5 people have voted.</p>}
           <button type="button" autoFocus onClick={onClose} className={button({ variant: "secondary", full: true })}>
             Done
           </button>
@@ -146,7 +147,7 @@ export function PollCard({
             )}
           </fieldset>
           <p id={`${id}-note`} className="text-xs text-fg-3">
-            Anonymous. One vote each.
+            Anonymous. One vote each.{poll.live_results && " Results are shown live once 5 people have voted."}
           </p>
           <button type="submit" disabled={pending || picked.length === 0} className={button({ size: "lg", full: true })}>
             <Vote aria-hidden="true" />

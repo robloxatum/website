@@ -16,6 +16,9 @@ export const POLL_OPTIONS_MAX = 8;
 /** Rating polls: 1 to 5 stars (the database makes the 5 options). */
 export const RATING_STARS = 5;
 
+/** Results show only with this many voters. Keep in step with event_poll_results(). */
+export const POLL_MIN_VOTERS = 5;
+
 export type PollKind = "single" | "multiple" | "rating" | "quiz";
 export type PollStatus = "draft" | "open" | "closed";
 
@@ -41,17 +44,20 @@ export type OpenPoll = {
   /** Quiz: the answer was revealed (correct_option_id is set only then). */
   revealed: boolean;
   correct_option_id: string | null;
+  /** Results are shown while people vote (voters are told). */
+  live_results: boolean;
 };
 
 /** The event_polls columns the officer screens read (no correct answer: results have it). */
-export const POLL_COLUMNS = "id, question, kind, max_picks, status, created_at, revealed_at";
+export const POLL_COLUMNS = "id, question, kind, max_picks, status, created_at, revealed_at, live_results";
 
 /** One option's result, as officers get it (public.event_poll_results()). Counts only. */
 export type PollResultRow = {
   option_id: string;
   option_position: number;
   option_text: string;
-  votes: number;
+  /** Null while results are held back (see resultsNote()). */
+  votes: number | null;
   /** How many members voted in the poll (the same on every row). */
   voters: number;
   is_correct: boolean;
@@ -133,7 +139,18 @@ export function picksHint(poll: Pick<OpenPoll, "kind" | "max_picks" | "options">
   return max >= poll.options.length ? "Pick as many as you like." : `Pick up to ${max}.`;
 }
 
-export type ResultBar = PollResultRow & {
+/** Why there are no results yet, in words; null when they show. */
+export function resultsNote(rows: PollResultRow[], poll: { status: PollStatus; live_results: boolean; revealed: boolean }): string | null {
+  if (rows.every((r) => r.votes !== null)) return null;
+  if (poll.status === "draft") return poll.live_results ? `Results will show live from ${POLL_MIN_VOTERS} voters.` : "Results will show when voting closes.";
+  if (poll.status === "open" && !poll.revealed) {
+    return poll.live_results ? `Results show once ${POLL_MIN_VOTERS} people have voted.` : "Results show when voting closes.";
+  }
+  return `Fewer than ${POLL_MIN_VOTERS} people voted, so results stay hidden to keep votes anonymous.`;
+}
+
+export type ResultBar = Omit<PollResultRow, "votes"> & {
+  votes: number;
   /** Share of voters, 0–100, rounded. */
   percent: number;
   /** Has the most votes (ties all lead); nobody leads with no votes. */
@@ -145,7 +162,7 @@ export type ResultBar = PollResultRow & {
  * (so Multiple choice can add up to more than 100%) and the leader(s).
  */
 export function resultBars(rows: PollResultRow[]): { bars: ResultBar[]; voters: number } {
-  const sorted = [...rows].sort((a, b) => a.option_position - b.option_position);
+  const sorted = rows.map((r) => ({ ...r, votes: r.votes ?? 0 })).sort((a, b) => a.option_position - b.option_position);
   const voters = sorted[0]?.voters ?? 0;
   const top = Math.max(0, ...sorted.map((r) => r.votes));
   return {
@@ -160,9 +177,9 @@ export function resultBars(rows: PollResultRow[]): { bars: ResultBar[]; voters: 
 
 /** A rating poll's average (1–5, one decimal), or null with no votes. */
 export function ratingAverage(rows: PollResultRow[]): number | null {
-  const votes = rows.reduce((n, r) => n + r.votes, 0);
+  const votes = rows.reduce((n, r) => n + (r.votes ?? 0), 0);
   if (votes === 0) return null;
-  const total = rows.reduce((n, r) => n + r.option_position * r.votes, 0);
+  const total = rows.reduce((n, r) => n + r.option_position * (r.votes ?? 0), 0);
   return Math.round((total / votes) * 10) / 10;
 }
 

@@ -204,6 +204,7 @@ export type EventPollRow = {
   status: import("@/lib/live-polls").PollStatus;
   created_at: string;
   revealed_at: string | null;
+  live_results: boolean;
   /** The options in order, with counts only (event_poll_results()): never who voted. */
   results: import("@/lib/live-polls").PollResultRow[];
 };

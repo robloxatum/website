@@ -159,17 +159,16 @@ test("text question: Present → question and how to answer; R shows the word cl
 test("single-choice poll: options; Show results → bars with count and %, live; R; off after reload; closed and removed", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "officer tools: desktop (phones are covered by projector-fit)");
   const event = await createEvent({ open: true, title: "Presenter Poll Night" });
-  const people = await members(event.code, 4, "Voter");
+  const people = await members(event.code, 6, "Voter");
   const pollId = (await rpc("create_event_poll", {
     p_event_id: event.id,
     p_question: "Best game night snack?",
     p_kind: "single",
     p_options: ["Pizza", "Chips", "Fruit"],
   })) as string;
+  await rpc("set_poll_live_results", { p_poll_id: pollId, p_on: true });
   await rpc("open_event_poll", { p_poll_id: pollId });
-  await vote(people[0], pollId, [0]);
-  await vote(people[1], pollId, [0]);
-  await vote(people[2], pollId, [1]);
+  for (const [i, pick] of [0, 0, 0, 1, 1].entries()) await vote(people[i], pollId, [pick]);
 
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=polls`);
   await page.getByRole("article", { name: "Best game night snack?" }).getByRole("link", { name: "Present", exact: true }).click();
@@ -188,17 +187,17 @@ test("single-choice poll: options; Show results → bars with count and %, live;
   await resultsToggle(page).click();
   const results = main.getByRole("list", { name: "Results" });
   await expect(results.getByRole("listitem")).toHaveCount(3);
-  await expect(results.getByRole("listitem").nth(0)).toContainText("2 · 67%");
-  await expect(results.getByRole("listitem").nth(1)).toContainText("1 · 33%");
-  await expect(main.getByTestId("voter-count")).toHaveText("3 voters");
+  await expect(results.getByRole("listitem").nth(0)).toContainText("3 · 60%");
+  await expect(results.getByRole("listitem").nth(1)).toContainText("2 · 40%");
+  await expect(main.getByTestId("voter-count")).toHaveText("5 voters");
   await expect(options).toHaveCount(0);
   await expectAccessible(page, "presenter: poll results");
 
   // Live: a new vote moves the bars without a reload.
-  await vote(people[3], pollId, [2]);
-  await expect(main.getByTestId("voter-count")).toHaveText("4 voters");
-  await expect(results.getByRole("listitem").nth(0)).toContainText("2 · 50%");
-  await expect(results.getByRole("listitem").nth(2)).toContainText("1 · 25%");
+  await vote(people[5], pollId, [2]);
+  await expect(main.getByTestId("voter-count")).toHaveText("6 voters");
+  await expect(results.getByRole("listitem").nth(0)).toContainText("3 · 50%");
+  await expect(results.getByRole("listitem").nth(2)).toContainText("1 · 17%");
 
   // R toggles; ignored while typing.
   await page.keyboard.press("r");
@@ -227,12 +226,11 @@ test("single-choice poll: options; Show results → bars with count and %, live;
 test("rating poll: 1 to 5 stars; Show results → stars and the average, live", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "officer tools: desktop (phones are covered by projector-fit)");
   const event = await createEvent({ open: true, title: "Presenter Rating Night" });
-  const people = await members(event.code, 4, "Rater");
+  const people = await members(event.code, 6, "Rater");
   const pollId = (await rpc("create_event_poll", { p_event_id: event.id, p_question: "How was tonight?", p_kind: "rating", p_options: null })) as string;
+  await rpc("set_poll_live_results", { p_poll_id: pollId, p_on: true });
   await rpc("open_event_poll", { p_poll_id: pollId });
-  await vote(people[0], pollId, [4]);
-  await vote(people[1], pollId, [3]);
-  await vote(people[2], pollId, [3]);
+  for (const [i, pick] of [4, 3, 3, 3, 3].entries()) await vote(people[i], pollId, [pick]);
 
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}/present/poll/${pollId}`);
   const main = page.getByRole("main");
@@ -241,19 +239,19 @@ test("rating poll: 1 to 5 stars; Show results → stars and the average, live", 
   await expect(main.getByTestId("rating-average")).toHaveCount(0);
 
   await resultsToggle(page).click();
-  await expect(main.getByTestId("rating-average")).toHaveText("4.3 average");
+  await expect(main.getByTestId("rating-average")).toHaveText("4.2 average");
   const results = main.getByRole("list", { name: "Results" });
-  await expect(results.getByRole("listitem").nth(3)).toContainText("2 · 67%");
-  await expect(results.getByRole("listitem").nth(4)).toContainText("1 · 33%");
-  await vote(people[3], pollId, [0]);
-  await expect(main.getByTestId("rating-average")).toHaveText("3.5 average");
-  await expect(main.getByTestId("voter-count")).toHaveText("4 voters");
+  await expect(results.getByRole("listitem").nth(3)).toContainText("4 · 80%");
+  await expect(results.getByRole("listitem").nth(4)).toContainText("1 · 20%");
+  await vote(people[5], pollId, [0]);
+  await expect(main.getByTestId("rating-average")).toHaveText("3.7 average");
+  await expect(main.getByTestId("voter-count")).toHaveText("6 voters");
 });
 
 test("quiz: options never mark the answer; Show results → bars, Reveal answer turns the right one green", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "officer tools: desktop (phones are covered by projector-fit)");
   const event = await createEvent({ open: true, title: "Presenter Quiz Night" });
-  const people = await members(event.code, 3, "Quizzer");
+  const people = await members(event.code, 5, "Quizzer");
   const pollId = (await rpc("create_event_poll", {
     p_event_id: event.id,
     p_question: "What year did Roblox launch?",
@@ -262,9 +260,7 @@ test("quiz: options never mark the answer; Show results → bars, Reveal answer 
     p_correct: 2,
   })) as string;
   await rpc("open_event_poll", { p_poll_id: pollId });
-  await vote(people[0], pollId, [1]);
-  await vote(people[1], pollId, [1]);
-  await vote(people[2], pollId, [0]);
+  for (const [i, pick] of [1, 1, 1, 0, 0].entries()) await vote(people[i], pollId, [pick]);
 
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=polls`);
   await page.getByRole("article", { name: "What year did Roblox launch?" }).getByRole("link", { name: "Present", exact: true }).click();
@@ -276,11 +272,16 @@ test("quiz: options never mark the answer; Show results → bars, Reveal answer 
 
   await page.keyboard.press("r");
   const results = main.getByRole("list", { name: "Results" });
-  await expect(results.getByRole("listitem").nth(1)).toContainText("2 · 67%");
+  // Not live: how many voted, no counts, until voting is over.
+  await expect(main.getByTestId("voter-count")).toHaveText("5 voters");
+  await expect(main.getByText("Results show when voting closes.")).toBeVisible();
+  await expect(results).toHaveCount(0);
+  await expect(main).not.toContainText(/\d+\s*%/);
   // Not revealed yet: no green bar, no "Correct".
-  await expect(results.locator("[data-correct]")).toHaveCount(0);
+  await expect(main.locator("[data-correct]")).toHaveCount(0);
   await expect(main).not.toContainText("Correct");
   await main.getByRole("button", { name: "Reveal answer" }).click();
+  await expect(results.getByRole("listitem").nth(1)).toContainText("3 · 60%");
   await expect(results.locator("[data-correct]")).toContainText("2006");
   await expect(results.locator("[data-correct]")).toContainText("Correct");
   await expect(main.getByRole("button", { name: "Reveal answer" })).toHaveCount(0);

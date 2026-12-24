@@ -1,11 +1,12 @@
 // 22. Live polls: an officer creates Single and Multiple choice polls (drafts),
 //     opens them; a checked-in member gets the popup right away and votes once;
-//     the officer sees the counts live; the member never sees results or
-//     counts. Rating and quiz polls; the projector keeps results hidden until
-//     Show results; Reveal answer turns the right option green and tells voters
-//     "Correct!" or "Not quite".
+//     the officer sees how many voted, and the results once voting closes (or
+//     live, if turned on first: voters are told), from 5 voters; the member
+//     never sees results or counts. Rating and quiz polls; the projector keeps
+//     results hidden until Show results; Reveal answer turns the right option
+//     green and tells voters "Correct!" or "Not quite".
 import type { Page } from "@playwright/test";
-import { checkInAs, clientAs, createEvent, createUser, SEEDED } from "./support/db";
+import { checkInAs, clientAs, createEvent, createUser, SEEDED, type TestUser } from "./support/db";
 import { expect, signIn, test } from "./support/fixtures";
 
 async function createPoll(
@@ -29,6 +30,24 @@ async function createPoll(
   return card;
 }
 
+/** Votes in the event's open poll, for the options with these texts (rating: "4 stars"). */
+async function vote(user: TestUser, ...texts: string[]) {
+  const c = await clientAs(user);
+  const poll = ((await c.rpc("my_open_polls")).data as { poll_id: string; options: { id: string; text: string }[] }[])[0];
+  const picks = texts.map((t) => poll.options.find((o) => o.text === t)!.id);
+  expect((await c.rpc("vote_event_poll", { p_poll_id: poll.poll_id, p_option_ids: picks })).error).toBeNull();
+}
+
+async function threeMore(code: string) {
+  const out: TestUser[] = [];
+  for (let i = 0; i < 3; i++) {
+    const u = await createUser({ fullName: `Extra Voter${i}` });
+    expect(await checkInAs(u, code)).toBe("ok");
+    out.push(u);
+  }
+  return out;
+}
+
 /** Nothing on the member's screen that looks like a result. */
 async function expectNoResults(page: Page) {
   const body = page.locator("body");
@@ -37,7 +56,7 @@ async function expectNoResults(page: Page) {
   await expect(page.getByRole("list", { name: "Results" })).toHaveCount(0);
 }
 
-test("officer creates Single and Multiple choice polls → member votes in the popup → officer sees counts live; members never see results", async ({ page, browser }) => {
+test("officer creates Single and Multiple choice polls → member votes in the popup → results only after voting, or live if turned on, from 5 voters; members never see results", async ({ page, browser }) => {
   const event = await createEvent({ open: true, title: "Poll Night" });
   const ada = await createUser({ fullName: "Ada Voter", nickname: "Ada" });
   const ben = await createUser({ fullName: "Ben Voter" });
@@ -45,6 +64,7 @@ test("officer creates Single and Multiple choice polls → member votes in the p
   const other = await createEvent({ open: true, title: "Other Night" });
   for (const u of [ada, ben]) expect(await checkInAs(u, event.code)).toBe("ok");
   expect(await checkInAs(elsewhere, other.code)).toBe("ok");
+  const extras = await threeMore(event.code);
 
   await signIn(page, ada, "/checkin");
   await expect(page.getByRole("heading", { name: /Event Check-In/ })).toBeVisible();
@@ -76,10 +96,15 @@ test("officer creates Single and Multiple choice polls → member votes in the p
   await expect(popup.getByText("Vote received")).toBeVisible();
   await expectNoResults(page);
 
-  // The officer sees it live, counts only.
+  await expect(popup).not.toContainText("shown live");
+
+  // The officer sees how many voted, live, and no counts.
   const results = single.getByRole("list", { name: "Results" });
-  await expect(results.getByRole("listitem").filter({ hasText: "Obby" })).toContainText("1 · 100%");
   await expect(single.getByTestId("voter-count")).toHaveText("1 voter");
+  await expect(single.getByText("Results show when voting closes.")).toBeVisible();
+  await expect(results).toHaveCount(0);
+  await expect(single).not.toContainText("%");
+  await expect(single.getByRole("switch")).toHaveCount(0); // too late to make it live
   for (const who of [ada.fullName, "Ada", ada.uniqname]) await expect(panel).not.toContainText(who);
 
   // Another member votes: the counts update without a reload.
@@ -88,9 +113,7 @@ test("officer creates Single and Multiple choice polls → member votes in the p
   const tycoon = benPoll.options.find((o) => o.text === "Tycoon")!.id;
   expect((await benClient.rpc("vote_event_poll", { p_poll_id: benPoll.poll_id, p_option_ids: [tycoon] })).error).toBeNull();
   await expect(single.getByTestId("voter-count")).toHaveText("2 voters");
-  await expect(results.getByRole("listitem").filter({ hasText: "Tycoon" })).toContainText("1 · 50%");
-  await expect(results.getByRole("listitem").filter({ hasText: "Obby" })).toContainText("1 · 50%");
-  await expect(results.locator("[data-leader]")).toHaveCount(2); // a tie: both lead
+  await expect(results).toHaveCount(0);
 
   // One vote each; members can't read results.
   const again = await benClient.rpc("vote_event_poll", { p_poll_id: benPoll.poll_id, p_option_ids: [tycoon] });
@@ -121,12 +144,24 @@ test("officer creates Single and Multiple choice polls → member votes in the p
   await expect(multi.getByText("Close the open poll to open this one.")).toBeVisible();
   await single.getByRole("button", { name: "Close" }).click();
   await expect(single.getByText("Closed", { exact: true })).toBeVisible();
+  // Two voters: too few for results. And it can't be re-opened.
+  await expect(single.getByText(/Fewer than 5 people voted/)).toBeVisible();
+  await expect(single).not.toContainText("%");
+  await expect(single.getByRole("button", { name: "Re-open" })).toHaveCount(0);
+
+  // This one shows results live: off by default, turned on before it opens.
+  const live = multi.getByRole("switch", { name: /^Show results live/ });
+  await expect(live).not.toBeChecked();
+  await live.click();
+  await expect(live).toBeChecked();
+  await expect(live).toBeEnabled();
   await multi.getByRole("button", { name: "Open" }).click();
 
   // Multiple choice: checkboxes, up to 2.
   const snacks = page.getByRole("dialog", { name: "Which snacks?" });
   await expect(snacks).toBeVisible();
   await expect(snacks.getByText("Pick up to 2.")).toBeVisible();
+  await expect(snacks).toContainText("Results are shown live once 5 people have voted."); // before they vote
   await expect(snacks.getByRole("checkbox")).toHaveCount(4);
   await snacks.getByRole("checkbox", { name: "Pizza" }).check();
   await snacks.getByRole("checkbox", { name: "Cookies" }).check();
@@ -137,17 +172,26 @@ test("officer creates Single and Multiple choice polls → member votes in the p
   await expectNoResults(page);
 
   const multiResults = multi.getByRole("list", { name: "Results" });
-  await expect(multiResults.getByRole("listitem").filter({ hasText: "Pizza" })).toContainText("1 · 100%");
-  await expect(multiResults.getByRole("listitem").filter({ hasText: "Cookies" })).toContainText("1 · 100%");
-  await expect(multiResults.getByRole("listitem").filter({ hasText: "Chips" })).toContainText("0 · 0%");
-  await expect(multi).toContainText("Percentages are of voters, so they can add up to more than 100%.");
-  // The original order, always.
-  await expect(multiResults.getByRole("listitem")).toHaveText([/^Chips/, /^Pizza/, /^Fruit/, /^Cookies/]);
+  for (const u of extras) await vote(u, "Pizza");
+  await expect(multi.getByTestId("voter-count")).toHaveText("4 voters");
+  await expect(multi.getByText("Results show once 5 people have voted.")).toBeVisible();
+  await expect(multiResults).toHaveCount(0);
 
   // The database refuses 3 picks over a max of 2.
   const benMulti = ((await benClient.rpc("my_open_polls")).data as { poll_id: string; options: { id: string }[] }[])[0];
   const three = await benClient.rpc("vote_event_poll", { p_poll_id: benMulti.poll_id, p_option_ids: benMulti.options.slice(0, 3).map((o) => o.id) });
   expect(three.error?.message).toBe("Pick up to 2 options");
+
+  // The fifth voter: the bars appear, during voting, without a reload.
+  await vote(ben, "Chips", "Cookies");
+  await expect(multiResults.getByRole("listitem").filter({ hasText: "Pizza" })).toContainText("4 · 80%");
+  await expect(multiResults.getByRole("listitem").filter({ hasText: "Cookies" })).toContainText("2 · 40%");
+  await expect(multiResults.getByRole("listitem").filter({ hasText: "Chips" })).toContainText("1 · 20%");
+  await expect(multiResults.getByRole("listitem").filter({ hasText: "Fruit" })).toContainText("0 · 0%");
+  await expect(multiResults.locator("[data-leader]")).toHaveCount(1);
+  await expect(multi).toContainText("Percentages are of voters, so they can add up to more than 100%.");
+  // The original order, always.
+  await expect(multiResults.getByRole("listitem")).toHaveText([/^Chips/, /^Pizza/, /^Fruit/, /^Cookies/]);
 
   // Close: the popup disappears live.
   await multi.getByRole("button", { name: "Close" }).click();
@@ -167,6 +211,7 @@ test("quiz and rating polls: projector hides results until shown; Reveal answer 
   const ada = await createUser({ fullName: "Ada Quizzer" });
   const ben = await createUser({ fullName: "Ben Quizzer" });
   for (const u of [ada, ben]) expect(await checkInAs(u, event.code)).toBe("ok");
+  const extras = await threeMore(event.code);
 
   const officer = await browser.newPage();
   await signIn(officer, SEEDED.officer, `/officer/events/${event.id}?tab=polls`);
@@ -187,6 +232,7 @@ test("quiz and rating polls: projector hides results until shown; Reveal answer 
   await benPopup.getByRole("radio", { name: "2010" }).check();
   await benPopup.getByRole("button", { name: "Vote" }).click();
   await expect(benPopup.getByText("Vote received")).toBeVisible();
+  for (const u of extras) await vote(u, "2006");
   // Before the reveal, nothing about the answer reached either phone.
   const adaClient = await clientAs(ada);
   const before = (await adaClient.rpc("my_open_polls")).data as { correct_option_id: string | null; revealed: boolean }[];
@@ -207,13 +253,15 @@ test("quiz and rating polls: projector hides results until shown; Reveal answer 
 
   await main.getByRole("button", { name: "Show results" }).click();
   const bars = main.getByRole("list", { name: "Results" });
-  await expect(bars.getByRole("listitem").filter({ hasText: "2006" })).toContainText("1 · 50%");
-  await expect(main.getByTestId("voter-count")).toHaveText("2 voters");
+  await expect(main.getByTestId("voter-count")).toHaveText("5 voters");
+  await expect(main.getByText("Results show when voting closes.")).toBeVisible();
+  await expect(bars).toHaveCount(0);
   await expect(main.locator("[data-correct]")).toHaveCount(0); // not until the reveal
 
   // Reveal: green with a check on the projector; Correct!/Not quite on phones.
   await main.getByRole("button", { name: "Reveal answer" }).click();
   await expect(bars.locator("[data-correct]")).toHaveCount(1);
+  await expect(bars.getByRole("listitem").filter({ hasText: "2006" })).toContainText("4 · 80%");
   await expect(bars.locator("[data-correct]")).toContainText("2006");
   await expect(bars.locator("[data-correct]")).toContainText("Correct");
   await expect(adaPopup.getByText("Correct!")).toBeVisible();
@@ -249,8 +297,13 @@ test("quiz and rating polls: projector hides results until shown; Reveal answer 
   await benRate.getByTestId("rating-stars").locator("label").nth(4).click();
   await benRate.getByRole("button", { name: "Vote" }).click();
   await expect(benRate.getByText("Vote received")).toBeVisible();
-  await expect(rating.getByTestId("rating-average")).toContainText("4.5");
   await expect(rating.getByTestId("voter-count")).toHaveText("2 voters");
+  await expect(rating.getByTestId("rating-average")).toHaveCount(0);
+  await vote(extras[0], "5 stars");
+  await vote(extras[1], "5 stars");
+  await vote(extras[2], "4 stars");
+  await rating.getByRole("button", { name: "Close" }).click();
+  await expect(rating.getByTestId("rating-average")).toContainText("4.6");
   await expectNoResults(page);
 
   await projector.close();
