@@ -20,7 +20,8 @@ import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
  *
  * Polls: open polls there (public.my_open_polls()) pop up the same way; you
  * vote ONCE and see "Vote received", never results. When a quiz's answer is
- * revealed, it pops up again to say "Correct!" or "Not quite".
+ * revealed, it pops up again to say "Correct!" or "Not quite" (for 5 minutes,
+ * even if the quiz was closed; a poll you can still vote in goes first).
  *
  * When an officer closes either one it disappears, live: an empty "changed" on
  * question:<event id> or poll:<event id> (only members checked in to that
@@ -67,7 +68,7 @@ export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
     null;
   const poll = question
     ? null
-    : (polls.find((p) => p.poll_id === votedId && !dismissedPolls.has(pollKey(p))) ??
+    : (polls.find((p) => p.poll_id === votedId && !p.revealed && !dismissedPolls.has(pollKey(p))) ??
       polls.find((p) => !p.voted && !p.revealed && !dismissedPolls.has(pollKey(p))) ??
       polls.find((p) => p.revealed && p.voted && !dismissedPolls.has(pollKey(p))) ??
       null);

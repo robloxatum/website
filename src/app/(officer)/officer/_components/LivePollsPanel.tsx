@@ -349,7 +349,7 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
         )}
         {canOpen && otherOpen && <span className="text-xs text-fg-3">Close the open poll to open this one.</span>}
         {poll.kind === "quiz" && poll.status === "closed" && !revealed && (
-          <span className="text-xs text-fg-3">Closed: revealing now shows it on the projector only. Reveal while it&apos;s open to tell phones too.</span>
+          <span className="text-xs text-fg-3">Reveal the answer to tell voters&apos; phones Correct! or Not quite.</span>
         )}
         {error && (
           <span role="alert" className="text-xs font-semibold text-bad">

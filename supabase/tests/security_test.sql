@@ -4124,6 +4124,25 @@ do $$ begin
   end;
 end $$;
 reset role;
+-- Closed right after the reveal: its voters still get the answer, for 5 minutes.
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b3","email":"pollvoterb@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  assert not exists (select 1 from public.my_open_polls()), 'polls: the grace period is only for people who voted';
+end $$;
+reset role;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000b2","email":"pollvotera@umich.edu","role":"authenticated"}', true);
+do $$ begin
+  assert (select revealed and correct_option_id = current_setting('test.p_2006')::uuid from public.my_open_polls()),
+    'polls: a voter still gets the answer after a quick close';
+  begin perform public.vote_event_poll(current_setting('test.p_quiz')::uuid, array[current_setting('test.p_2006')::uuid]);
+    raise exception 'FAIL polls: voted in the grace period';
+  exception when raise_exception then assert sqlerrm = 'This poll is closed', sqlerrm; end;
+  update public.event_polls set revealed_at = now() - interval '6 minutes' where id = current_setting('test.p_quiz')::uuid;
+  assert not exists (select 1 from public.my_open_polls()), 'polls: gone 5 minutes after the reveal';
+end $$;
 -- One that was re-opened before that rule: still one vote each.
 update public.event_polls set status = 'open', closed_at = null where id = current_setting('test.p_single')::uuid;
 select set_config('request.jwt.claims',
