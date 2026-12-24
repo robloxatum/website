@@ -3310,6 +3310,75 @@ reset role;
 -- empty; nothing about a quiz's answer reaches members before the reveal.
 -------------------------------------------------------------------------------
 
+-- place_me_on_team(): only yourself, only right after checking in, only with
+-- auto-assign on, once. Undone afterwards.
+savepoint place_me;
+insert into auth.users (id, email, raw_user_meta_data)
+select ('00000000-0000-0000-0000-0000000007' || lpad(n::text, 2, '0'))::uuid, 'placeme' || n || '@umich.edu', jsonb_build_object('full_name', 'Place Me' || n)
+  from generate_series(10, 13) n;
+update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-000000000710';
+create function pg_temp.place_as(n int) returns void language sql as $$
+  select set_config('request.jwt.claims',
+    json_build_object('sub', '00000000-0000-0000-0000-0000000007' || n, 'email', 'placeme' || n || '@umich.edu', 'role', 'authenticated')::text, true)
+$$;
+do $$
+declare v_e uuid;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Place night', now() - interval '1 hour', now() + interval '1 hour') returning id into v_e;
+  perform pg_temp.place_as(10);
+  perform public.set_event_team_count(v_e, 2);
+  insert into public.attendance (event_id, user_id) select v_e, id from public.profiles where uniqname in ('placeme11', 'placeme12');
+  perform pg_temp.place_as(11);
+  perform public.place_me_on_team(v_e);
+  assert not exists (select 1 from public.event_team_members where event_id = v_e), 'place me: nothing with auto-assign off';
+  update public.event_team_settings set auto_assign = true where event_id = v_e;
+  perform public.place_me_on_team(v_e);
+  perform public.place_me_on_team(v_e);
+  assert (select array_agg(user_id) from public.event_team_members where event_id = v_e) = array['00000000-0000-0000-0000-000000000711']::uuid[],
+    'place me: only the caller, once';
+  update public.attendance set checked_in_at = now() - interval '11 minutes' where event_id = v_e and user_id = '00000000-0000-0000-0000-000000000712';
+  perform pg_temp.place_as(12);
+  begin perform public.place_me_on_team(v_e);
+    raise exception 'FAIL place me: long after checking in';
+  exception when insufficient_privilege then null; end;
+  perform pg_temp.place_as(13);
+  begin perform public.place_me_on_team(v_e);
+    raise exception 'FAIL place me: not checked in';
+  exception when insufficient_privilege then null; end;
+end $$;
+-- Auto-assign's own rules, at check-in: a deleted account, an officer (unless
+-- officers are included) and anyone past the limits get no team; the
+-- attendance is saved every time.
+do $$
+declare v_e uuid; v_who text;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Rules at the door', now() - interval '1 hour', now() + interval '1 hour') returning id into v_e;
+  perform pg_temp.place_as(10);
+  perform public.set_event_team_count(v_e, 2);
+  update public.event_team_settings set auto_assign = true where event_id = v_e;
+  update public.event_teams set max_size = 1 where event_id = v_e;
+  update public.profiles set deactivated_at = now() where uniqname = 'placeme13';
+  foreach v_who in array array['placeme13', 'placeme10', 'placeme11', 'placeme12'] loop
+    insert into public.attendance (event_id, user_id) select v_e, id from public.profiles where uniqname = v_who;
+  end loop;
+  assert (select count(*) from public.attendance where event_id = v_e) = 4, 'auto-assign: every check-in is saved';
+  assert (select array_agg(p.uniqname order by p.uniqname) from public.event_team_members m join public.profiles p on p.id = m.user_id where m.event_id = v_e)
+       = array['placeme11', 'placeme12'], 'auto-assign: no deleted accounts, no officers';
+  -- Both teams are full now; an included officer still doesn't fit.
+  update public.event_team_settings set include_officers = true where event_id = v_e;
+  perform public.place_me_on_team(v_e);
+  assert (select count(*) from public.event_team_members where event_id = v_e) = 2, 'auto-assign: never over a team''s limit';
+  update public.event_teams set max_size = 2 where event_id = v_e;
+  perform public.place_me_on_team(v_e);
+  assert (select count(*) from public.event_team_members where event_id = v_e) = 3, 'auto-assign: officers when included';
+  -- A deleted account can't ask for a place either.
+  perform pg_temp.place_as(13);
+  begin perform public.place_me_on_team(v_e);
+    raise exception 'FAIL auto-assign: a deleted account asked for a team';
+  exception when insufficient_privilege then null; end;
+end $$;
+rollback to savepoint place_me;
+
 -- When results show: after voting, from 5 voters; or live if an officer turned
 -- that on before voting started. Own members and event; undone afterwards.
 savepoint poll_results_rules;
@@ -4596,8 +4665,15 @@ end $$;
 reset role;
 rollback to savepoint teams_trigger_fail;
 do $$ begin
-  assert pg_get_functiondef('private.auto_assign_team()'::regprocedure) ~ 'lock_timeout',
-    'teams: the trigger waits at most a short lock_timeout';
+  assert pg_get_functiondef('private.auto_assign_team()'::regprocedure) ~ 'lock_timeout'
+     and pg_get_functiondef('private.auto_assign_team()'::regprocedure) ~ 'pg_try_advisory_xact_lock'
+     and pg_get_functiondef('private.auto_assign_team()'::regprocedure) !~ 'perform private.lock_event_teams',
+    'teams: the check-in trigger never waits for the team lock';
+  assert pg_get_functiondef('public.place_me_on_team(uuid)'::regprocedure) ~ 'lock_event_teams.*auto_place'
+     and pg_get_functiondef('private.auto_place(uuid, uuid)'::regprocedure) ~ 'auto_assign',
+    'teams: placed after the lock, with the settings read then';
+  assert not has_function_privilege('anon', 'public.place_me_on_team(uuid)', 'execute')
+     and not has_function_privilege('authenticated', 'private.auto_place(uuid, uuid)', 'execute'), 'teams: placing grants';
   assert pg_get_functiondef('private.lock_event_teams(uuid)'::regprocedure) ~ 'pg_advisory_xact_lock',
     'teams: one lock per event serializes team changes';
 end $$;
@@ -4937,7 +5013,7 @@ reset role;
 rollback to savepoint capacity_fail;
 do $$ begin
   assert pg_get_functiondef('private.auto_assign_team()'::regprocedure)
-           ~ 'begin.*assign_to_smallest_team.*exception when others',
+           ~ 'begin.*auto_place.*exception when others',
     'capacity: auto-assign still places people inside the error-swallowing block';
   assert not exists (select 1 from realtime.messages where topic like 'team:%' and (payload - 'id') <> '{}'::jsonb),
     'capacity: every live message was empty';
