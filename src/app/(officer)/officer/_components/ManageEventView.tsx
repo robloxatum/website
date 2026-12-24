@@ -186,7 +186,8 @@ export function ManageEventView({
             count: attendees.length,
             content: (
               <>
-                {/* Attendance */}
+                {/* Attendance. The tables here are focusable, so the keyboard can
+                    scroll them when they're wider than the screen (phones). */}
                 <section>
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                     {/* Focus comes here after a check-in is removed (its button is gone). */}
@@ -216,7 +217,7 @@ export function ManageEventView({
                       <EmptyState title="Nobody has checked in yet">Open check-in and put the QR on screen with Present.</EmptyState>
                     </div>
                   ) : (
-                    <div className={`${card} relative overflow-x-auto`}>
+                    <div role="region" aria-label="Attendance table" tabIndex={0} className={`${card} relative overflow-x-auto`}>
                       <table className="w-full text-left text-sm">
                         <thead className="border-b border-line/60 bg-bg-2/60">
                           <tr>
@@ -291,7 +292,7 @@ export function ManageEventView({
                       <EmptyState title="No RSVPs yet">Members can tap “I’m going” on the event page until it ends.</EmptyState>
                     </div>
                   ) : (
-                    <div className={`${card} relative overflow-x-auto`}>
+                    <div role="region" aria-label="RSVP table" tabIndex={0} className={`${card} relative overflow-x-auto`}>
                       <table className="w-full text-left text-sm">
                         <thead className="border-b border-line/60 bg-bg-2/60">
                           <tr>
