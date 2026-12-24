@@ -8,7 +8,7 @@ import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { button } from "@/components/ui/styles";
 import { kindLabel, starLabel, type PollResultRow } from "@/lib/live-polls";
 import { loadClient } from "@/lib/supabase/client-lazy";
-import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
+import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import { loadProjectorPoll, type ProjectorPoll } from "./load";
 
 /**
@@ -29,17 +29,17 @@ export function PollProjectorClient({ eventId, eventTitle, initial }: { eventId:
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
-  const begin = useNewestOnly();
-  const reload = useCallback(async () => {
-    const isNewest = begin();
-    const supabase = await loadClient();
-    const next = await loadProjectorPoll(supabase, eventId, initial.id);
-    // Counts are read only while they're on screen.
-    const rows = shownRef.current ? (await supabase.rpc("event_poll_results", { p_poll_id: initial.id })).data : null;
-    if (!isNewest()) return;
-    setPoll(next);
-    setResults(Array.isArray(rows) ? (rows as PollResultRow[]) : null);
-  }, [eventId, initial.id, begin]);
+  const reload = useRefresh(
+    useCallback(async (isNewest) => {
+      const supabase = await loadClient();
+      const next = await loadProjectorPoll(supabase, eventId, initial.id);
+      // Counts are read only while they're on screen.
+      const rows = shownRef.current ? (await supabase.rpc("event_poll_results", { p_poll_id: initial.id })).data : null;
+      if (!isNewest()) return;
+      setPoll(next);
+      setResults(Array.isArray(rows) ? (rows as PollResultRow[]) : null);
+    }, [eventId, initial.id]),
+  );
 
   useLiveTopics([`poll-results:${eventId}`], () => void reload(), 10_000);
 

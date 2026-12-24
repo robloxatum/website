@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { singleFlight } from "./single-flight";
 import { loadClient } from "./supabase/client-lazy";
 
 /**
@@ -60,15 +61,10 @@ export function useLiveTopics(topics: string[], onChange: () => void, pollMs = 1
 }
 
 /**
- * Re-reads can overlap (a broadcast, the poll and an action's own refresh can
- * all fire at once) and finish out of order. Call the returned function as a
- * re-read starts; apply its result only if `isNewest()` is still true, so an
- * older, slower read never puts back stale data.
+ * A re-read for useLiveTopics() and for after an action: one at a time, plus
+ * one more for whatever changed meanwhile (see singleFlight()). Wrap `read` in
+ * useCallback, and apply its result only if `isNewest()` is still true.
  */
-export function useNewestOnly() {
-  const started = useRef(0);
-  return useCallback(() => {
-    const mine = ++started.current;
-    return () => mine === started.current;
-  }, []);
+export function useRefresh(read: (isNewest: () => boolean) => Promise<void>): () => Promise<void> {
+  return useMemo(() => singleFlight(read), [read]);
 }

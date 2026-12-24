@@ -17,7 +17,7 @@ import {
   type PollResultRow,
 } from "@/lib/live-polls";
 import { loadClient } from "@/lib/supabase/client-lazy";
-import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
+import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import { createPoll, pollAction, setPollLiveResults, type PollFormState } from "../actions";
 import { SectionIntro } from "./SectionIntro";
 import type { EventPollRow } from "../data";
@@ -35,20 +35,20 @@ import type { EventPollRow } from "../data";
 export function LivePollsPanel({ eventId, initial }: { eventId: string; initial: EventPollRow[] }) {
   const [polls, setPolls] = useState(initial);
 
-  const begin = useNewestOnly();
-  const reload = useCallback(async () => {
-    const isNewest = begin();
-    const supabase = await loadClient();
-    const { data } = await supabase.from("event_polls").select(POLL_COLUMNS).eq("event_id", eventId).order("created_at", { ascending: false });
-    if (!Array.isArray(data)) return;
-    const withResults = await Promise.all(
-      data.map(async (p) => {
-        const { data: rows } = await supabase.rpc("event_poll_results", { p_poll_id: p.id });
-        return { ...(p as Omit<EventPollRow, "results">), results: Array.isArray(rows) ? (rows as PollResultRow[]) : [] };
-      }),
-    );
-    if (isNewest()) setPolls(withResults);
-  }, [eventId, begin]);
+  const reload = useRefresh(
+    useCallback(async (isNewest) => {
+      const supabase = await loadClient();
+      const { data } = await supabase.from("event_polls").select(POLL_COLUMNS).eq("event_id", eventId).order("created_at", { ascending: false });
+      if (!Array.isArray(data)) return;
+      const withResults = await Promise.all(
+        data.map(async (p) => {
+          const { data: rows } = await supabase.rpc("event_poll_results", { p_poll_id: p.id });
+          return { ...(p as Omit<EventPollRow, "results">), results: Array.isArray(rows) ? (rows as PollResultRow[]) : [] };
+        }),
+      );
+      if (isNewest()) setPolls(withResults);
+    }, [eventId]),
+  );
 
   // Officers only: a vote, or any poll change (empty messages; then a re-read).
   useLiveTopics([`poll-results:${eventId}`], () => void reload());

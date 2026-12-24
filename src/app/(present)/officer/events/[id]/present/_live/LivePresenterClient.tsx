@@ -15,7 +15,7 @@ import { button } from "@/components/ui/styles";
 import { kindLabel, starLabel, type PollResultRow } from "@/lib/live-polls";
 import { ANSWER_MAX, projectorAnswers } from "@/lib/live-questions";
 import { loadClient } from "@/lib/supabase/client-lazy";
-import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
+import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import { loadProjectorPoll, type ProjectorPoll } from "../../polls/[pollId]/load";
 import { loadPresenterQuestion, type PresenterBase, type PresenterQuestion } from "./types";
 
@@ -51,24 +51,24 @@ export function LivePresenterClient({ base, item }: { base: PresenterBase; item:
   // What reload() reads (a toggle changes it before the re-render).
   const shownRef = useRef(false);
 
-  const begin = useNewestOnly();
-  const reload = useCallback(async () => {
-    const isNewest = begin();
-    const supabase = await loadClient();
-    if (item.type === "question") {
-      const question = await loadPresenterQuestion(supabase, eventId, item.id);
-      // Answers are read only while results are on screen, and only Shown ones are used.
-      const rows = question && shownRef.current ? (await supabase.rpc("list_question_answers", { p_question_id: item.id })).data : null;
-      if (!isNewest()) return;
-      setState({ type: "question", question, cloud: Array.isArray(rows) ? projectorAnswers(rows).cloud : null });
-    } else {
-      const poll = await loadProjectorPoll(supabase, eventId, item.id);
-      // Counts are read only while they're on screen.
-      const rows = poll && shownRef.current ? (await supabase.rpc("event_poll_results", { p_poll_id: item.id })).data : null;
-      if (!isNewest()) return;
-      setState({ type: "poll", poll, results: Array.isArray(rows) ? (rows as PollResultRow[]) : null });
-    }
-  }, [eventId, item.type, item.id, begin]);
+  const reload = useRefresh(
+    useCallback(async (isNewest) => {
+      const supabase = await loadClient();
+      if (item.type === "question") {
+        const question = await loadPresenterQuestion(supabase, eventId, item.id);
+        // Answers are read only while results are on screen, and only Shown ones are used.
+        const rows = question && shownRef.current ? (await supabase.rpc("list_question_answers", { p_question_id: item.id })).data : null;
+        if (!isNewest()) return;
+        setState({ type: "question", question, cloud: Array.isArray(rows) ? projectorAnswers(rows).cloud : null });
+      } else {
+        const poll = await loadProjectorPoll(supabase, eventId, item.id);
+        // Counts are read only while they're on screen.
+        const rows = poll && shownRef.current ? (await supabase.rpc("event_poll_results", { p_poll_id: item.id })).data : null;
+        if (!isNewest()) return;
+        setState({ type: "poll", poll, results: Array.isArray(rows) ? (rows as PollResultRow[]) : null });
+      }
+    }, [eventId, item.type, item.id]),
+  );
 
   useLiveTopics(item.type === "question" ? [`question:${eventId}`, `answers:${eventId}`] : [`poll-results:${eventId}`], () => void reload(), 10_000);
   useWakeLock();

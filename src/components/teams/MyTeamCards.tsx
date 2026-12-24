@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CopyLinkButton, PhoneLinkHint } from "@/components/events/CopyLinkButton";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { CHECKED_IN_EVENT, teamLabel, textOn, type MyTeam } from "@/lib/teams";
-import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
+import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import { publishTeamEvents } from "./team-events-store";
 
 /**
@@ -18,18 +18,18 @@ import { publishTeamEvents } from "./team-events-store";
 export function MyTeamCards({ eventIds, className = "" }: { eventIds: string[]; className?: string }) {
   const [rows, setRows] = useState<MyTeam[]>([]);
 
-  const begin = useNewestOnly();
-  const reload = useCallback(async () => {
-    const isNewest = begin();
-    const supabase = await loadClient();
-    const { data, error } = await supabase.rpc("my_event_teams");
-    if (!error && Array.isArray(data) && isNewest()) {
-      const next = data as MyTeam[];
-      setRows(next);
-      // Play hides an event's Game servers card while you're on a team there.
-      publishTeamEvents(next.filter((r) => r.team_id).map((r) => r.event_id));
-    }
-  }, [begin]);
+  const reload = useRefresh(
+    useCallback(async (isNewest) => {
+      const supabase = await loadClient();
+      const { data, error } = await supabase.rpc("my_event_teams");
+      if (!error && Array.isArray(data) && isNewest()) {
+        const next = data as MyTeam[];
+        setRows(next);
+        // Play hides an event's Game servers card while you're on a team there.
+        publishTeamEvents(next.filter((r) => r.team_id).map((r) => r.event_id));
+      }
+    }, []),
+  );
   useEffect(() => () => publishTeamEvents(null), []);
 
   // Listen on every event they're checked in to (a team can be assigned any time).

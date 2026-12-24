@@ -7,7 +7,7 @@ import { WordCloud } from "@/components/questions/WordCloud";
 import { button } from "@/components/ui/styles";
 import { projectorAnswers } from "@/lib/live-questions";
 import { loadClient } from "@/lib/supabase/client-lazy";
-import { useLiveTopics, useNewestOnly } from "@/lib/use-live-topics";
+import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 
 export type ProjectorQuestion = {
   id: string;
@@ -34,24 +34,24 @@ export function AnswersClient({ eventId, eventTitle, initial }: { eventId: strin
   const [cloudFor, setCloudFor] = useState<string | null>(null);
   const cloudOn = !!question && cloudFor === question.id;
 
-  const begin = useNewestOnly();
-  const reload = useCallback(async () => {
-    const isNewest = begin();
-    const supabase = await loadClient();
-    const { data: q } = await supabase
-      .from("event_questions")
-      .select("id, text, is_open")
-      .eq("event_id", eventId)
-      .order("is_open", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle<{ id: string; text: string; is_open: boolean }>();
-    if (!isNewest()) return;
-    if (!q) return setQuestion(null);
-    const { data } = await supabase.rpc("list_question_answers", { p_question_id: q.id });
-    if (!Array.isArray(data) || !isNewest()) return;
-    setQuestion({ ...q, ...projectorAnswers(data) });
-  }, [eventId, begin]);
+  const reload = useRefresh(
+    useCallback(async (isNewest) => {
+      const supabase = await loadClient();
+      const { data: q } = await supabase
+        .from("event_questions")
+        .select("id, text, is_open")
+        .eq("event_id", eventId)
+        .order("is_open", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle<{ id: string; text: string; is_open: boolean }>();
+      if (!isNewest()) return;
+      if (!q) return setQuestion(null);
+      const { data } = await supabase.rpc("list_question_answers", { p_question_id: q.id });
+      if (!Array.isArray(data) || !isNewest()) return;
+      setQuestion({ ...q, ...projectorAnswers(data) });
+    }, [eventId]),
+  );
 
   useLiveTopics([`answers:${eventId}`], () => void reload(), 10_000);
 
