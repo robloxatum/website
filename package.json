@@ -13,6 +13,7 @@
     "analytics:demo": "node --no-warnings=MODULE_TYPELESS_PACKAGE_JSON scripts/analytics-demo.mjs",
     "demo": "node --no-warnings=MODULE_TYPELESS_PACKAGE_JSON scripts/demo.mjs",
     "test:demo": "node --no-warnings=MODULE_TYPELESS_PACKAGE_JSON e2e/demo.check.mjs",
+    "test:prod-build": "node --no-warnings=MODULE_TYPELESS_PACKAGE_JSON e2e/prod-build.check.mjs",
     "test:e2e": "node --no-warnings=MODULE_TYPELESS_PACKAGE_JSON scripts/e2e.mjs"
   },
   "dependencies": {

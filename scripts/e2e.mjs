@@ -74,7 +74,7 @@ const pw = spawnSync("npx", ["playwright", "test", ...args], { stdio: "inherit",
 let prodOk = true;
 if (!noProdCheck && args.length === 0) {
   console.log("\nChecking that a normal production build has no test sign-in…");
-  const r = spawnSync("node", ["e2e/prod-build.check.mjs"], { stdio: "inherit", env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: apiUrl, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY } });
+  const r = spawnSync("npm", ["run", "test:prod-build"], { stdio: "inherit" });
   prodOk = r.status === 0;
 }
 

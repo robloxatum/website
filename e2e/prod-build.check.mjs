@@ -4,16 +4,24 @@
 //   - no server or browser file mentions them,
 //   - the running server answers 404,
 //   - and a production build refuses to start in demo mode at all.
-// Run by scripts/e2e.mjs after the Playwright tests, and in CI.
+// Built against the local Supabase, never the real project. Run by scripts/e2e.mjs
+// after the Playwright tests, and in CI: npm run test:prod-build
 
 import { spawn, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { startLocalSupabase } from "../scripts/local-supabase.mjs";
 
 const ROUTES = ["/auth/test-sign-in?email=a@umich.edu", "/demo", "/demo/sign-in"];
 /** Text that only the test sign-in and the demo contain. */
 const MARKS = ["test-sign-in", "/demo/sign-in", "app/demo/", "DEMO_PASSWORD", "DEMO_SHORTCUTS", "demo-owner", "Olive Owner"];
-const env = { ...process.env, NEXT_TELEMETRY_DISABLED: "1" };
+const local = startLocalSupabase();
+const env = {
+  ...process.env,
+  NEXT_PUBLIC_SUPABASE_URL: local.apiUrl,
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: local.publishableKey,
+  NEXT_TELEMETRY_DISABLED: "1",
+};
 delete env.E2E_TEST_AUTH;
 delete env.E2E_TEST_PASSWORD;
 for (const name of Object.keys(env)) if (name.startsWith("DEMO_")) delete env[name];
