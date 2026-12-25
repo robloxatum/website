@@ -272,3 +272,65 @@ test("the event page says you're checked in, with Play, instead of asking you to
   await actions.getByRole("link", { name: "Play" }).click();
   await expect(page).toHaveURL(/\/play$/);
 });
+
+/** The next save on this page reaches the server, but its answer never comes back. */
+async function loseNextReply(page: Page) {
+  let lost = false;
+  await page.route("**/officer/events/**", async (route) => {
+    if (route.request().method() !== "POST" || lost) return route.fallback();
+    lost = true;
+    await route.fetch({ maxRedirects: 0 });
+    await route.abort("connectionreset");
+  });
+}
+
+test("creating an event or a wheel again after a lost reply doesn't make a second one", async ({ page, pageErrors }) => {
+  const title = `Once Only ${Date.now()}`;
+  await signIn(page, SEEDED.officer, "/officer/events/new");
+  await loseNextReply(page);
+  await page.getByLabel("Title").fill(title);
+  await page.getByLabel("Starts").fill("2031-03-01T18:00");
+  await page.getByLabel("Ends").fill("2031-03-01T20:00");
+  await page.getByLabel("Location").fill("BBB 1670");
+  page.on("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Create event" }).click();
+  await expect(page.getByText("Connection lost.")).toBeVisible();
+  await page.getByLabel("Location").fill("DOW 2020"); // changed before trying again
+  await page.getByRole("button", { name: "Create event" }).click();
+  await expect(page).toHaveURL(/saved=1/);
+  const events = (await admin.from("events").select("id, location").eq("title", title)).data!;
+  expect(events).toHaveLength(1);
+  expect(events[0].location).toBe("DOW 2020");
+
+  const id = events[0].id;
+  // The next new event is a different one, in an empty form.
+  await page.getByRole("main").getByRole("link", { name: "Events", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("main").locator('a[href="/officer/events/new"]').filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/\/new$/);
+  await expect(page.getByLabel("Title").filter({ visible: true })).toHaveValue("");
+  await page.getByLabel("Title").filter({ visible: true }).fill(`${title} again`);
+  await page.getByLabel("Starts").filter({ visible: true }).fill("2031-04-01T18:00");
+  await page.getByLabel("Ends").filter({ visible: true }).fill("2031-04-01T20:00");
+  await page.getByRole("button", { name: "Create event" }).click();
+  await expect(page).toHaveURL(/saved=1/);
+  expect((await admin.from("events").select("title").eq("id", id).single()).data!.title).toBe(title);
+  expect((await admin.from("events").select("id").eq("title", `${title} again`)).data).toHaveLength(1);
+
+  const wheels = async () => (await admin.from("raffle_wheels").select("name").eq("event_id", id)).data!.length;
+  await page.goto(`/officer/events/${id}?tab=raffle`);
+  const create = async () => {
+    await page.getByLabel("Wheel name").fill("Robux gift card");
+    await page.getByRole("button", { name: "Create wheel" }).click();
+  };
+  await create();
+  await expect.poll(wheels).toBe(1);
+  await expect(page.getByLabel("Wheel name")).toHaveValue("");
+  await page.unrouteAll();
+  await loseNextReply(page);
+  await create(); // a second one with the same name, on purpose
+  await expect(page.getByText("Connection lost.")).toBeVisible();
+  await page.getByRole("button", { name: "Create wheel" }).click();
+  await expect(page.getByLabel("Wheel name")).toHaveValue("");
+  expect(await wheels()).toBe(2);
+  ignoreFailedRequests(pageErrors);
+});

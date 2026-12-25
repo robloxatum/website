@@ -1,7 +1,7 @@
 "use client";
 
 import { TriangleAlert } from "lucide-react";
-import { useActionState, useRef, useState, useTransition } from "react";
+import { useActionState, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { watchAnswer } from "@/lib/no-answer";
 import { submitKeepingFields } from "@/lib/form-submit";
 import { Alert } from "@/components/ui/Alert";
@@ -143,12 +143,24 @@ export function EventForm({ defaults = {} }: { defaults?: Defaults }) {
     setRound((r) => r + 1);
     setTouched("no");
   }
+  // Next keeps a page you leave mounted but hidden. Start over by then: the next
+  // new event is another one, with its own text and id.
+  useLayoutEffect(
+    () => () => {
+      setRound((r) => r + 1);
+      setTouched("no");
+    },
+    [],
+  );
   return <Fields key={round} defaults={defaults} version={version} onTouched={setTouched} />;
 }
 
 function Fields({ defaults, version, onTouched }: { defaults: Defaults; version?: string; onTouched: (state: "yes" | "saving") => void }) {
+  // A new event's id: the same on every try (see saveEvent).
+  const newId = useRef<string | null>(null);
   const [state, action, pending] = useActionState<EventFormState, FormData>(async (prev, formData) => {
     onTouched("saving");
+    if (!defaults.id) formData.set("new_id", (newId.current ??= crypto.randomUUID()));
     const result = await saveCarefully(prev, formData);
     onTouched("yes"); // refused (a save that worked redirects)
     return result;

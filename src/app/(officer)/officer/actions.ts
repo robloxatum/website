@@ -153,9 +153,22 @@ export async function saveEvent(_prev: EventFormState, formData: FormData): Prom
     if ("error" in result) return result;
     old = result.old;
   } else {
-    const { data, error } = await supabase.from("events").insert(values).select("id").single();
-    if (error || !data) return { error: "Couldn't create the event. Please try again." };
-    eventId = data.id;
+    // The form picks the new event's id once and sends it with every try, so a
+    // try whose reply got lost is recognised instead of making a second event.
+    const newId = String(formData.get("new_id") ?? "");
+    const { data, error } = await supabase.from("events").insert({ ...values, ...(isUuid(newId) && { id: newId }) }).select("id").single();
+    if (error?.code === "23505") {
+      // It was created: only bring it up to date with what's in the form now.
+      const { data: before } = await supabase.from("events").select("flyer_path, cover_path").eq("id", newId).maybeSingle<NonNullable<typeof old>>();
+      const { error: updateError } = await supabase.from("events").update(values).eq("id", newId);
+      if (updateError) return { error: "Couldn't save the event. Please try again." };
+      old = before;
+      eventId = newId;
+    } else if (error || !data) {
+      return { error: "Couldn't create the event. Please try again." };
+    } else {
+      eventId = data.id;
+    }
   }
 
   // The event no longer points at the old files: delete them (best effort).
@@ -566,6 +579,16 @@ export async function createRaffleWheel(eventId: string, _prev: RaffleFormState,
   const problem = wheelNameError(name);
   if (problem) return { error: problem, name };
   const supabase = await createClient();
+  // Trying again after a lost reply (RaffleCreateForm sends the wheels it knew
+  // of at the first try): if a new one has this name, that try worked.
+  const known = formData.get("known");
+  if (typeof known === "string") {
+    const { data } = await supabase.from("raffle_wheels").select("id").eq("event_id", eventId).eq("name", name).returns<{ id: string }[]>();
+    if (data?.some((w) => !known.split(",").includes(w.id))) {
+      refresh();
+      return { created: Date.now() };
+    }
+  }
   const { error } = await supabase.rpc("create_raffle_wheel", { p_event_id: eventId, p_name: name });
   if (error) return { error: "Couldn't create the wheel. Please try again.", name };
   refresh();
