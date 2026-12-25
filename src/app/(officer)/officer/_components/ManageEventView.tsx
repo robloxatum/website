@@ -82,7 +82,7 @@ export function ManageEventView({
       <EventConsole
         eventId={event.id}
         state={event.state}
-        initialFlags={{ checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, ends_at: event.ends_at }}
+        initialFlags={{ checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, checkin_reopened_until: event.checkin_reopened_until, ends_at: event.ends_at }}
         initialCount={attendees.length}
         defaultTab={defaultEventTab(event, isCheckinOpen(event))}
         saved={saved}

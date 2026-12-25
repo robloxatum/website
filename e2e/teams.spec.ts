@@ -62,7 +62,7 @@ test("officer: set up, randomly assign (balanced, no officers), rename, links, m
 
   // Randomly assign: 8 members into 4 teams of 2; the checked-in officer isn't placed.
   await panel.getByRole("button", { name: "Randomly assign" }).click();
-  await expect(panel.getByRole("status")).toHaveText("Teams assigned.");
+  await expect(panel.getByRole("status")).toHaveText("Teams assigned and locked.");
   await expect(teams.getByLabel("2 members")).toHaveCount(4);
   await expect(panel.getByRole("heading", { name: "Not on a team (1)" })).toBeVisible();
   let o = await overview(event.id);
@@ -103,7 +103,10 @@ test("officer: set up, randomly assign (balanced, no officers), rename, links, m
   await expect(teams.getByRole("listitem", { name: "Team Blue", exact: true }).getByText(blueOne)).toBeVisible();
   expect(balanced(await overview(event.id))).toBe(true);
 
-  // Reshuffle asks first; cancelling does nothing.
+  await page.screenshot({ path: testInfo.outputPath("teams-locked.png") });
+  // The draw locked the teams: unlock to reshuffle. Reshuffle asks first; cancelling does nothing.
+  await expect(panel.getByRole("button", { name: "Reshuffle" })).toBeDisabled();
+  await panel.getByRole("button", { name: "Unlock teams" }).click();
   const before = JSON.stringify((await overview(event.id)).teams.map((t) => t.members.map((m) => m.user_id).sort()));
   page.once("dialog", (d) => d.dismiss());
   await panel.getByRole("button", { name: "Reshuffle" }).click();
@@ -111,18 +114,17 @@ test("officer: set up, randomly assign (balanced, no officers), rename, links, m
   expect(JSON.stringify((await overview(event.id)).teams.map((t) => t.members.map((m) => m.user_id).sort()))).toBe(before);
   page.once("dialog", (d) => d.accept());
   await panel.getByRole("button", { name: "Reshuffle" }).click();
-  await expect(panel.getByRole("status")).toHaveText("Teams reshuffled.");
+  await expect(panel.getByRole("status")).toHaveText("Teams reshuffled and locked.");
   o = await overview(event.id);
   expect(sizes(o)).toEqual([2, 2, 2, 2]);
   expect(o.teams[0].url).toBe("https://www.roblox.com/share?code=dragons1&type=Server"); // links stay with their team
 
-  // Lock: no reshuffle or count change; moves still work.
-  await panel.getByRole("button", { name: "Lock teams" }).click();
-  await expect(panel.getByRole("button", { name: "Teams locked" })).toHaveAttribute("aria-pressed", "true");
+  // The draw locked them: no reshuffle or count change until Unlock.
+  await expect(panel.getByText("Teams are locked.")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Reshuffle" })).toBeDisabled();
   await expect(panel.getByLabel("Number of teams")).toBeDisabled();
   expect((await (await officerClient()).rpc("shuffle_event_teams", { p_event_id: event.id })).error?.message).toMatch(/locked/i);
-  await panel.getByRole("button", { name: "Teams locked" }).click();
+  await panel.getByRole("button", { name: "Unlock teams" }).click();
   await expect(panel.getByRole("button", { name: "Reshuffle" })).toBeEnabled();
 
   await expectAccessible(page, "officer teams panel");
@@ -163,7 +165,7 @@ test("team limits: set and clear a limit (12/20), “N people don’t fit”, Mo
 
   // Randomly assign fills each team to its limit and no further.
   await panel.getByRole("button", { name: "Randomly assign" }).click();
-  await expect(panel.getByRole("status")).toHaveText("Teams assigned.");
+  await expect(panel.getByRole("status")).toHaveText("Teams assigned and locked.");
   await expect(red.getByLabel("2 of 2 places, full")).toHaveText("2/2");
   await expect(blue.getByLabel("3 of 3 places, full")).toHaveText("3/3");
   await expect(green.getByLabel("2 of 2 places, full")).toHaveText("2/2");
@@ -226,9 +228,10 @@ test("team limits: set and clear a limit (12/20), “N people don’t fit”, Mo
   // (Red 2, Blue 3, Green none → 2, 3, 5 for 10 people).
   await panel.getByRole("switch", { name: /Include officers/ }).click(); // saved first, then shown
   await expect(panel.getByRole("switch", { name: /Include officers/ })).toBeChecked();
+  await panel.getByRole("button", { name: "Unlock teams" }).click();
   page.once("dialog", (d) => void d.accept());
   await panel.getByRole("button", { name: "Reshuffle" }).click();
-  await expect(panel.getByRole("status")).toHaveText("Teams reshuffled.");
+  await expect(panel.getByRole("status")).toHaveText("Teams reshuffled and locked.");
   o = await overview(event.id);
   expect(sizes(o)).toEqual([2, 3, 5]);
   const officerTeams = o.teams.map((t) => t.members.filter((m) => m.is_officer).length);

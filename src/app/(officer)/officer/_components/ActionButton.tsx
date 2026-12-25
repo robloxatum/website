@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { button } from "@/components/ui/styles";
+import { attempt } from "@/lib/attempt";
 
 /** A button that runs a server action, optionally after a confirm() prompt. */
 export function ActionButton({
@@ -28,8 +29,8 @@ export function ActionButton({
           if (confirmText && !window.confirm(confirmText)) return;
           setError(null);
           startTransition(async () => {
-            const res = await action();
-            if (res && res.error) setError(res.error);
+            const res = await attempt<{ error?: string }>(async () => (await action()) ?? {});
+            if (res.error) setError(res.error);
           });
         }}
       >

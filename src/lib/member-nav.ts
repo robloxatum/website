@@ -21,6 +21,7 @@ export const getMemberNav = cache(async (): Promise<MemberNav> => {
     .from("attendance")
     .select("events!inner(id, starts_at, ends_at)")
     .eq("user_id", profile.id)
+    .eq("events.state", "active")
     .gt("events.ends_at", new Date().toISOString())
     .returns<{ events: CheckedInEvent | null }[]>();
   if (error) console.error("Failed to load check-ins for the nav", error.message);

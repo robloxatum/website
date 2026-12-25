@@ -11,6 +11,7 @@ import {
   normalizeFeatured,
   normalizeFeaturedHref,
 } from "@/lib/site-content";
+import { attemptForm } from "@/lib/attempt";
 import { type FeaturedState, saveFeatured } from "./actions";
 import { SectionCard } from "./Shared";
 
@@ -19,7 +20,7 @@ type Draft = { enabled: boolean; title: string; body: string; link_text: string;
 const toDraft = (f: FeaturedPanelContent): Draft => ({ ...f, link_text: f.link_text ?? "", link_href: f.link_href ?? "" });
 
 export function FeaturedSection({ featured, edit }: { featured: FeaturedPanelContent; edit: LastEdit }) {
-  const [state, action, pending] = useActionState<FeaturedState, FormData>(saveFeatured, {});
+  const [state, action, pending] = useActionState<FeaturedState, FormData>(attemptForm(saveFeatured), {});
   return (
     <FeaturedForm
       key={state.version ?? 0}

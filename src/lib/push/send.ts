@@ -98,7 +98,7 @@ async function sendToDevices(rows: Row[], message: PushMessage, opts: { ttl: num
 export async function notifyGameLinkLive(eventId: string, label: string | null, replaced: boolean, postedBy: string): Promise<SendResult> {
   const db = createAdminClient();
   if (!db || !vapid()) return { sent: 0, removed: 0, failed: 0 };
-  const { data: event } = await db.from("events").select("id, title, starts_at, ends_at").eq("id", eventId).maybeSingle();
+  const { data: event } = await db.from("events").select("id, title, starts_at, ends_at").eq("id", eventId).eq("state", "active").maybeSingle();
   const now = Date.now();
   if (!event || new Date(event.starts_at).getTime() > now || new Date(event.ends_at).getTime() <= now) {
     return { sent: 0, removed: 0, failed: 0 };
@@ -125,7 +125,7 @@ export async function notifyTeams(eventId: string, userIds: string[]): Promise<S
   const total: SendResult = { sent: 0, removed: 0, failed: 0 };
   const db = createAdminClient();
   if (!db || !vapid() || !userIds.length) return total;
-  const { data: event } = await db.from("events").select("id, title, starts_at, ends_at").eq("id", eventId).maybeSingle();
+  const { data: event } = await db.from("events").select("id, title, starts_at, ends_at").eq("id", eventId).eq("state", "active").maybeSingle();
   const now = Date.now();
   if (!event || new Date(event.starts_at).getTime() > now || new Date(event.ends_at).getTime() <= now) return total;
   const { data: placed, error } = await db

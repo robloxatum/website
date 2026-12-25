@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 import { createECDH, randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { decrypt } from "http_ece";
-import { admin, checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname, type TestUser } from "./support/db";
+import { admin, checkInAs, clientAs, createEvent, createUser, SEEDED, updateEvent, userByUniqname, type TestUser } from "./support/db";
 import { expect, signIn, test } from "./support/fixtures";
 
 type Received = { path: string; headers: IncomingMessage["headers"]; body: Buffer };
@@ -340,4 +340,24 @@ test("raffle: “You won …” goes out at the next draw or when the view close
   // The skipped member is never drawn again on this wheel, so never told.
   expect(third).not.toBe(first);
   expect(await to(skipped)).toEqual([]);
+});
+
+test("a cancelled event sends no game link or team notifications", async ({ page }) => {
+  const event = await createEvent({ open: true, title: "Cancelled Push Night" });
+  const member = await createUser();
+  expect(await checkInAs(member, event.code)).toBe("ok");
+  const phone = device();
+  await register(member, phone);
+  await updateEvent(event.id, { state: "cancelled" });
+
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=checkin`);
+  await postLink(page, LINK.replace("111", "333"), "Server 1");
+  await page.goto(`/officer/events/${event.id}?tab=teams`);
+  const panel = page.getByRole("region", { name: "Teams" });
+  await panel.getByLabel("Number of teams").selectOption("2");
+  await panel.getByRole("button", { name: "Set up teams" }).click();
+  await panel.getByRole("button", { name: "Randomly assign" }).click();
+  await expect(panel.getByRole("status")).toHaveText("Teams assigned and locked.");
+  await page.waitForTimeout(2000);
+  expect(await to(phone)).toEqual([]);
 });

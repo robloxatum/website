@@ -14,13 +14,13 @@ type EventTimes = { eventId: string; startsAt: string; endsAt: string };
 /**
  * "Join the game" for a member checked in to the event. Live-updates as
  * officers add, edit, reorder, mark full or remove servers; says it's waiting
- * until the first one is up; disappears when the event ends. One server looks
+ * until the first one is up; shows `ended` (nothing, unless given) when the event ends. One server looks
  * like a single Join button; several are a list, with a "Suggested for you"
  * pick that spreads people evenly over the servers that aren't full.
  */
-export function JoinGamePanel({ eventId, startsAt, endsAt, className = "" }: EventTimes & { className?: string }) {
+export function JoinGamePanel({ eventId, startsAt, endsAt, className = "", ended = null }: EventTimes & { className?: string; ended?: React.ReactNode }) {
   const state = useGameServers(eventId, startsAt, endsAt);
-  if (state.status === "ended") return null;
+  if (state.status === "ended") return ended;
 
   return (
     <div aria-live="polite" className={className}>

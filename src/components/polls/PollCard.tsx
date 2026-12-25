@@ -4,6 +4,7 @@ import { BarChart3, CircleCheck, CircleX, Star, Vote, X } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 import { button } from "@/components/ui/styles";
 import { votePoll } from "@/app/(main)/checkin/actions";
+import { attempt } from "@/lib/attempt";
 import { maxPicksFor, picksHint, starLabel, type OpenPoll } from "@/lib/live-polls";
 import { quizPicks, rememberQuizPicks } from "@/lib/quiz-picks";
 
@@ -79,7 +80,7 @@ export function PollCard({
             e.preventDefault();
             setError(null);
             start(async () => {
-              const res = await votePoll(poll.poll_id, picked);
+              const res = await attempt(() => votePoll(poll.poll_id, picked));
               if (res.ok && poll.kind === "quiz") rememberQuizPicks(poll.poll_id, picked);
               if (res.ok || res.already) return onSent();
               setError(res.error ?? "Couldn't send your vote. Please try again.");

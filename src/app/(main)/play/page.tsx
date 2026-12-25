@@ -1,4 +1,4 @@
-import { Gamepad2, LogIn, QrCode } from "lucide-react";
+import { CalendarDays, Gamepad2, LogIn, QrCode } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -11,6 +11,7 @@ import { button, card, container } from "@/components/ui/styles";
 import { getProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { formatTime } from "@/lib/time";
+import type { EventState } from "@/lib/types";
 
 export const metadata: Metadata = {
   title: "Play",
@@ -44,7 +45,10 @@ export default function PlayPage() {
   );
 }
 
-type CheckedInEvent = { events: { id: string; title: string; starts_at: string; ends_at: string } | null };
+type CheckedInEvent = { events: { id: string; title: string; starts_at: string; ends_at: string; state: EventState } | null };
+
+/** After an event ends (or is cancelled), Play says so for this long. */
+const RECENT_MS = 12 * 60 * 60 * 1000;
 
 async function PlayContent() {
   const profile = await getProfile(); // request-time (reads the session)
@@ -62,25 +66,50 @@ async function PlayContent() {
     );
   }
 
-  // Events this member is checked in to that haven't ended (their own rows; RLS).
+  // Events this member is checked in to that haven't ended, or only just (their own rows; RLS).
   // And the events where they're on a team: there the team card (with the
   // team's own server link) replaces the event's Game servers card.
   const supabase = await createClient();
+  const { now, since } = recently();
   const [{ data }, { data: teams }] = await Promise.all([
     supabase
       .from("attendance")
-      .select("events!inner(id, title, starts_at, ends_at)")
+      .select("events!inner(id, title, starts_at, ends_at, state)")
       .eq("user_id", profile.id)
-      .gt("events.ends_at", new Date().toISOString())
+      .gt("events.ends_at", since)
       .returns<CheckedInEvent[]>(),
     supabase.rpc("my_event_teams"),
   ]);
   const teamRows = (Array.isArray(teams) ? teams : []) as { event_id: string; team_id: string | null }[];
   const onTeam = new Set(teamRows.filter((t) => t.team_id).map((t) => t.event_id));
-  const events = (data ?? [])
+  const recent = (data ?? [])
     .map((r) => r.events)
     .filter((e): e is NonNullable<CheckedInEvent["events"]> => !!e)
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const events = recent.filter((e) => e.state === "active" && new Date(e.ends_at).getTime() > now);
+
+  // Nothing on now: the latest one they were at that ended or was cancelled.
+  const last = recent.filter((e) => e.state !== "archived" && new Date(e.starts_at).getTime() <= now).at(-1);
+  if (events.length === 0 && last) {
+    return (
+      <NeedCheckin
+        title={last.state === "cancelled" ? "This event was cancelled" : "This event has ended"}
+        body={last.state === "cancelled" ? `${last.title} was cancelled. Ask an officer if you have questions.` : `Thanks for coming to ${last.title}!`}
+        action={
+          <>
+            <Link href="/events" className={button({ size: "lg", full: true })}>
+              <CalendarDays aria-hidden="true" />
+              See upcoming events
+            </Link>
+            <Link href="/checkin" className={button({ variant: "secondary", full: true })}>
+              <QrCode aria-hidden="true" />
+              Check in to another event
+            </Link>
+          </>
+        }
+      />
+    );
+  }
 
   if (events.length === 0) {
     return (
@@ -107,7 +136,7 @@ async function PlayContent() {
                 {formatTime(e.starts_at)} – {formatTime(e.ends_at)}
               </p>
             </div>
-            <JoinGamePanel eventId={e.id} startsAt={e.starts_at} endsAt={e.ends_at} />
+            <JoinGamePanel eventId={e.id} startsAt={e.starts_at} endsAt={e.ends_at} ended={<p className="font-semibold text-fg-2">This event has ended. Thanks for coming!</p>} />
           </li>
         </HideWhenOnTeam>
       ))}
@@ -115,9 +144,16 @@ async function PlayContent() {
   );
 }
 
-function NeedCheckin({ body, action }: { body: string; action: React.ReactNode }) {
+/** The clock, read once per request. */
+function recently() {
+  const now = Date.now();
+  return { now, since: new Date(now - RECENT_MS).toISOString() };
+}
+
+function NeedCheckin({ title, body, action }: { title?: string; body: string; action: React.ReactNode }) {
   return (
     <div className={`${card} space-y-5 p-5 sm:p-6`}>
+      {title && <h2 className="text-2xl text-fg">{title}</h2>}
       <p className="text-lg text-fg-2">{body}</p>
       {action}
     </div>

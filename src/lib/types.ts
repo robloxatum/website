@@ -55,6 +55,8 @@ export type ListedEvent = PublicEvent & { status: EventStatus; attendance: numbe
 export type OfficerEvent = PublicEvent & {
   checkin_open: boolean;
   checkin_reopened: boolean;
+  /** Check-in reopened after the event closes itself then. */
+  checkin_reopened_until: string | null;
   checkin_is_open: boolean;
 };
 

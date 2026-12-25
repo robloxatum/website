@@ -5,13 +5,14 @@ import { useActionState, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { button, card, field, label } from "@/components/ui/styles";
 import { type Announcement, ANNOUNCEMENT_MAX } from "@/lib/announcement";
+import { attemptForm } from "@/lib/attempt";
 import { formatDateTime, toClubInputValue } from "@/lib/time";
 import { type AnnouncementFormState, saveAnnouncement } from "../actions";
 
 type Current = (Announcement & { created_at: string }) | null;
 
 export function AnnouncementForm({ current }: { current: Current }) {
-  const [state, action, pending] = useActionState<AnnouncementFormState, FormData>(saveAnnouncement, {});
+  const [state, action, pending] = useActionState<AnnouncementFormState, FormData>(attemptForm(saveAnnouncement), {});
   const [message, setMessage] = useState(current?.message ?? "");
   const [style, setStyle] = useState<"info" | "urgent">(current?.style ?? "info");
   const [now] = useState(() => Date.now());

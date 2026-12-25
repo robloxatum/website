@@ -5,11 +5,12 @@ import { useActionState, useState } from "react";
 import { AboutStory, Timeline } from "@/components/content/About";
 import { button, field, label } from "@/components/ui/styles";
 import { type AboutContent, type LastEdit, type Milestone, LIMITS, cleanText, normalizeAbout } from "@/lib/site-content";
+import { attemptForm } from "@/lib/attempt";
 import { type AboutState, saveAbout } from "./actions";
 import { PreviewLabel, RowControls, SectionCard, useKeyedList } from "./Shared";
 
 export function AboutSection({ content, edit }: { content: AboutContent; edit: LastEdit }) {
-  const [state, action, pending] = useActionState<AboutState, FormData>(saveAbout, {});
+  const [state, action, pending] = useActionState<AboutState, FormData>(attemptForm(saveAbout), {});
   return (
     <AboutForm
       key={state.version ?? 0}

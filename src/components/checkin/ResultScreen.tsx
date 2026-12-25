@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Ban, CircleAlert, CircleCheckBig, Hourglass, KeyRound, Lock, RotateCcw, ThumbsUp, UserX, XCircle,
+  Ban, CircleAlert, CircleCheckBig, Gamepad2, Hourglass, KeyRound, Lock, LogIn, RotateCcw, ThumbsUp, UserX, XCircle,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -10,12 +10,19 @@ import { EventCover } from "@/components/art/Art";
 import { Cube } from "@/components/art/Cubes";
 import { AddToCalendar } from "@/components/events/AddToCalendar";
 import { JoinGamePanel } from "@/components/events/JoinGame";
+import { SignOutButton } from "@/components/push/SignOutButton";
 import { CategoryBadge } from "@/components/ui/Primitives";
 import { button } from "@/components/ui/styles";
 import { formatDate, formatTime } from "@/lib/time";
 import type { CheckinEvent, CheckinResult, CheckinStatus } from "@/lib/types";
 
-type Screen = { icon: LucideIcon; title: string; body: string; tone: "ok" | "info" | "warn" | "bad"; retry: boolean };
+/**
+ * What they can do next:
+ * play (checked in) | code (type another) | again (the same code, or another) |
+ * sign-in | sign-out
+ */
+type Next = "play" | "code" | "again" | "sign-in" | "sign-out";
+type Screen = { icon: LucideIcon; title: string; body: string; tone: "ok" | "info" | "warn" | "bad"; next: Next };
 
 const toneStyles = {
   ok: { bg: "from-[#0d3b33] via-bg to-bg", icon: "bg-ok text-navy", ring: "shadow-[0_0_0_12px_rgb(52_211_153/0.15)]" },
@@ -27,15 +34,15 @@ const toneStyles = {
 export function screenFor(result: CheckinResult, firstName: string): Screen {
   const event = result.event?.title ?? result.event_title ?? "this event";
   const screens: Record<CheckinStatus, Screen> = {
-    ok: { icon: CircleCheckBig, title: "You're checked in!", body: `Have fun, ${firstName}!`, tone: "ok", retry: false },
-    already_checked_in: { icon: ThumbsUp, title: "Already checked in", body: `You're already on the list for ${event}.`, tone: "info", retry: false },
-    closed: { icon: Lock, title: "Check-in is closed", body: `Check-in for ${event} isn't open right now. Ask an officer if you think this is a mistake.`, tone: "warn", retry: true },
-    invalid_code: { icon: XCircle, title: "That code didn't work", body: "Double-check the code on the screen. Codes are 5 letters and never use I or O.", tone: "bad", retry: true },
-    rate_limited: { icon: Hourglass, title: "Too many tries", body: "Wait about 10 minutes and try again, or ask an officer to help.", tone: "bad", retry: false },
-    not_signed_in: { icon: KeyRound, title: "Please sign in", body: "Your session ended. Sign in again to check in.", tone: "warn", retry: false },
-    not_umich: { icon: Ban, title: "umich.edu accounts only", body: "Sign out and sign in with your umich.edu Google account.", tone: "bad", retry: false },
-    no_profile: { icon: UserX, title: "Profile not found", body: "Sign out and back in to finish setting up your profile.", tone: "bad", retry: false },
-    error: { icon: CircleAlert, title: "Something went wrong", body: "We couldn't reach the server. Check your connection and try again.", tone: "bad", retry: true },
+    ok: { icon: CircleCheckBig, title: "You're checked in!", body: `Have fun, ${firstName}!`, tone: "ok", next: "play" },
+    already_checked_in: { icon: ThumbsUp, title: "Already checked in", body: `You're already on the list for ${event}.`, tone: "info", next: "play" },
+    closed: { icon: Lock, title: "Check-in is closed", body: `Check-in for ${event} isn't open right now. Ask an officer to open it, then try again.`, tone: "warn", next: "again" },
+    invalid_code: { icon: XCircle, title: "That code didn't work", body: "Double-check the code on the screen. Codes are 5 letters and never use I or O.", tone: "bad", next: "code" },
+    rate_limited: { icon: Hourglass, title: "Too many tries", body: "Wait about 10 minutes and try again, or ask an officer to help.", tone: "bad", next: "again" },
+    not_signed_in: { icon: KeyRound, title: "Please sign in", body: "Your session ended. Sign in again to check in.", tone: "warn", next: "sign-in" },
+    not_umich: { icon: Ban, title: "umich.edu accounts only", body: "Sign out and sign in with your umich.edu Google account.", tone: "bad", next: "sign-out" },
+    no_profile: { icon: UserX, title: "Profile not found", body: "Sign out and back in to finish setting up your profile.", tone: "bad", next: "sign-out" },
+    error: { icon: CircleAlert, title: "Something went wrong", body: "We couldn't reach the server. Check your connection and try again.", tone: "bad", next: "again" },
   };
   return screens[result.status] ?? screens.error;
 }
@@ -90,11 +97,17 @@ function Burst() {
 export function ResultScreen({
   result,
   firstName,
+  code,
   onRetry,
+  onAgain,
 }: {
   result: CheckinResult;
   firstName: string;
+  code: string;
+  /** Back to an empty code box. */
   onRetry: () => void;
+  /** Send the same code again. */
+  onAgain: () => void;
 }) {
   const s = screenFor(result, firstName);
   const t = toneStyles[s.tone];
@@ -156,20 +169,41 @@ export function ResultScreen({
               className="animate-rise pb-2"
             />
           )}
-          {(result.status === "ok" || result.status === "already_checked_in") &&
+          {s.next === "play" &&
+            (eventOver ? (
+              <Link href="/events" className={button({ size: "lg", full: true })}>
+                See upcoming events
+              </Link>
+            ) : (
+              // Polls, questions, teams and game links pop up on Play.
+              <Link href="/play" className={button({ size: "lg", full: true })}>
+                <Gamepad2 aria-hidden="true" />
+                Go to Play
+              </Link>
+            ))}
+          {s.next === "play" &&
             result.event &&
             !eventOver && (
               <AddToCalendar event={{ ...result.event, description: "" }} full />
             )}
-          {s.retry && (
-            <button type="button" onClick={onRetry} className={button({ size: "lg", full: true })}>
+          {s.next === "again" && (
+            <button type="button" onClick={onAgain} className={button({ size: "lg", full: true })}>
               <RotateCcw aria-hidden="true" />
+              Try again
+            </button>
+          )}
+          {(s.next === "again" || s.next === "code") && (
+            <button type="button" onClick={onRetry} className={button({ variant: s.next === "code" ? "primary" : "secondary", size: "lg", full: true })}>
               Try another code
             </button>
           )}
-          <Link href="/events" className={button({ variant: s.retry ? "secondary" : "primary", size: "lg", full: true })}>
-            See upcoming events
-          </Link>
+          {s.next === "sign-in" && (
+            <Link href={`/login?next=${encodeURIComponent(code ? `/checkin?code=${code}` : "/checkin")}`} className={button({ size: "lg", full: true })}>
+              <LogIn aria-hidden="true" />
+              Sign in
+            </Link>
+          )}
+          {s.next === "sign-out" && <SignOutButton />}
           <Link href="/" className={button({ variant: "ghost", full: true })}>
             Done
           </Link>

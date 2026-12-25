@@ -2,10 +2,13 @@ import type { OfficerEvent } from "./types";
 
 /** Same rule as public.checkin_is_open() in the database, for live UI updates. */
 export function isCheckinOpen(
-  e: Pick<OfficerEvent, "checkin_open" | "checkin_reopened" | "ends_at">,
+  e: Pick<OfficerEvent, "checkin_open" | "checkin_reopened" | "checkin_reopened_until" | "ends_at">,
   now = Date.now(),
 ) {
-  return e.checkin_open && (e.checkin_reopened || now < new Date(e.ends_at).getTime());
+  if (!e.checkin_open) return false;
+  if (now < new Date(e.ends_at).getTime()) return true;
+  // Reopened after the event: for an hour.
+  return e.checkin_reopened && !!e.checkin_reopened_until && now < new Date(e.checkin_reopened_until).getTime();
 }
 
 /** Code format: 5 letters, no I or O. */

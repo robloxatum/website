@@ -59,6 +59,13 @@ test("a member joins, switches and leaves a team; full and locked teams are refu
 
   // Leave.
   await page.getByRole("button", { name: "Leave my team" }).click();
+  const sure = page.getByRole("dialog", { name: "Leave Team Blue?" });
+  await page.screenshot({ path: test.info().outputPath("leave-team.png") });
+  await sure.getByRole("button", { name: "Stay" }).click();
+  await expect(sure).toHaveCount(0);
+  await expect(card).toContainText("You're on Team Blue");
+  await page.getByRole("button", { name: "Leave my team" }).click();
+  await sure.getByRole("button", { name: "Leave team" }).click();
   await expect(page.getByText("You left your team.")).toBeVisible();
   await expect(card).toHaveCount(0);
 

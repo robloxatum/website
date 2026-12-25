@@ -3,6 +3,7 @@
 import { ArrowDown, ArrowUp, Ban, CircleCheck, Gamepad2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 import { button, field, label as labelStyle } from "@/components/ui/styles";
+import { attempt, CHECK_FIRST } from "@/lib/attempt";
 import { GAME_LABEL_MAX, GAME_LINK_MAX, GAME_SERVERS_MAX, defaultServerLabel, type GameServer } from "@/lib/game-links";
 import { useFocusBack } from "@/lib/use-focus-back";
 import { addGameServer, moveGameServer, removeGameServer, setGameServerFull, updateGameServer } from "../actions";
@@ -35,10 +36,10 @@ export function GameServersControl(
   const full = props.onProjector ? (props.summary?.full ?? 0) : props.servers.filter((s) => s.is_full).length;
   const atMax = live >= GAME_SERVERS_MAX;
 
-  function run(action: () => Result, after?: () => void) {
+  function run(action: () => Result, after?: () => void, lost?: string) {
     setError(null);
     start(async () => {
-      const result = await action();
+      const result = await attempt(action, lost);
       if (result.error) return setError(result.error);
       after?.();
     });
@@ -160,7 +161,7 @@ export function GameServersControl(
           placeholderLabel={servers ? defaultServerLabel(servers) : "Server name"}
           pending={pending}
           onCancel={() => setAdding(false)}
-          onSubmit={(url, label) => run(() => addGameServer(eventId, url, label), () => setAdding(false))}
+          onSubmit={(url, label) => run(() => addGameServer(eventId, url, label), () => setAdding(false), CHECK_FIRST)}
         />
       )}
 

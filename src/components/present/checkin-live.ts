@@ -30,7 +30,7 @@ export function useCheckinLive(eventId: string, initialCount: number, setFlags: 
     async function refetch() {
       const [{ count: c }, { data: row }] = await Promise.all([
         supabase.from("attendance").select("*", { count: "exact", head: true }).eq("event_id", eventId),
-        supabase.from("events").select("checkin_open, checkin_reopened, ends_at").eq("id", eventId).single<CheckinFlags>(),
+        supabase.from("events").select("checkin_open, checkin_reopened, checkin_reopened_until, ends_at").eq("id", eventId).single<CheckinFlags>(),
       ]);
       if (typeof c === "number") applyCount(c);
       if (row && !cancelled) setFlags(row);

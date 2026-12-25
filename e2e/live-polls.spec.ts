@@ -5,7 +5,7 @@
 //     never sees results or counts. Rating and quiz polls; the projector keeps
 //     results hidden until Show results; Reveal answer turns the right option
 //     green and tells voters "Correct!" or "Not quite".
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { checkInAs, clientAs, createEvent, createUser, SEEDED, updateEvent, type TestUser } from "./support/db";
 import { expect, signIn, test } from "./support/fixtures";
 
@@ -28,6 +28,20 @@ async function createPoll(
   await expect(card).toBeVisible();
   await expect(card.getByText("Draft", { exact: true })).toBeVisible();
   return card;
+}
+
+/** Open asks whether results show live. */
+async function openPoll(card: Locator, results: "After voting" | "Show live" = "After voting") {
+  await card.getByRole("button", { name: "Open", exact: true }).click();
+  await card.getByRole("dialog", { name: "Show results live?" }).getByRole("button", { name: results }).click();
+  await expect(card.getByRole("dialog")).toHaveCount(0);
+}
+
+/** Close a poll that has votes: it asks first. */
+async function closePoll(card: Locator) {
+  await expect(card.getByTestId("voter-count")).toHaveText(/^[1-9]/);
+  await card.getByRole("button", { name: "Close", exact: true }).click();
+  await card.getByRole("dialog", { name: /^Close this poll with \d+ votes?\?$/ }).getByRole("button", { name: "Close poll" }).click();
 }
 
 /** Votes in the event's open poll, for the options with these texts (rating: "4 stars"). */
@@ -80,7 +94,7 @@ test("officer creates Single and Multiple choice polls → member votes in the p
   await page.waitForTimeout(1000);
   await expect(popup).toHaveCount(0);
 
-  await single.getByRole("button", { name: "Open" }).click();
+  await openPoll(single);
   await expect(single.getByText("Open", { exact: true })).toBeVisible();
 
   // The popup appears right away: radio buttons, Vote once one is picked.
@@ -142,7 +156,7 @@ test("officer creates Single and Multiple choice polls → member votes in the p
   });
   await expect(multi.getByRole("button", { name: "Open" })).toBeDisabled();
   await expect(multi.getByText("Close the open poll to open this one.")).toBeVisible();
-  await single.getByRole("button", { name: "Close" }).click();
+  await closePoll(single);
   await expect(single.getByText("Closed", { exact: true })).toBeVisible();
   // Two voters: too few for results. And it can't be re-opened.
   await expect(single.getByText(/Fewer than 5 people voted/)).toBeVisible();
@@ -155,7 +169,7 @@ test("officer creates Single and Multiple choice polls → member votes in the p
   await live.click();
   await expect(live).toBeChecked();
   await expect(live).toBeEnabled();
-  await multi.getByRole("button", { name: "Open" }).click();
+  await openPoll(multi, "Show live");
 
   // Multiple choice: checkboxes, up to 2.
   const snacks = page.getByRole("dialog", { name: "Which snacks?" });
@@ -194,7 +208,7 @@ test("officer creates Single and Multiple choice polls → member votes in the p
   await expect(multiResults.getByRole("listitem")).toHaveText([/^Chips/, /^Pizza/, /^Fruit/, /^Cookies/]);
 
   // Close: the popup disappears live.
-  await multi.getByRole("button", { name: "Close" }).click();
+  await closePoll(multi);
   await expect(snacks).toHaveCount(0);
 
   // Delete, after a confirm step.
@@ -217,7 +231,7 @@ test("quiz and rating polls: projector hides results until shown; Reveal answer 
   await signIn(officer, SEEDED.officer, `/officer/events/${event.id}?tab=polls`);
   const quiz = await createPoll(officer, { question: "What year did Roblox launch?", kind: "Quiz", options: ["2004", "2006", "2010"], correct: 1 });
   await expect(quiz.getByText("Correct answer")).toBeVisible(); // officers see which one
-  await quiz.getByRole("button", { name: "Open" }).click();
+  await openPoll(quiz);
 
   // Two members vote in their popups: one right, one wrong.
   await signIn(page, ada, "/play");
@@ -278,7 +292,7 @@ test("quiz and rating polls: projector hides results until shown; Reveal answer 
   await expect(main.getByRole("list", { name: "Options" }).locator("[data-correct]")).toHaveText("2006");
 
   // Close the quiz right after: voters keep the feedback until they're done with it.
-  await quiz.getByRole("button", { name: "Close" }).click();
+  await closePoll(quiz);
   await expect(quiz.getByText("Closed", { exact: true })).toBeVisible();
   await page.waitForTimeout(1000);
   await expect(adaPopup.getByText("Correct!")).toBeVisible();
@@ -288,7 +302,7 @@ test("quiz and rating polls: projector hides results until shown; Reveal answer 
 
   // Rating: members tap stars; officers get the average.
   const rating = await createPoll(officer, { question: "Rate tonight", kind: "Rating" });
-  await rating.getByRole("button", { name: "Open" }).click();
+  await openPoll(rating);
   const ratePopup = page.getByRole("dialog", { name: "Rate tonight" });
   await expect(ratePopup.getByRole("radio")).toHaveCount(5);
   // Tap the 4th star (the radio buttons are drawn as stars).
@@ -307,7 +321,7 @@ test("quiz and rating polls: projector hides results until shown; Reveal answer 
   await vote(extras[0], "5 stars");
   await vote(extras[1], "5 stars");
   await vote(extras[2], "4 stars");
-  await rating.getByRole("button", { name: "Close" }).click();
+  await closePoll(rating);
   await expect(rating.getByTestId("rating-average")).toContainText("4.6");
   await expectNoResults(page);
 
@@ -323,14 +337,14 @@ test("a quiz closed before the reveal, or while a phone is away, still tells vot
   const officer = await browser.newPage();
   await signIn(officer, SEEDED.officer, `/officer/events/${event.id}?tab=polls`);
   const quiz = await createPoll(officer, { question: "How many sides on a cube?", kind: "Quiz", options: ["6", "8"], correct: 0 });
-  await quiz.getByRole("button", { name: "Open" }).click();
+  await openPoll(quiz);
   await signIn(page, ada, "/checkin");
   const popup = page.getByRole("dialog", { name: "How many sides on a cube?" });
   await popup.getByRole("radio", { name: "6" }).check();
   await popup.getByRole("button", { name: "Vote" }).click();
   await expect(popup.getByText("Vote received")).toBeVisible();
 
-  await quiz.getByRole("button", { name: "Close" }).click();
+  await closePoll(quiz);
   await expect(popup).toHaveCount(0);
   await quiz.getByRole("button", { name: "Reveal answer" }).click();
   await expect(popup.getByText("Correct!")).toBeVisible();
@@ -348,7 +362,7 @@ test("a quiz closed before the reveal, or while a phone is away, still tells vot
 
   // A poll left open when the event is over: gone from the phone, by its regular re-read.
   const left = await createPoll(officer, { question: "Still going?", kind: "Single choice", options: ["Yes", "No"] });
-  await left.getByRole("button", { name: "Open" }).click();
+  await openPoll(left);
   const leftPopup = page.getByRole("dialog", { name: "Still going?" });
   await expect(leftPopup).toBeVisible();
   const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
@@ -357,6 +371,7 @@ test("a quiz closed before the reveal, or while a phone is away, still tells vot
   // Officers are told why a new one won't open.
   await left.getByRole("button", { name: "Close" }).click();
   await left.getByRole("button", { name: "Re-open" }).click();
+  await left.getByRole("dialog").getByRole("button", { name: "After voting" }).click();
   await expect(left.getByRole("alert")).toHaveText("This event is over, so members won't see polls.");
   await officer.close();
 });

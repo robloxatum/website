@@ -1,11 +1,13 @@
 "use client";
 
-import { Lock, LockOpen } from "lucide-react";
+import { AlarmClockPlus, Lock, LockOpen } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
 import { button } from "@/components/ui/styles";
+import { attempt } from "@/lib/attempt";
 import { isCheckinOpen } from "@/lib/checkin-state";
+import { canExtend, extendedEnd } from "@/lib/event-times";
 import { formatTime } from "@/lib/time";
-import { setCheckinOpen, type CheckinFlags } from "../actions";
+import { extendEvent, setCheckinOpen, type CheckinFlags } from "../actions";
 
 export function useCheckinFlags(eventId: string, initial: CheckinFlags) {
   const [flags, setFlags] = useState(initial);
@@ -22,21 +24,26 @@ export function useCheckinFlags(eventId: string, initial: CheckinFlags) {
   const isOpen = isCheckinOpen(flags, now);
   const ended = now >= new Date(flags.ends_at).getTime();
 
-  function toggle() {
+  function run(action: () => ReturnType<typeof setCheckinOpen>) {
     setError(null);
     startTransition(async () => {
-      const res = await setCheckinOpen(eventId, !isOpen);
+      const res = await attempt(action);
       if (res.error) setError(res.error);
-      else if (res.flags) setFlags(res.flags);
+      if (res.flags) setFlags(res.flags);
     });
   }
+  const toggle = () => run(() => setCheckinOpen(eventId, !isOpen));
+  const extend = () => {
+    if (ended && !window.confirm(`This event ended at ${formatTime(flags.ends_at)}. Keep it going until ${formatTime(extendedEnd(flags.ends_at))}?`)) return;
+    run(() => extendEvent(eventId, flags.ends_at));
+  };
 
-  return { flags, setFlags, isOpen, ended, pending, error, toggle };
+  return { flags, setFlags, isOpen, ended, extendable: canExtend(flags.ends_at, now), pending, error, toggle, extend };
 }
 
 export function statusText(flags: CheckinFlags, isOpen: boolean, ended: boolean) {
   if (!isOpen) return ended && flags.checkin_open ? "Closed (event ended)" : "Closed";
-  return flags.checkin_reopened ? "Open until you close it" : `Open · closes ${formatTime(flags.ends_at)}`;
+  return `Open · closes ${formatTime(ended && flags.checkin_reopened_until ? flags.checkin_reopened_until : flags.ends_at)}`;
 }
 
 export function StatusBadge({ isOpen, label }: { isOpen: boolean; label: string }) {
@@ -56,7 +63,18 @@ export function CheckinToggle({ eventId, initial }: { eventId: string; initial: 
   return <CheckinToggleView {...useCheckinFlags(eventId, initial)} />;
 }
 
-export function CheckinToggleView({ flags, isOpen, ended, pending, error, toggle }: ReturnType<typeof useCheckinFlags>) {
+/** `withExtend`: also offer "Extend 30 min" around the event's end. */
+export function CheckinToggleView({
+  flags,
+  isOpen,
+  ended,
+  extendable,
+  pending,
+  error,
+  toggle,
+  extend,
+  withExtend = false,
+}: ReturnType<typeof useCheckinFlags> & { withExtend?: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-3">
       <span role="status">
@@ -71,6 +89,12 @@ export function CheckinToggleView({ flags, isOpen, ended, pending, error, toggle
         {isOpen ? <Lock aria-hidden="true" /> : <LockOpen aria-hidden="true" />}
         {pending ? "Saving…" : isOpen ? "Close check-in" : ended ? "Reopen check-in" : "Open check-in"}
       </button>
+      {withExtend && extendable && (
+        <button type="button" onClick={extend} disabled={pending} className={button({ variant: "secondary", size: "sm" })}>
+          <AlarmClockPlus aria-hidden="true" />
+          Extend 30 min
+        </button>
+      )}
       {error && <span role="alert" className="text-sm font-semibold text-bad">{error}</span>}
     </div>
   );

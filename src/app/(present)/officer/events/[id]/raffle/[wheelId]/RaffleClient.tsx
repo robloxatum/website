@@ -16,6 +16,7 @@ import {
   type DrawResult,
   type Entrant,
 } from "@/lib/raffle";
+import { attempt } from "@/lib/attempt";
 import { createClient } from "@/lib/supabase/client";
 import { drawRaffleWinner, revealRaffleWinner, skipAndRedraw, type DrawResponse } from "@/app/(officer)/officer/actions";
 import { useEpicShow, type EpicPlan } from "./EpicShow";
@@ -174,7 +175,7 @@ export function RaffleClient({
     // Any sound that didn't load before gets another try.
     if (epicNow && soundOn) void preloadSounds();
     start(async () => {
-      const res = await action();
+      const res = await attempt(action, "Connection lost, so a winner may have been picked without being shown. Check the wheel's winners on the event page before spinning again.");
       if (!res.draw || !res.pool) {
         setError(res.error ?? "Couldn't draw a winner. Please try again.");
         if (isRedraw) {
@@ -230,7 +231,7 @@ export function RaffleClient({
     if (!draw || fullName) return;
     const id = draw.draw_id;
     startReveal(async () => {
-      const res = await revealRaffleWinner(id);
+      const res = await attempt(() => revealRaffleWinner(id));
       if (res.name) setFullName(res.name);
       else setError(res.error ?? "Couldn't load the name.");
     });
