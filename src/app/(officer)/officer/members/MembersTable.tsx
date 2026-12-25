@@ -3,18 +3,20 @@
 import { Crown, Download, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "@/components/ui/Avatar";
+import { TitleBadge } from "@/components/ui/TitleBadge";
 import { button, card, field, label } from "@/components/ui/styles";
 import { officerName } from "@/lib/names";
 import { formatDate } from "@/lib/time";
 import type { MemberRow } from "@/lib/types";
-import { clearNickname, setOfficer } from "../actions";
+import { clearNickname } from "../actions";
 import { ActionButton } from "../_components/ActionButton";
+import { ChangeRoleDialog } from "./ChangeRoleDialog";
 import { DeleteAccountDialog } from "./DeleteAccountDialog";
 
 type Sort = "attendance" | "name" | "joined";
 const th = "px-4 py-3 text-xs font-semibold tracking-wider text-fg-3 uppercase";
 
-/** Owner (always also an officer) or Officer badge, or "Account deleted"; nothing for members. */
+/** Owner (always also an officer), Director, Officer or Committee badge, or "Account deleted"; nothing for members. */
 function RoleBadge({ m }: { m: MemberRow }) {
   if (m.deactivated_at) {
     return (
@@ -30,6 +32,7 @@ function RoleBadge({ m }: { m: MemberRow }) {
       </span>
     );
   }
+  if (m.club_title) return <TitleBadge title={m.club_title} />;
   if (!m.is_officer) return null;
   return (
     <span className="inline-flex items-center gap-1 rounded-md bg-maize/15 px-2 py-0.5 text-xs font-bold text-maize">
@@ -52,24 +55,13 @@ function ClearNickname({ m, className = "" }: { m: MemberRow; className?: string
   );
 }
 
-/** Make/Remove officer: owners only (the database enforces it too), never on owners. */
-function RoleAction({ m, canManage }: { m: MemberRow; canManage: boolean }) {
+/** Opens the role picker: owners only (the database enforces it too), never on owners. */
+function ChangeRoleButton({ m, canManage, onClick }: { m: MemberRow; canManage: boolean; onClick: () => void }) {
   if (!canManage || m.is_owner || m.deactivated_at) return null;
-  const name = officerName(m);
-  return m.is_officer ? (
-    <ActionButton
-      action={setOfficer.bind(null, m.id, false)}
-      confirmText={`Remove ${name} as an officer?`}
-    >
-      Remove officer
-    </ActionButton>
-  ) : (
-    <ActionButton
-      action={setOfficer.bind(null, m.id, true)}
-      confirmText={`Make ${name} an officer? They'll be able to see codes, attendance and all members.`}
-    >
-      Make officer
-    </ActionButton>
+  return (
+    <button type="button" onClick={onClick} className={button({ variant: "secondary", size: "sm" })}>
+      Change role<span className="sr-only"> for {officerName(m)}</span>
+    </button>
   );
 }
 
@@ -92,12 +84,13 @@ export function MembersTable({
   /** Each member with their Roblox headshot URL (null: initial-letter icon). */
   members: (MemberRow & { avatar: string | null })[];
   currentUserId: string;
-  /** Owners only: shows Make officer / Remove officer and Delete account. */
+  /** Owners only: shows Change role and Delete account. */
   canManageOfficers: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("attendance");
   const [deleting, setDeleting] = useState<MemberRow | null>(null);
+  const [changing, setChanging] = useState<MemberRow | null>(null);
   const [deletedName, setDeletedName] = useState<string | null>(null);
   const status = useRef<HTMLParagraphElement>(null);
   // After a deletion its button is gone, so focus goes to the message (once the
@@ -164,6 +157,7 @@ export function MembersTable({
       <p ref={status} role="status" tabIndex={-1} className={deletedName ? "text-sm font-semibold text-ok" : "sr-only"}>
         {deletedName && `${deletedName}'s account is deleted. Their name and attendance stay.`}
       </p>
+      {changing && <ChangeRoleDialog key={changing.id} member={changing} onClose={() => setChanging(null)} />}
       {deleting && (
         <DeleteAccountDialog
           key={deleting.id}
@@ -211,7 +205,7 @@ export function MembersTable({
                   <td className="px-4 py-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <RoleBadge m={m} />
-                      <RoleAction m={m} canManage={canManageOfficers} />
+                      <ChangeRoleButton m={m} canManage={canManageOfficers} onClick={() => setChanging(m)} />
                       <DeleteAccountButton m={m} canDelete={canManageOfficers} onClick={() => openDelete(m)} />
                     </div>
                   </td>
@@ -256,7 +250,7 @@ export function MembersTable({
                 <div className="flex flex-wrap items-center gap-2">
                   <ClearNickname m={m} />
                   <RoleBadge m={m} />
-                  <RoleAction m={m} canManage={canManageOfficers} />
+                  <ChangeRoleButton m={m} canManage={canManageOfficers} onClick={() => setChanging(m)} />
                   <DeleteAccountButton m={m} canDelete={canManageOfficers} onClick={() => openDelete(m)} />
                 </div>
               </div>

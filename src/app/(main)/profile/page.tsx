@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/Blocks";
 import { CategoryBadge, Skeleton } from "@/components/ui/Primitives";
 import { card, container } from "@/components/ui/styles";
 import { Avatar } from "@/components/ui/Avatar";
+import { TitleBadge } from "@/components/ui/TitleBadge";
 import { requireMember } from "@/lib/auth";
 import { pushConfigured } from "@/lib/push/send";
 import { callName } from "@/lib/names";
@@ -61,6 +62,13 @@ async function ProfileContent() {
           <p className="text-sm font-semibold tracking-[0.18em] text-fg-2 uppercase">Your profile</p>
           {/* Greets by nickname (or first name); the full name is in the form below. */}
           <h1 className="truncate text-3xl text-fg">Hey {callName(profile)}!</h1>
+          {/* Only they see it here. */}
+          {profile.club_title && (
+            <p className="mt-1">
+              <span className="sr-only">Your club title: </span>
+              <TitleBadge title={profile.club_title} />
+            </p>
+          )}
         </div>
       </div>
 

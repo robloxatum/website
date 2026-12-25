@@ -50,7 +50,7 @@ export function DeleteAccountDialog({ member, onClose }: { member: MemberRow; on
         <p>
           <strong className="font-semibold text-fg">Removed:</strong> their nickname, Roblox username, RSVPs, notification
           devices, live-question answers, poll participation, team spots and skipped raffle draws
-          {member.is_officer ? ", and their officer role" : ""}. They won&apos;t be able to sign in to this site again.
+          {member.is_officer || member.club_title ? ", and their club role" : ""}. They won&apos;t be able to sign in to this site again.
         </p>
         <p>
           <strong className="font-semibold text-fg">Kept:</strong> their name, uniqname, email and event attendance stay in

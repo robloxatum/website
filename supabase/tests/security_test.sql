@@ -6182,6 +6182,103 @@ do $$ declare r record; begin
 end $$;
 reset role;
 
+-------------------------------------------------------------------------------
+-- Club roles: director (an officer with a title) and committee (a member with one)
+-------------------------------------------------------------------------------
+create function pg_temp.k_role(n int) returns text language sql security definer as $$
+  select concat(case when p.is_owner then 'owner' when p.is_officer then 'officer' else 'member' end, '/', p.club_title)
+    from public.profiles p where p.id = pg_temp.k_user(n)
+$$;
+do $$ begin
+  assert (select count(*) from public.profiles where club_title is not null) = 0, 'roles: nobody starts with a title';
+  assert pg_temp.k_role(1) = 'owner/' and pg_temp.k_role(2) = 'officer/' and pg_temp.k_role(3) = 'member/', 'roles: as before';
+  delete from public.event_presence where event_id = pg_temp.k_event();
+  perform pg_temp.k_new();
+end $$;
+
+select pg_temp.k_as(1);
+set local role authenticated;
+do $$ declare r record; begin
+  perform public.set_member_role(pg_temp.k_user(3), 'director');
+  perform public.set_member_role(pg_temp.k_user(3), 'director');
+  perform public.set_member_role(pg_temp.k_user(4), 'committee');
+  assert pg_temp.k_role(3) = 'officer/director' and pg_temp.k_role(4) = 'member/committee', 'roles: the owner sets them';
+  assert pg_temp.k_new() = array['role_changed', 'role_changed'], 'roles: one row per real change';
+  select * into r from public.owner_audit_log(null, null, 1);
+  assert r.actor = 'K User 1' and r.uniqname = 'kuser4' and r.role_from = 'member' and r.role_to = 'committee', 'roles: the log says from and to';
+  assert pg_temp.k_err(format('select public.set_member_role(%L, %L)', pg_temp.k_user(1), 'member')) = 'P0001', 'roles: never an owner''s';
+  assert pg_temp.k_err(format('select public.set_member_role(%L, %L)', pg_temp.k_user(3), 'owner')) = '22023'
+     and pg_temp.k_err(format('select public.set_member_role(%L, null)', pg_temp.k_user(3))) = '22023', 'roles: only the four';
+  assert pg_temp.k_err(format('select public.set_member_role(%L, %L)', pg_temp.k_user(5), 'officer')) = 'P0002', 'roles: not a deleted account''s';
+  assert (select club_title from public.member_attendance where id = pg_temp.k_user(3)) = 'director', 'roles: on the member list';
+end $$;
+reset role;
+
+-- A director: everything officers have, nothing of the owner's.
+do $$ begin
+  assert not exists (select 1 from private.raffle_eligible(pg_temp.k_event()) e where e.user_id = pg_temp.k_user(3)), 'roles: directors aren''t in raffles';
+  assert exists (select 1 from private.raffle_eligible(pg_temp.k_event()) e where e.user_id = pg_temp.k_user(4)), 'roles: committee members are';
+end $$;
+select pg_temp.k_as(3);
+set local role authenticated;
+do $$ begin
+  assert private.is_officer(), 'roles: a director is an officer';
+  assert (select count(*) from public.event_codes) > 0 and (select count(*) from public.profiles) > 1, 'roles: directors see codes and members';
+  perform public.log_export('members');
+  assert pg_temp.k_err('select * from public.owner_audit_log()') = '42501'
+     and pg_temp.k_err(format('select public.owner_delete_account(%L)', pg_temp.k_user(4))) = '42501'
+     and pg_temp.k_err(format('select public.owner_remove_checkin(%L, %L, %L)', pg_temp.k_event(), pg_temp.k_user(4), 'test reason')) = '42501'
+     and pg_temp.k_err(format('select public.owner_add_attendance(%L, %L)', pg_temp.k_event(), pg_temp.k_user(4))) = '42501'
+     and pg_temp.k_err(format('select public.set_member_role(%L, %L)', pg_temp.k_user(4), 'officer')) = '42501', 'roles: directors have no owner powers';
+  assert pg_temp.k_err('update public.profiles set club_title = null') = '42501', 'roles: directors can''t write titles';
+end $$;
+reset role;
+-- A committee member: a member.
+select pg_temp.k_as(4);
+set local role authenticated;
+do $$ begin
+  assert not private.is_officer(), 'roles: a committee member isn''t an officer';
+  assert (select count(*) from public.event_codes) = 0 and (select count(*) from public.profiles) = 1, 'roles: committee sees what members see';
+  assert (select club_title from public.profiles) = 'committee', 'roles: and their own title';
+  assert pg_temp.k_err(format('update public.profiles set club_title = %L', 'director')) = '42501'
+     and pg_temp.k_err(format('select public.set_member_role(auth.uid(), %L)', 'officer')) = '42501'
+     and pg_temp.k_err(format('select public.log_export(%L)', 'members')) = '42501', 'roles: no way up';
+end $$;
+reset role;
+select pg_temp.k_as(2);
+set local role authenticated;
+do $$ begin
+  assert pg_temp.k_err(format('select public.set_member_role(%L, %L)', pg_temp.k_user(3), 'member')) = '42501', 'roles: officers can''t change them';
+end $$;
+reset role;
+do $$ begin
+  assert not has_function_privilege('anon', 'public.set_member_role(uuid, text)', 'execute')
+     and not has_column_privilege('anon', 'public.profiles', 'club_title', 'select')
+     and not has_column_privilege('anon', 'public.member_attendance', 'club_title', 'select'), 'roles: signed out, no titles';
+end $$;
+
+-- Every way between them, the older officer switch, and a title that no longer fits.
+select pg_temp.k_as(1);
+set local role authenticated;
+do $$ declare a text; b text; begin
+  foreach a in array array['member', 'committee', 'officer', 'director'] loop
+    foreach b in array array['member', 'committee', 'officer', 'director'] loop
+      perform public.set_member_role(pg_temp.k_user(4), a);
+      perform public.set_member_role(pg_temp.k_user(4), b);
+      assert pg_temp.k_role(4) = case b when 'member' then 'member/' when 'committee' then 'member/committee' when 'officer' then 'officer/' else 'officer/director' end,
+        format('roles: %s to %s', a, b);
+    end loop;
+  end loop;
+  perform public.set_officer(pg_temp.k_user(4), false);
+  assert pg_temp.k_role(4) = 'member/', 'roles: no longer an officer, no longer a director';
+  perform public.set_member_role(pg_temp.k_user(4), 'committee');
+  perform public.set_officer(pg_temp.k_user(4), true);
+  assert pg_temp.k_role(4) = 'officer/', 'roles: made an officer, no longer committee';
+  perform public.owner_delete_account(pg_temp.k_user(3));
+  assert pg_temp.k_role(3) = 'member/', 'roles: deleting a director''s account clears it';
+end $$;
+reset role;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

@@ -46,7 +46,9 @@ test("founders: in order, name and role, full-body avatars (initials when Roblox
     .poll(
       async () => {
         await page.reload();
-        return founderCards(page).first().getByTestId("founder-avatar").count();
+        // They stream in just after the page itself, so give each load a moment.
+        const avatar = founderCards(page).first().getByTestId("founder-avatar");
+        return avatar.waitFor({ timeout: 3_000 }).then(() => 1, () => 0);
       },
       { timeout: 120_000, intervals: [2_000, 5_000, 10_000] },
     )

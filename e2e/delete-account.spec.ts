@@ -46,7 +46,7 @@ test("the owner deletes a member's account: signed out for good, attendance stay
   await expect(page.getByText("Dora Delete's account is deleted.")).toBeFocused();
   await expect(page.getByText("Account deleted", { exact: true }).filter({ visible: true })).toHaveCount(1);
   await expect(open).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Make officer" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Change role/ })).toHaveCount(0);
 
   // Name, attendance and the raffle win stay; the rest is gone.
   const { data: kept } = await admin.from("profiles").select("full_name, uniqname, nickname, deactivated_at").eq("id", member.id).single();

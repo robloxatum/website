@@ -3,6 +3,7 @@ import { sortServers, type GameServer } from "@/lib/game-links";
 import { POLL_COLUMNS } from "@/lib/live-polls";
 import { parsePresence, type PresenceOverview } from "@/lib/presence";
 import { parseOverview, type TeamsOverview } from "@/lib/teams";
+import type { Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 import type { OfficerEvent } from "@/lib/types";
 
@@ -57,7 +58,7 @@ export type AuditRow = {
   at: string;
   action:
     | "checkin_removed" | "manual_entry_removed" | "manual_entry_added" | "raffle_win_skipped"
-    | "officer_added" | "officer_removed" | "account_deleted"
+    | "officer_added" | "officer_removed" | "role_changed" | "account_deleted"
     | "members_exported" | "attendance_exported" | "backup_exported"
     | "marked_here" | "marked_left" | "mark_cleared" | "no_answers_marked_left";
   actor: string | null;
@@ -69,6 +70,9 @@ export type AuditRow = {
   event_title: string | null;
   /** Everyone an action was about, when it was more than one ("Name (uniqname)"). */
   members: string[] | null;
+  /** The role before and after, when one was changed. */
+  role_from: Role | null;
+  role_to: Role | null;
 };
 
 export const AUDIT_PAGE = 100;

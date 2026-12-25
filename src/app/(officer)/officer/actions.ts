@@ -18,6 +18,7 @@ import { cleanText, questionError } from "@/lib/live-questions";
 import { checkPoll, type PollDraft, type PollKind } from "@/lib/live-polls";
 import { officerName, shortName } from "@/lib/names";
 import { ROLL_CALL_MINUTES } from "@/lib/presence";
+import { isRole, type Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 import type { EventState } from "@/lib/types";
 import { fromClubInputValue } from "@/lib/time";
@@ -334,21 +335,20 @@ export async function removeCheckin(eventId: string, userId: string, reason: str
   return {};
 }
 
-export async function setOfficer(userId: string, makeOfficer: boolean): Promise<{ error?: string }> {
+/** Owner only (enforced by set_member_role()), and never on an owner. */
+export async function setMemberRole(userId: string, role: Role): Promise<{ error?: string }> {
   await requireOfficerAction();
-  if (!isUuid(userId)) return { error: "Unknown member." };
+  if (!isUuid(userId) || !isRole(role)) return { error: "Unknown member or role." };
   const supabase = await createClient();
-  const { error } = await supabase.rpc("set_officer", {
-    p_user_id: userId,
-    p_is_officer: makeOfficer,
-  });
+  const { error } = await supabase.rpc("set_member_role", { p_user_id: userId, p_role: role });
   if (error) {
-    if (error.code === "42501") return { error: "Only owners can make or remove officers." };
-    if (/owners can't be removed/i.test(error.message)) return { error: "Owners can't be removed as officers." };
+    if (error.code === "42501") return { error: "Only the owner can change roles." };
+    if (error.code === "P0002") return { error: "That account is gone. Reload the page." };
+    if (/owner's role/i.test(error.message)) return { error: "The owner's role can't be changed." };
     if (/last officer/i.test(error.message)) {
       return { error: "You can't remove the last officer. Make someone else an officer first." };
     }
-    return { error: "Couldn't change officer status. Please try again." };
+    return { error: "Couldn't change their role. Please try again." };
   }
   refresh();
   return {};

@@ -27,7 +27,7 @@ function tables() {
 
 /** Table → phrases the privacy page must contain, or null for "no member data". */
 const COVERED = {
-  "public.profiles": ["Your name, umich.edu email and uniqname (from Google)", "Your nickname and Roblox username", "Roblox user ID"],
+  "public.profiles": ["Your name, umich.edu email and uniqname (from Google)", "Your nickname and Roblox username", "Roblox user ID", "Your club role or title, if the owner gives you one. Only you and officers see it"],
   "public.attendance": [
     "checked in to",
     "marks you as attended by hand, we note that, and who added it",
