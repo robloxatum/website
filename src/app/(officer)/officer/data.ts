@@ -128,6 +128,8 @@ export type RaffleDrawRow = {
   id: string;
   status: "won" | "skipped";
   drawn_at: string;
+  /** Null: saved, but no screen has shown the winner yet. */
+  shown_at: string | null;
   winner: DrawProfile;
   drawer: DrawProfile;
 };
@@ -147,7 +149,7 @@ export async function getRaffleWheels(eventId: string): Promise<RaffleWheelRow[]
   const { data, error } = await supabase
     .from("raffle_wheels")
     .select(
-      "id, name, created_at, raffle_draws(id, status, drawn_at, " +
+      "id, name, created_at, raffle_draws(id, status, drawn_at, shown_at, " +
         "winner:profiles!raffle_draws_winner_user_id_fkey(full_name, nickname, uniqname), " +
         "drawer:profiles!raffle_draws_drawn_by_fkey(full_name, nickname, uniqname))",
     )

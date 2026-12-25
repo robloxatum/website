@@ -175,7 +175,8 @@ export type RaffleWin = {
  * (notified_at set) so each is sent once, even if two calls overlap. Called
  * when the next draw happens on the wheel (before drawing, so the new winner
  * isn't included) and when the officer closes the raffle view. A draw marked
- * "not here" is skipped first, so it's never claimed. Send the result with
+ * "not here" is skipped first, so it's never claimed. Nor is a winner the
+ * projector hasn't shown yet. Send the result with
  * sendRaffleWins, after the response: nothing waits on a timer.
  */
 export async function claimRaffleWins(wheelId: string): Promise<RaffleWin[]> {
@@ -187,6 +188,7 @@ export async function claimRaffleWins(wheelId: string): Promise<RaffleWin[]> {
     .eq("wheel_id", wheelId)
     .eq("status", "won")
     .is("notified_at", null)
+    .not("shown_at", "is", null)
     .select("id, winner_user_id, raffle_wheels(name, events(id, title))")
     .returns<RaffleWin[]>();
   if (error) {

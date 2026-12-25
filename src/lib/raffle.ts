@@ -3,6 +3,8 @@
 // this file only tidies wheel names and works out the animation to a result.
 // No runtime imports: the unit tests run this file directly with Node.
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 /** Keep in step with raffle_wheels_name_check. */
 export const WHEEL_NAME_MAX = 60;
 
@@ -17,6 +19,19 @@ export type Entrant = { user_id: string; name: string };
 
 /** What a draw returns: the recorded draw, the winner's id and "First L.". */
 export type DrawResult = { draw_id: string; user_id: string; name: string };
+
+/** The wheel's saved winner that no screen has shown yet, if there is one (officers only, RLS). */
+export function unshownDraw(supabase: SupabaseClient, wheelId: string) {
+  return supabase
+    .from("raffle_draws")
+    .select("id")
+    .eq("wheel_id", wheelId)
+    .eq("status", "won")
+    .is("shown_at", null)
+    .order("drawn_at")
+    .limit(1)
+    .maybeSingle<{ id: string }>();
+}
 
 /** Trims and collapses spaces (the database does the same). */
 export function cleanWheelName(raw: unknown): string {

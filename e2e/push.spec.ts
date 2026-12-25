@@ -342,6 +342,34 @@ test("raffle: “You won …” goes out at the next draw or when the view close
   expect(await to(skipped)).toEqual([]);
 });
 
+test("raffle: a winner nobody has seen isn't told until they're shown", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "projector screen: desktop");
+  const event = await createEvent({ open: true, title: "Unseen Night" });
+  const member = await createUser({ fullName: "Uma Seen" });
+  expect(await checkInAs(member, event.code)).toBe("ok");
+  const phone = device();
+  await register(member, phone);
+  const officer = await clientAs(await userByUniqname(SEEDED.officer));
+  const { data: wheelId } = await officer.rpc("create_raffle_wheel", { p_event_id: event.id, p_name: "Mug" });
+  // Drawn, but the projector never got the answer.
+  expect((await officer.rpc("spin_raffle_wheel", { p_wheel_id: wheelId })).error).toBeNull();
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/raffle/${wheelId}`);
+  await expect(page.getByRole("button", { name: "Show winner" })).toBeVisible();
+  const closed = page.waitForResponse((r) => r.url().endsWith("/close"));
+  await page.getByRole("link", { name: "Exit" }).click();
+  expect((await closed).status()).toBe(204);
+  await page.waitForTimeout(1000);
+  expect(await to(phone)).toEqual([]);
+
+  await page.goto(`/officer/events/${event.id}/raffle/${wheelId}`);
+  await page.getByRole("button", { name: "Show winner" }).click();
+  await expect(page.getByRole("button", { name: "Uma S." })).toBeVisible();
+  await page.getByRole("link", { name: "Exit" }).click();
+  await expect.poll(async () => (await to(phone)).map((r) => open(phone, r).title)).toEqual(["You won Mug at Unseen Night!"]);
+});
+
 test("a cancelled event sends no game link or team notifications", async ({ page }) => {
   const event = await createEvent({ open: true, title: "Cancelled Push Night" });
   const member = await createUser();

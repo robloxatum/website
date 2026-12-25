@@ -9,6 +9,7 @@ import {
   epicWheelTo,
   pickEpicEnding,
   sliceAtPointer,
+  unshownDraw,
   wheelBlur,
   wheelColorIndex,
   wheelTarget,
@@ -58,12 +59,15 @@ export function RaffleClient({
   wheelName,
   eventTitle,
   initialEntrants,
+  initialUnshown,
 }: {
   eventId: string;
   wheelId: string;
   wheelName: string;
   eventTitle: string;
   initialEntrants: Entrant[];
+  /** A draw that was saved but never shown (its reply got lost). */
+  initialUnshown: string | null;
 }) {
   const reduced = useReducedMotion();
   const [entrants, setEntrants] = useState(initialEntrants);
@@ -71,6 +75,10 @@ export function RaffleClient({
   // Who was on the wheel for the current draw (what's drawn while not idle).
   const [pool, setPool] = useState<Entrant[]>([]);
   const [draw, setDraw] = useState<DrawResult | null>(null);
+  const [unshown, setUnshown] = useState(initialUnshown);
+  // The current draw, and the last one that was on the screen.
+  const drawId = useRef<string | null>(null);
+  const shownId = useRef<string | null>(null);
   const [fullName, setFullName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rotation, setRotation] = useState(0);
@@ -99,8 +107,10 @@ export function RaffleClient({
   }, [epicOn, soundOn]);
 
   const refreshEntrants = useCallback(async () => {
-    const { data } = await createClient().rpc("raffle_entrants", { p_wheel_id: wheelId });
+    const supabase = createClient();
+    const [{ data }, saved] = await Promise.all([supabase.rpc("raffle_entrants", { p_wheel_id: wheelId }), unshownDraw(supabase, wheelId)]);
     if (Array.isArray(data)) setEntrants(data as Entrant[]);
+    if (!saved.error) setUnshown(saved.data?.id ?? null);
   }, [wheelId]);
 
   // New check-ins show up on the wheel while it's not spinning.
@@ -118,7 +128,7 @@ export function RaffleClient({
         method: "POST",
         keepalive: true,
         headers: { "Content-Type": "application/json" },
-        body: "{}",
+        body: JSON.stringify({ shown: shownId.current }),
       }).catch(() => {});
     window.addEventListener("pagehide", close);
     return () => {
@@ -146,7 +156,13 @@ export function RaffleClient({
       if (finished.current >= key) return;
       finished.current = key;
       setPhase("result");
-      void refreshEntrants();
+      const id = drawId.current;
+      shownId.current = id;
+      // If this gets lost, the next spin or closing the view says it again.
+      void (async () => {
+        if (id) await createClient().rpc("mark_raffle_draw_shown", { p_draw_id: id });
+        await refreshEntrants();
+      })();
     },
     [refreshEntrants],
   );
@@ -175,11 +191,11 @@ export function RaffleClient({
     // Any sound that didn't load before gets another try.
     if (epicNow && soundOn) void preloadSounds();
     start(async () => {
-      const res = await attempt(action, "Connection lost, so a winner may have been picked without being shown. Check the wheel's winners on the event page before spinning again.");
+      const res = await attempt(action, "Connection lost. Try again: if a winner was already picked, you'll see them now.");
       if (!res.draw || !res.pool) {
         setError(res.error ?? "Couldn't draw a winner. Please try again.");
-        if (isRedraw) {
-          // The skip may have gone through: start over from a fresh spin.
+        if (isRedraw && res.skipped) {
+          // They're off the wheel, with nobody drawn: start over from a fresh spin.
           setDraw(null);
           setPhase("idle");
         }
@@ -192,6 +208,7 @@ export function RaffleClient({
       const jitter = Math.random() - 0.5;
       setPool(drawn);
       setDraw(won);
+      drawId.current = won.draw_id;
       setFullName(null);
       setSpinKey(key);
       const n = drawn.length;
@@ -221,7 +238,7 @@ export function RaffleClient({
     });
   }
 
-  const spin = () => run(() => drawRaffleWinner(wheelId), false);
+  const spin = () => run(() => drawRaffleWinner(wheelId, draw?.draw_id ?? null), false);
   // "Not here": the server takes them off this wheel and draws someone else.
   const redraw = () => {
     if (!draw) return;
@@ -238,6 +255,10 @@ export function RaffleClient({
   };
 
   const busy = pending || phase === "spinning" || epic.active;
+  // A saved winner nobody has seen: they come up before anyone else is drawn.
+  const saved = unshown !== null && unshown !== draw?.draw_id;
+  const cantSpin = busy || (entrants.length === 0 && !saved);
+  const notice = error ?? (saved && !busy ? "A winner was picked but never shown. Show them before the next spin." : null);
   const epicResult = !!epicPlan && phase === "result";
   // Over 30 names: one centered column (title, name ticker, wheel, buttons).
   const big = shown.length > WHEEL_MAX_SLICES;
@@ -383,9 +404,9 @@ export function RaffleClient({
                   </p>
                 )}
                 <div className="flex w-full flex-wrap justify-center gap-2 sm:gap-3">
-                  <button type="button" onClick={spin} disabled={busy || entrants.length === 0} className={button({ size: "lg", className: "flex-1 sm:flex-none" })}>
+                  <button type="button" onClick={spin} disabled={cantSpin} className={button({ size: "lg", className: "flex-1 sm:flex-none" })}>
                     <RotateCw aria-hidden="true" />
-                    Spin again
+                    {saved ? "Show winner" : "Spin again"}
                   </button>
                   <button type="button" onClick={redraw} disabled={busy} className={button({ variant: "secondary", size: "lg", className: "flex-1 sm:flex-none" })}>
                     <UserX aria-hidden="true" />
@@ -394,9 +415,9 @@ export function RaffleClient({
                 </div>
               </div>
               <div className={`self-center ${phase === "idle" ? "" : "invisible"}`}>
-                <button type="button" onClick={spin} disabled={busy || entrants.length === 0} className={button({ size: "lg", className: "min-w-48 text-xl" })}>
+                <button type="button" onClick={spin} disabled={cantSpin} className={button({ size: "lg", className: "min-w-48 text-xl" })}>
                   <RotateCw aria-hidden="true" />
-                  {pending ? "Drawing…" : "Spin"}
+                  {pending ? "Drawing…" : saved ? "Show winner" : "Spin"}
                 </button>
               </div>
               <p className={`self-center font-display text-2xl font-bold text-fg sm:text-4xl ${phase === "spinning" ? "" : "invisible"}`}>Spinning…</p>
@@ -404,9 +425,9 @@ export function RaffleClient({
             <p aria-live="polite" className="sr-only">
               {won ? `Winner: ${draw.name}` : ""}
             </p>
-            {error && (
+            {notice && (
               <p role="alert" className="shrink-0 text-base font-semibold text-bad sm:text-lg">
-                {error}
+                {notice}
               </p>
             )}
           </div>
@@ -466,9 +487,9 @@ export function RaffleClient({
 
                 {phase === "result" && draw ? (
                   <div className="flex w-full flex-wrap justify-center gap-2 sm:gap-3">
-                    <button type="button" onClick={spin} disabled={busy || entrants.length === 0} className={button({ size: "lg", className: "flex-1 sm:flex-none" })}>
+                    <button type="button" onClick={spin} disabled={cantSpin} className={button({ size: "lg", className: "flex-1 sm:flex-none" })}>
                       <RotateCw aria-hidden="true" />
-                      Spin again
+                      {saved ? "Show winner" : "Spin again"}
                     </button>
                     <button type="button" onClick={redraw} disabled={busy} className={button({ variant: "secondary", size: "lg", className: "flex-1 sm:flex-none" })}>
                       <UserX aria-hidden="true" />
@@ -480,20 +501,20 @@ export function RaffleClient({
                     <button
                       type="button"
                       onClick={spin}
-                      disabled={busy || entrants.length === 0}
+                      disabled={cantSpin}
                       className={button({ size: "lg", className: "min-w-48 text-xl" })}
                     >
                       <RotateCw aria-hidden="true" />
-                      {pending ? "Drawing…" : "Spin"}
+                      {pending ? "Drawing…" : saved ? "Show winner" : "Spin"}
                     </button>
                   )
                 )}
-                {phase === "idle" && entrants.length === 0 && (
+                {phase === "idle" && entrants.length === 0 && !saved && (
                   <p className="text-base text-fg-2 sm:text-lg">Nobody to draw yet. Members who check in to this event show up here.</p>
                 )}
-                {error && (
+                {notice && (
                   <p role="alert" className="text-base font-semibold text-bad sm:text-lg">
-                    {error}
+                    {notice}
                   </p>
                 )}
               </div>
