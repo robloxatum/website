@@ -365,3 +365,35 @@ test("when one officer closes check-in, another's screen follows at once", async
     await expect(page.getByRole("button", { name: button })).toBeVisible({ timeout: 4000 });
   }
 });
+
+test("leaving a half-filled new event asks first", async ({ page }) => {
+  await signIn(page, SEEDED.officer, "/officer/events");
+  await page.getByRole("main").locator('a[href="/officer/events/new"]').filter({ visible: true }).first().click();
+  const back = page.getByRole("main").getByRole("link", { name: "Events", exact: true }).filter({ visible: true });
+  const asked: string[] = [];
+  let answer = false;
+  page.on("dialog", (d) => {
+    asked.push(d.type());
+    return answer ? d.accept() : d.dismiss();
+  });
+  // Nothing typed: no question.
+  await back.click();
+  await expect(page).toHaveURL(/\/officer\/events$/);
+  await page.getByRole("main").locator('a[href="/officer/events/new"]').filter({ visible: true }).first().click();
+  const title = page.getByLabel("Title").filter({ visible: true });
+  await title.fill("Half an event");
+  expect(asked).toEqual([]);
+
+  await back.click();
+  await expect.poll(() => asked).toEqual(["confirm"]);
+  await page.evaluate(() => history.back());
+  await expect.poll(() => asked).toEqual(["confirm", "confirm"]);
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/officer\/events\/new$/);
+  await expect(title).toHaveValue("Half an event");
+
+  answer = true;
+  await back.click();
+  await expect(page).toHaveURL(/\/officer\/events$/);
+  expect(asked).toHaveLength(3);
+});

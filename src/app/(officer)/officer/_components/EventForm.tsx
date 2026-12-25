@@ -2,6 +2,7 @@
 
 import { TriangleAlert } from "lucide-react";
 import { useActionState, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useLeaveGuard } from "@/lib/use-leave-guard";
 import { watchAnswer } from "@/lib/no-answer";
 import { submitKeepingFields } from "@/lib/form-submit";
 import { Alert } from "@/components/ui/Alert";
@@ -143,14 +144,17 @@ export function EventForm({ defaults = {} }: { defaults?: Defaults }) {
     setRound((r) => r + 1);
     setTouched("no");
   }
+  const isNew = !defaults.id;
+  useLeaveGuard(isNew && touched === "yes"); // a new event only exists here
   // Next keeps a page you leave mounted but hidden. Start over by then: the next
   // new event is another one, with its own text and id.
   useLayoutEffect(
     () => () => {
+      if (!isNew) return;
       setRound((r) => r + 1);
       setTouched("no");
     },
-    [],
+    [isNew],
   );
   return <Fields key={round} defaults={defaults} version={version} onTouched={setTouched} />;
 }
