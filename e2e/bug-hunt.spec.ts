@@ -63,3 +63,33 @@ test("the live panel data is for officers only", async ({ page }) => {
   expect((await ok.json()).flags.checkin_open).toBe(true);
   expect((await page.request.get(`/officer/events/${event.id}/live?panel=toString`)).status()).toBe(404);
 });
+
+test("projector screens keep the poll and question on screen when the connection drops", async ({ page, context, pageErrors }) => {
+  test.slow();
+  const event = await createEvent({ open: true });
+  const questionId = await officerRpc("ask_event_question", { p_event_id: event.id, p_text: "Best map?" });
+  const pollId = await officerRpc("create_event_poll", { p_event_id: event.id, p_question: "Pizza?", p_kind: "single", p_options: ["Yes", "No"], p_max_picks: null, p_correct: null });
+  await signIn(page, SEEDED.officer, "/officer");
+  const base = `/officer/events/${event.id}`;
+  const screens = [`${base}/polls/${pollId}`, `${base}/present/poll/${pollId}`, `${base}/present/question/${questionId}`, `${base}/answers`];
+  const pages = await Promise.all(
+    screens.map(async (url) => {
+      const p = await context.newPage();
+      await p.goto(url);
+      await expect(p.getByRole("heading", { name: url.includes("oll") ? "Pizza?" : "Best map?" })).toBeVisible();
+      await blockDatabase(p);
+      return p;
+    }),
+  );
+  // Longer than the 10-second re-read and the database client's own retries.
+  await page.waitForTimeout(20_000);
+  for (const [i, p] of pages.entries()) {
+    await expect(p.getByRole("heading", { name: screens[i].includes("oll") ? "Pizza?" : "Best map?" })).toBeVisible();
+    await expect(p.getByText(/removed|deleted|No question yet/)).toHaveCount(0);
+  }
+  // Really deleted, and the connection is back: now it says so.
+  await officerRpc("delete_event_question", { p_question_id: questionId });
+  await pages[2].unroute(DB);
+  await expect(pages[2].getByText("This question was removed")).toBeVisible({ timeout: 20_000 });
+  ignoreFailedRequests(pageErrors);
+});

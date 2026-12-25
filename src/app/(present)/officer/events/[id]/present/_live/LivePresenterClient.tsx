@@ -15,6 +15,7 @@ import { button } from "@/components/ui/styles";
 import { attempt } from "@/lib/attempt";
 import { kindLabel, starLabel, type PollResultRow } from "@/lib/live-polls";
 import { ANSWER_MAX, projectorAnswers } from "@/lib/live-questions";
+import { readAnswers, readPollResults } from "@/lib/panel-reads";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import { loadProjectorPoll, type ProjectorPoll } from "../../polls/[pollId]/load";
@@ -58,15 +59,15 @@ export function LivePresenterClient({ base, item }: { base: PresenterBase; item:
       if (item.type === "question") {
         const question = await loadPresenterQuestion(supabase, eventId, item.id);
         // Answers are read only while results are on screen, and only Shown ones are used.
-        const rows = question && shownRef.current ? (await supabase.rpc("list_question_answers", { p_question_id: item.id })).data : null;
+        const rows = question && shownRef.current ? await readAnswers(supabase, item.id) : null;
         if (!isNewest()) return;
-        setState({ type: "question", question, cloud: Array.isArray(rows) ? projectorAnswers(rows).cloud : null });
+        setState({ type: "question", question, cloud: rows && projectorAnswers(rows).cloud });
       } else {
         const poll = await loadProjectorPoll(supabase, eventId, item.id);
         // Counts are read only while they're on screen.
-        const rows = poll && shownRef.current ? (await supabase.rpc("event_poll_results", { p_poll_id: item.id })).data : null;
+        const rows = poll && shownRef.current ? await readPollResults(supabase, item.id) : null;
         if (!isNewest()) return;
-        setState({ type: "poll", poll, results: Array.isArray(rows) ? (rows as PollResultRow[]) : null });
+        setState({ type: "poll", poll, results: rows });
       }
     }, [eventId, item.type, item.id]),
   );

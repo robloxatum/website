@@ -8,6 +8,7 @@ import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { button } from "@/components/ui/styles";
 import { attempt } from "@/lib/attempt";
 import { kindLabel, starLabel, type PollResultRow } from "@/lib/live-polls";
+import { readPollResults } from "@/lib/panel-reads";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import { loadProjectorPoll, type ProjectorPoll } from "./load";
@@ -35,10 +36,10 @@ export function PollProjectorClient({ eventId, eventTitle, initial }: { eventId:
       const supabase = await loadClient();
       const next = await loadProjectorPoll(supabase, eventId, initial.id);
       // Counts are read only while they're on screen.
-      const rows = shownRef.current ? (await supabase.rpc("event_poll_results", { p_poll_id: initial.id })).data : null;
+      const rows = next && shownRef.current ? await readPollResults(supabase, initial.id) : null;
       if (!isNewest()) return;
       setPoll(next);
-      setResults(Array.isArray(rows) ? (rows as PollResultRow[]) : null);
+      setResults(rows);
     }, [eventId, initial.id]),
   );
 
