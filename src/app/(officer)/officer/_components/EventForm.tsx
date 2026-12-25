@@ -2,6 +2,7 @@
 
 import { TriangleAlert } from "lucide-react";
 import { useActionState, useRef, useState, useTransition } from "react";
+import { watchAnswer } from "@/lib/no-answer";
 import { submitKeepingFields } from "@/lib/form-submit";
 import { Alert } from "@/components/ui/Alert";
 import { button, card, field, label } from "@/components/ui/styles";
@@ -112,7 +113,7 @@ async function saveWithImages(prev: EventFormState, formData: FormData): Promise
     formData.set(`${kind}_height`, String(result.upload.height));
   }
 
-  const result = await saveEvent(prev, formData); // redirects on success
+  const result = await watchAnswer(saveEvent(prev, formData)); // redirects on success
   if (result?.error) await cleanUp(); // not saved: don't leave files behind
   return result;
 }
@@ -124,7 +125,7 @@ function plusHours(local: string, hours: number) {
   return d.toISOString().slice(0, 16);
 }
 
-const saveCarefully = attemptForm(saveWithImages, CHECK_FIRST);
+const saveCarefully = attemptForm(saveWithImages, CHECK_FIRST, 90_000);
 
 /**
  * The event's details may change while this is open (another officer, or

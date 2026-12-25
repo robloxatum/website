@@ -232,3 +232,27 @@ test("the QR screen of a cancelled or archived event says so instead of showing 
   await page.reload();
   await expect(page.getByRole("heading", { name: "This event is archived" })).toBeVisible();
 });
+
+test("a save the server never answers: the page says so after 15 seconds, and stops saying it if the answer comes", async ({ page }) => {
+  test.slow();
+  const event = await createEvent({ startMin: 600, endMin: 720 });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=details`);
+  await page.route(`**/officer/events/${event.id}*`, async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  await page.getByLabel("Location").fill("DOW 2020");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
+  const notice = page.getByRole("alert").filter({ hasText: "The server isn't answering" });
+  await page.waitForTimeout(10_000);
+  await expect(notice).toBeHidden();
+  await expect(notice).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByLabel("Location")).toHaveValue("DOW 2020");
+  await expectAccessible(page, "no answer notice");
+  release();
+  await expect(notice).toBeHidden();
+  await expect(page.getByText("Saved!")).toBeVisible();
+});

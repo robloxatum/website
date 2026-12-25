@@ -8,6 +8,7 @@ import { ResultScreen } from "@/components/checkin/ResultScreen";
 import { button, card } from "@/components/ui/styles";
 import { connectionMessage } from "@/lib/attempt";
 import { CODE_PATTERN } from "@/lib/checkin-state";
+import { watchAnswer } from "@/lib/no-answer";
 import { CHECKED_IN_EVENT } from "@/lib/teams";
 import type { CheckinResult } from "@/lib/types";
 import { checkIn } from "./actions";
@@ -42,7 +43,7 @@ export function CheckinClient({ initialCode, firstName }: { initialCode: string;
     startTransition(async () => {
       let res: CheckinResult;
       try {
-        res = await checkIn(value);
+        res = await watchAnswer(checkIn(value));
       } catch (e) {
         unstable_rethrow(e);
         return setProblem(connectionMessage(e));

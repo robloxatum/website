@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Montserrat } from "next/font/google";
 import { WebAnalytics } from "@/components/site/WebAnalytics";
 import { InstallableApp } from "@/components/site/InstallableApp";
+import { NoAnswerNotice } from "@/components/site/NoAnswerNotice";
 import { splashImages } from "@/lib/app-install";
 import { SITE_NAME, siteUrl } from "@/lib/metadata";
 import "./globals.css";
@@ -46,6 +47,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-dvh">
         {children}
         <InstallableApp />
+        <NoAnswerNotice />
         {/* Vercel only: the analytics script doesn't exist on localhost. */}
         {process.env.VERCEL && <WebAnalytics />}
       </body>
