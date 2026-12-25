@@ -1,8 +1,8 @@
 import "server-only";
 import { sortServers, type GameServer } from "@/lib/game-links";
-import { POLL_COLUMNS } from "@/lib/live-polls";
-import { parsePresence, type PresenceOverview } from "@/lib/presence";
-import { parseOverview, type TeamsOverview } from "@/lib/teams";
+import { PANEL_READS, type Panel, type PanelData } from "@/lib/panel-reads";
+import { parsePresence } from "@/lib/presence";
+import { parseOverview } from "@/lib/teams";
 import type { Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 import type { OfficerEvent } from "@/lib/types";
@@ -204,24 +204,7 @@ export type EventQuestionRow = {
 };
 
 /** The event's live questions, newest first, each with its answers (newest first). Officers only. */
-export async function getEventQuestions(eventId: string): Promise<EventQuestionRow[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("event_questions")
-    .select("id, text, is_open, created_at, closed_at")
-    .eq("event_id", eventId)
-    .order("created_at", { ascending: false })
-    .returns<Omit<EventQuestionRow, "answers">[]>();
-  if (error) console.error("Failed to load questions", error.message);
-  const questions = data ?? [];
-  const answers = await Promise.all(
-    questions.map(async (q) => {
-      const { data: rows } = await supabase.rpc("list_question_answers", { p_question_id: q.id });
-      return Array.isArray(rows) ? (rows as EventQuestionRow["answers"]) : [];
-    }),
-  );
-  return questions.map((q, i) => ({ ...q, answers: answers[i] }));
-}
+export const getEventQuestions = (eventId: string) => firstRead("questions", eventId, []);
 
 export type EventPollRow = {
   id: string;
@@ -237,37 +220,20 @@ export type EventPollRow = {
 };
 
 /** The event's polls, newest first, each with its results. Officers only. */
-export async function getEventPolls(eventId: string): Promise<EventPollRow[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("event_polls")
-    .select(POLL_COLUMNS)
-    .eq("event_id", eventId)
-    .order("created_at", { ascending: false })
-    .returns<Omit<EventPollRow, "results">[]>();
-  if (error) console.error("Failed to load polls", error.message);
-  const polls = data ?? [];
-  const results = await Promise.all(
-    polls.map(async (p) => {
-      const { data: rows } = await supabase.rpc("event_poll_results", { p_poll_id: p.id });
-      return Array.isArray(rows) ? (rows as EventPollRow["results"]) : [];
-    }),
-  );
-  return polls.map((p, i) => ({ ...p, results: results[i] }));
-}
+export const getEventPolls = (eventId: string) => firstRead("polls", eventId, []);
 
 /** The event's teams, their members and who isn't on one (officers only; event_teams_overview()). */
-export async function getEventTeams(eventId: string): Promise<TeamsOverview> {
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("event_teams_overview", { p_event_id: eventId });
-  if (error) console.error("Failed to load teams", error.message);
-  return parseOverview(data);
-}
+export const getEventTeams = (eventId: string) => firstRead("teams", eventId, parseOverview(null));
 
 /** Who is still at the event, and its roll call (officers only; event_presence_overview()). */
-export async function getEventPresence(eventId: string): Promise<PresenceOverview> {
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("event_presence_overview", { p_event_id: eventId });
-  if (error) console.error("Failed to load who is here", error.message);
-  return parsePresence(data);
+export const getEventPresence = (eventId: string) => firstRead("presence", eventId, parsePresence(null));
+
+/** What a live panel starts with. If the read fails the page still opens; the panel reads again by itself. */
+async function firstRead<P extends Panel>(panel: P, eventId: string, empty: PanelData[P]): Promise<PanelData[P]> {
+  try {
+    return await PANEL_READS[panel](await createClient(), eventId);
+  } catch (e) {
+    console.error(`Failed to load ${panel}`, e instanceof Error ? e.message : e);
+    return empty;
+  }
 }

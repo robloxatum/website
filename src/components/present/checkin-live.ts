@@ -1,7 +1,8 @@
 "use client";
 
 import QRCode from "qrcode";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { readPanel, setFailing } from "@/lib/read-panel";
 import { createClient } from "@/lib/supabase/client";
 import type { CheckinFlags } from "@/app/(officer)/officer/actions";
 
@@ -15,6 +16,7 @@ export function useCheckinLive(eventId: string, initialCount: number, setFlags: 
   const [count, setCount] = useState(initialCount);
   const countRef = useRef(initialCount);
   const [bump, setBump] = useState(0);
+  const id = useId();
 
   useEffect(() => {
     const supabase = createClient();
@@ -28,12 +30,16 @@ export function useCheckinLive(eventId: string, initialCount: number, setFlags: 
     }
 
     async function refetch() {
-      const [{ count: c }, { data: row }] = await Promise.all([
-        supabase.from("attendance").select("*", { count: "exact", head: true }).eq("event_id", eventId),
-        supabase.from("events").select("checkin_open, checkin_reopened, checkin_reopened_until, ends_at").eq("id", eventId).single<CheckinFlags>(),
-      ]);
-      if (typeof c === "number") applyCount(c);
-      if (row && !cancelled) setFlags(row);
+      try {
+        const { count: c, flags } = await readPanel("checkin", eventId);
+        if (cancelled) return;
+        setFailing(id, false);
+        applyCount(c);
+        if (flags) setFlags(flags);
+      } catch {
+        // Keep what's on screen; the next poll asks again.
+        if (!cancelled) setFailing(id, true);
+      }
     }
 
     let channel: ReturnType<typeof supabase.channel> | null = null;
@@ -59,10 +65,11 @@ export function useCheckinLive(eventId: string, initialCount: number, setFlags: 
     const poll = setInterval(() => void refetch(), 15000);
     return () => {
       cancelled = true;
+      setFailing(id, false);
       clearInterval(poll);
       if (channel) void supabase.removeChannel(channel);
     };
-  }, [eventId, setFlags]);
+  }, [eventId, setFlags, id]);
 
   return { count, bump };
 }

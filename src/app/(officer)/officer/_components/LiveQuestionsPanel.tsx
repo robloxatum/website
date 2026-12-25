@@ -2,13 +2,13 @@
 
 import { Eye, EyeOff, MessageCircleQuestion, MonitorPlay, Presentation, Send, Square, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useActionState, useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { button, card, field, label } from "@/components/ui/styles";
 import { attempt, CHECK_FIRST } from "@/lib/attempt";
 import { counter, QUESTION_MAX, type Answer } from "@/lib/live-questions";
-import { loadClient } from "@/lib/supabase/client-lazy";
+import { usePanel } from "@/lib/read-panel";
 import { formatTime } from "@/lib/time";
-import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
+import { useLiveTopics } from "@/lib/use-live-topics";
 import { askQuestion, closeQuestion, deleteQuestion, setAnswerShown, type AskFormState } from "../actions";
 import { SectionIntro } from "./SectionIntro";
 import type { EventQuestionRow } from "../data";
@@ -25,24 +25,7 @@ import type { EventQuestionRow } from "../data";
 export function LiveQuestionsPanel({ eventId, initial }: { eventId: string; initial: EventQuestionRow[] }) {
   const [questions, setQuestions] = useState(initial);
 
-  const reload = useRefresh(
-    useCallback(async (isNewest) => {
-      const supabase = await loadClient();
-      const { data } = await supabase
-        .from("event_questions")
-        .select("id, text, is_open, created_at, closed_at")
-        .eq("event_id", eventId)
-        .order("created_at", { ascending: false });
-      if (!Array.isArray(data)) return;
-      const withAnswers = await Promise.all(
-        data.map(async (q) => {
-          const { data: rows } = await supabase.rpc("list_question_answers", { p_question_id: q.id });
-          return { ...(q as Omit<EventQuestionRow, "answers">), answers: Array.isArray(rows) ? (rows as Answer[]) : [] };
-        }),
-      );
-      if (isNewest()) setQuestions(withAnswers);
-    }, [eventId]),
-  );
+  const reload = usePanel("questions", eventId, setQuestions);
 
   useLiveTopics([`answers:${eventId}`, `question:${eventId}`], () => void reload());
 

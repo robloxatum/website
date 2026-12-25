@@ -1,11 +1,12 @@
 "use client";
 
-import { Ellipsis, MonitorPlay } from "lucide-react";
+import { Ellipsis, MonitorPlay, RefreshCw, WifiOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useCheckinLive } from "@/components/present/checkin-live";
 import { button } from "@/components/ui/styles";
+import { useLiveFailing } from "@/lib/read-panel";
 import { isEventTab, type EventTabId } from "@/lib/event-tabs";
 import type { OfficerEvent } from "@/lib/types";
 import type { CheckinFlags } from "../actions";
@@ -131,6 +132,8 @@ export function EventConsole({
         </nav>
       </div>
 
+      <StaleNotice />
+
       {/* Phones: the two sections under "After". */}
       {inAfter && (
         <nav aria-label="After the event" className="mt-4 grid grid-cols-2 rounded-xl border border-line/70 bg-bg-2 p-1 md:hidden">
@@ -162,6 +165,25 @@ export function EventConsole({
         </div>
       ))}
     </LiveContext>
+  );
+}
+
+/** Something here can't get new data: say so, instead of quietly showing old numbers. */
+function StaleNotice() {
+  const failing = useLiveFailing();
+  return (
+    <div role="status" className="empty:hidden">
+      {failing && (
+        <p className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-maize/50 bg-maize/10 px-4 py-2 text-sm font-semibold text-fg">
+          <WifiOff aria-hidden="true" className="size-4 shrink-0 text-maize" />
+          <span className="min-w-0 flex-1">Live updates aren&apos;t working. Reload to see changes.</span>
+          <button type="button" onClick={() => window.location.reload()} className={button({ variant: "secondary", size: "sm" })}>
+            <RefreshCw aria-hidden="true" />
+            Reload
+          </button>
+        </p>
+      )}
+    </div>
   );
 }
 

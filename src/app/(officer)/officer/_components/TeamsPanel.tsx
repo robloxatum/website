@@ -2,17 +2,16 @@
 
 import { Check, Link2, Lock, LockOpen, MonitorPlay, Pencil, Search, Shuffle, Swords, Trash2, TriangleAlert, UserPlus, UsersRound, X } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useId, useState, useTransition } from "react";
+import { useEffect, useId, useState, useTransition } from "react";
 import { button, card, field, label as labelStyle } from "@/components/ui/styles";
 import { GAME_LINK_MAX, SERVER_HOST_MAX } from "@/lib/game-links";
 import { attempt, CHECK_FIRST } from "@/lib/attempt";
 import { officerName } from "@/lib/names";
-import { loadClient } from "@/lib/supabase/client-lazy";
+import { usePanel } from "@/lib/read-panel";
 import {
   dontFitText,
   fullTeamQuestion,
   isTeamFull,
-  parseOverview,
   TEAM_MAX_SIZE,
   TEAM_NAME_MAX,
   teamLabel,
@@ -27,7 +26,7 @@ import { useFocusBack } from "@/lib/use-focus-back";
 import { atEvent } from "@/lib/presence";
 import { PresenceButtons, RollCallControl, usePresence } from "./Presence";
 import { SectionIntro } from "./SectionIntro";
-import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
+import { useLiveTopics } from "@/lib/use-live-topics";
 import {
   assignNewcomers,
   deleteTeams,
@@ -62,13 +61,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
   const [message, setMessage] = useState<Message>(null);
   const [pending, start] = useTransition();
 
-  const reload = useRefresh(
-    useCallback(async (isNewest) => {
-      const supabase = await loadClient();
-      const { data, error } = await supabase.rpc("event_teams_overview", { p_event_id: eventId });
-      if (!error && isNewest()) setOverview(parseOverview(data));
-    }, [eventId]),
-  );
+  const reload = usePanel("teams", eventId, setOverview);
   useLiveTopics([`team:${eventId}`], () => void reload());
 
   /** Runs an action, shows its error (or `ok`), then re-reads. */
