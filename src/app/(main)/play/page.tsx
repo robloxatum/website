@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { JoinGamePanel } from "@/components/events/JoinGame";
+import { PresenceCards } from "@/components/presence/PresenceCard";
 import { LiveQuestions } from "@/components/questions/LiveQuestions";
 import { HideWhenOnTeam } from "@/components/teams/HideWhenOnTeam";
 import { MyTeams } from "@/components/teams/MyTeams";
@@ -37,6 +38,7 @@ export default function PlayPage() {
         <Suspense fallback={<Skeleton className="h-48" />}>
           <PlayContent />
         </Suspense>
+        <PresenceCards />
         <Suspense>
           <LiveQuestions />
         </Suspense>

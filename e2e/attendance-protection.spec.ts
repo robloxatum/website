@@ -110,7 +110,9 @@ test("who sees what: Remove and the log are the owner's; Delete only without att
     await signIn(page, SEEDED.officer, `/officer/events/${ev.id}?tab=attendance`);
     const lees = page.locator("tr").filter({ hasText: lee.uniqname });
     await expect(lees).toBeVisible();
-    await expect(lees.getByRole("button")).toHaveCount(0);
+    // Only Here and Left, which never touch attendance.
+    await expect(lees.getByRole("button")).toHaveText(["Here", "Left"]);
+    await expect(page.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
     await expect(page.getByText(/Removal log/)).toHaveCount(0);
     await expect(page.getByText("Wasn't in the room")).toHaveCount(0);
     await page.goto(`/officer/events/${ev.id}?tab=details`);

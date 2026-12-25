@@ -4,6 +4,7 @@ import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { button } from "@/components/ui/styles";
 import { copyText } from "@/lib/copy-text";
+import { hostLine } from "@/lib/game-links";
 
 /**
  * "Copy link" beside a private server's Join link. Roblox's in-app browser on
@@ -30,6 +31,16 @@ export function CopyLinkButton({ url, name, className = "" }: { url: string; nam
       </span>
       <span role="status" className={state === "idle" ? "sr-only" : ""}>{state === "copied" ? "Copied" : state === "failed" ? "Couldn't copy" : ""}</span>
     </button>
+  );
+}
+
+/** Roblox can put a group in different servers: whose server to look for, and what to do. */
+export function RejoinHint({ host }: { host: string | null }) {
+  return (
+    <p className="text-center text-sm text-fg-2">
+      {host && <strong className="font-semibold text-fg">{hostLine(host)} </strong>}
+      Don&apos;t see your group? Leave and rejoin with Copy link.
+    </p>
   );
 }
 

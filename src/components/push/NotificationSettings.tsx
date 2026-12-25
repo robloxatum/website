@@ -25,7 +25,7 @@ type State =
 
 const OPTIONS: { key: keyof Settings; title: string; detail: string }[] = [
   { key: "eventReminders", title: "Event reminders", detail: "The day of each event: what, when and where." },
-  { key: "gameLinks", title: "Game link is live", detail: "When an officer posts the game link at an event you're checked in to." },
+  { key: "gameLinks", title: "Game link is live", detail: "At an event you're checked in to: the game link, your team, and roll calls (“Still here?”)." },
 ];
 
 /** "Notifications" on the profile page: this device's opt-in push settings. */

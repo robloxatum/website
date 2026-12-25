@@ -5,7 +5,7 @@ import { siteUrl } from "@/lib/metadata";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CLUB_TIME_ZONE, formatTime } from "@/lib/time";
 import { teamLabel } from "@/lib/teams";
-import { dueForReminder, gameLinkMessage, isPushEndpoint, raffleWinMessage, reminderMessage, teamMessage, type PushMessage } from "./subscription";
+import { dueForReminder, gameLinkMessage, isPushEndpoint, raffleWinMessage, reminderMessage, rollCallMessage, teamMessage, type PushMessage } from "./subscription";
 
 // Sending push notifications (Web Push with VAPID). Needs, on the server:
 //   NEXT_PUBLIC_VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY   (npx web-push generate-vapid-keys)
@@ -112,6 +112,32 @@ export async function notifyGameLinkLive(eventId: string, label: string | null, 
     return { sent: 0, removed: 0, failed: 0 };
   }
   return sendToDevices((rows ?? []) as Row[], gameLinkMessage(event, label, replaced), { ttl: 60 * 60, urgency: "high" });
+}
+
+/**
+ * "Still here?" to members checked in who aren't marked as left, except the
+ * officer who asked, on devices with game link notifications on. Useless once
+ * the roll call is over, so it isn't delivered after that.
+ */
+export async function notifyRollCall(eventId: string, minutes: number, startedBy: string): Promise<SendResult> {
+  const none: SendResult = { sent: 0, removed: 0, failed: 0 };
+  const db = createAdminClient();
+  if (!db || !vapid()) return none;
+  const [{ data: event }, { data: attendees }, { data: left }] = await Promise.all([
+    db.from("events").select("id, title").eq("id", eventId).maybeSingle(),
+    db.from("attendance").select("user_id").eq("event_id", eventId),
+    db.from("event_presence").select("user_id").eq("event_id", eventId).eq("status", "left"),
+  ]);
+  if (!event) return none;
+  const skip = new Set([startedBy, ...(left ?? []).map((l) => l.user_id as string)]);
+  const ids = (attendees ?? []).map((a) => a.user_id as string).filter((id) => !skip.has(id));
+  if (!ids.length) return none;
+  const { data: rows, error } = await db.from("push_subscriptions").select(COLUMNS).eq("game_links", true).in("user_id", ids);
+  if (error) {
+    console.error("Couldn't read push devices", error.message);
+    return none;
+  }
+  return sendToDevices((rows ?? []) as Row[], rollCallMessage(event), { ttl: minutes * 60, urgency: "high" });
 }
 
 /**

@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Ban, CircleCheck, Gamepad2, Pencil, Plus, Trash2, X
 import { useId, useState, useTransition } from "react";
 import { button, field, label as labelStyle } from "@/components/ui/styles";
 import { attempt, CHECK_FIRST } from "@/lib/attempt";
-import { GAME_LABEL_MAX, GAME_LINK_MAX, GAME_SERVERS_MAX, defaultServerLabel, type GameServer } from "@/lib/game-links";
+import { GAME_LABEL_MAX, GAME_LINK_MAX, GAME_SERVERS_MAX, SERVER_HOST_MAX, defaultServerLabel, type GameServer } from "@/lib/game-links";
 import { useFocusBack } from "@/lib/use-focus-back";
 import { addGameServer, moveGameServer, removeGameServer, setGameServerFull, updateGameServer } from "../actions";
 
@@ -76,7 +76,7 @@ export function GameServersControl(
                   initial={s}
                   pending={pending}
                   onCancel={() => setEditingId(null)}
-                  onSubmit={(url, label) => run(() => updateGameServer(s.id, url, label), () => setEditingId(null))}
+                  onSubmit={(url, label, host) => run(() => updateGameServer(s.id, url, label, host), () => setEditingId(null))}
                 />
               </li>
             ) : (
@@ -91,6 +91,7 @@ export function GameServersControl(
                       <span className="rounded-md border border-ok/40 bg-ok/10 px-1.5 py-0.5 text-[11px] font-bold tracking-wider text-ok uppercase">Open</span>
                     )}
                   </p>
+                  {s.host && <p className="text-sm text-fg-2">Host: {s.host}</p>}
                   {/* Officers' own view only: the link itself, so they can check it. */}
                   <a
                     href={s.url}
@@ -161,7 +162,7 @@ export function GameServersControl(
           placeholderLabel={servers ? defaultServerLabel(servers) : "Server name"}
           pending={pending}
           onCancel={() => setAdding(false)}
-          onSubmit={(url, label) => run(() => addGameServer(eventId, url, label), () => setAdding(false), CHECK_FIRST)}
+          onSubmit={(url, label, host) => run(() => addGameServer(eventId, url, label, host), () => setAdding(false), CHECK_FIRST)}
         />
       )}
 
@@ -214,7 +215,7 @@ function ServerForm({
   masked?: boolean;
   placeholderLabel?: string;
   pending: boolean;
-  onSubmit: (url: string, label: string) => void;
+  onSubmit: (url: string, label: string, host: string) => void;
   onCancel: () => void;
 }) {
   const id = useId();
@@ -223,7 +224,7 @@ function ServerForm({
       onSubmit={(e) => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
-        onSubmit(String(data.get("url") ?? ""), String(data.get("label") ?? ""));
+        onSubmit(String(data.get("url") ?? ""), String(data.get("label") ?? ""), String(data.get("host") ?? ""));
       }}
       className="space-y-3 rounded-xl border border-line bg-bg-2/60 p-4 text-left"
     >
@@ -265,6 +266,24 @@ function ServerForm({
           placeholder={placeholderLabel ? `${placeholderLabel}, Team Red, Overflow…` : undefined}
           className={field}
         />
+      </div>
+      <div>
+        <label htmlFor={`${id}-host`} className={labelStyle}>
+          Server host <span className="font-normal text-fg-3">(optional)</span>
+        </label>
+        <input
+          id={`${id}-host`}
+          name="host"
+          maxLength={SERVER_HOST_MAX}
+          autoComplete="off"
+          defaultValue={initial?.host ?? ""}
+          placeholder="Roblox display name or server name"
+          className={field}
+          aria-describedby={`${id}-host-help`}
+        />
+        <p id={`${id}-host-help`} className="mt-1 text-xs text-fg-3">
+          Checked-in members see “You should be in …&apos;s server.”
+        </p>
       </div>
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={pending} className={button({ size: "sm" })}>

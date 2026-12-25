@@ -1,6 +1,7 @@
 import "server-only";
 import { sortServers, type GameServer } from "@/lib/game-links";
 import { POLL_COLUMNS } from "@/lib/live-polls";
+import { parsePresence, type PresenceOverview } from "@/lib/presence";
 import { parseOverview, type TeamsOverview } from "@/lib/teams";
 import { createClient } from "@/lib/supabase/server";
 import type { OfficerEvent } from "@/lib/types";
@@ -85,11 +86,11 @@ export async function getGameServers(eventId: string): Promise<GameServer[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("event_game_servers")
-    .select("id, url, label, is_full, position, created_at")
+    .select("id, url, label, is_full, position, host, created_at")
     .eq("event_id", eventId)
     .returns<(GameServer & { created_at: string })[]>();
   if (error) console.error("Failed to load game servers", error.message);
-  return sortServers(data ?? []).map(({ id, url, label, is_full, position }) => ({ id, url, label, is_full, position }));
+  return sortServers(data ?? []).map(({ id, url, label, is_full, position, host }) => ({ id, url, label, is_full, position, host }));
 }
 
 /** The current announcement, even past its hide-after time (officer RLS). */
@@ -237,4 +238,12 @@ export async function getEventTeams(eventId: string): Promise<TeamsOverview> {
   const { data, error } = await supabase.rpc("event_teams_overview", { p_event_id: eventId });
   if (error) console.error("Failed to load teams", error.message);
   return parseOverview(data);
+}
+
+/** Who is still at the event, and its roll call (officers only; event_presence_overview()). */
+export async function getEventPresence(eventId: string): Promise<PresenceOverview> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("event_presence_overview", { p_event_id: eventId });
+  if (error) console.error("Failed to load who is here", error.message);
+  return parsePresence(data);
 }

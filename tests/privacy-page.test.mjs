@@ -39,6 +39,7 @@ const COVERED = {
   "public.poll_voters": ["that you voted (never how), only so each person takes part once"],
   "public.poll_votes": ["poll votes. They're anonymous on the site"],
   "public.event_team_members": ["Which team you're on at an event", "Your teammates:</span> your first name and last initial"],
+  "public.event_presence": ["whether you're marked as still here or as left (only officers see that)"],
   "public.push_subscriptions": ["Your device's notification address, if you turn on notifications"],
   "private.checkin_failures": ["Short-term security records, like wrong check-in codes, to stop abuse"],
   "private.roblox_lookups": ["Short-term security records"], // times of Roblox username changes
@@ -47,6 +48,8 @@ const COVERED = {
   // An event's teams (names, colors, server links) and settings: no members in them.
   "public.event_teams": null,
   "public.event_team_settings": null,
+  // When an event's roll call started and ends: nobody in it.
+  "public.event_roll_calls": null,
   // Only which officer made or changed something (created_by / updated_by), not
   // member data. The short page (2026-12-06) doesn't list officer records.
   "public.events": null,
