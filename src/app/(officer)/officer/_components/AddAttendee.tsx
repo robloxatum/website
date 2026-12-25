@@ -3,6 +3,7 @@
 import { Search, UserPlus } from "lucide-react";
 import { useEffect, useId, useState, useTransition } from "react";
 import { button, card, field, label } from "@/components/ui/styles";
+import { attempt } from "@/lib/attempt";
 import { useFocusBack } from "@/lib/use-focus-back";
 import { type MemberMatch, ownerAddAttendance, searchMembersForAttendance } from "../actions";
 
@@ -30,9 +31,9 @@ export function AddAttendee({ eventId, eventTitle }: { eventId: string; eventTit
     if (q.length < 2) return;
     const timer = setTimeout(() => {
       startSearch(async () => {
-        const res = await searchMembersForAttendance(eventId, q);
-        setMatches(res.matches);
-        setSearched(q);
+        const res = await attempt(() => searchMembersForAttendance(eventId, q));
+        setMatches(res.matches ?? []);
+        if (!res.error) setSearched(q);
         if (res.error) setMessage({ tone: "bad", text: res.error });
       });
     }, 250);
@@ -49,7 +50,7 @@ export function AddAttendee({ eventId, eventTitle }: { eventId: string; eventTit
 
   const confirm = (m: MemberMatch) =>
     startSave(async () => {
-      const res = await ownerAddAttendance(eventId, m.id);
+      const res = await attempt(() => ownerAddAttendance(eventId, m.id));
       if (res.error) {
         setMessage({ tone: "bad", text: res.error });
         return;

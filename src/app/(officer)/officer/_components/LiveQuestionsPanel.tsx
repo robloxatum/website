@@ -4,6 +4,7 @@ import { Eye, EyeOff, MessageCircleQuestion, MonitorPlay, Presentation, Send, Sq
 import Link from "next/link";
 import { useActionState, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { button, card, field, label } from "@/components/ui/styles";
+import { attempt, CHECK_FIRST } from "@/lib/attempt";
 import { counter, QUESTION_MAX, type Answer } from "@/lib/live-questions";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { formatTime } from "@/lib/time";
@@ -110,9 +111,10 @@ export function LiveQuestionsPanel({ eventId, initial }: { eventId: string; init
 
 function AskForm({ eventId, onAsked }: { eventId: string; onAsked: () => Promise<void> }) {
   const [state, action, pending] = useActionState<AskFormState, FormData>(async (prev, formData) => {
-    const res = await askQuestion(eventId, prev, formData);
+    const res = await attempt(() => askQuestion(eventId, prev, formData), CHECK_FIRST);
     if (res.asked) await onAsked();
-    return res;
+    // Keep the form (its key) as it is unless a question was asked.
+    return { ...prev, error: undefined, ...res };
   }, {});
   const [text, setText] = useState(state.text ?? "");
   const id = useId();
@@ -184,7 +186,7 @@ function OpenQuestion({ eventId, question, onChanged }: { eventId: string; quest
               onClick={() => {
                 setError(null);
                 start(async () => {
-                  const res = await closeQuestion(question.id);
+                  const res = await attempt(() => closeQuestion(question.id));
                   if (res.error) setError(res.error);
                   else await onChanged();
                 });
@@ -226,7 +228,7 @@ function AnswerRow({ answer, onChanged }: { answer: Answer; onChanged: () => Pro
   const set = (show: boolean) => {
     setError(null);
     start(async () => {
-      const res = await setAnswerShown(answer.id, show);
+      const res = await attempt(() => setAnswerShown(answer.id, show));
       if (res.error) setError(res.error);
       else await onChanged();
     });
@@ -342,7 +344,7 @@ function DeleteQuestion({ question, onDeleted }: { question: EventQuestionRow; o
                 onClick={() => {
                   setError(null);
                   start(async () => {
-                    const res = await deleteQuestion(question.id);
+                    const res = await attempt(() => deleteQuestion(question.id));
                     if (res.error) return setError(res.error);
                     setConfirming(false);
                     await onDeleted();

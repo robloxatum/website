@@ -588,6 +588,8 @@ test("teams view fits one screen: 4 and 16 teams of ~20 players, every name whol
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}/teams`);
   const main = page.getByRole("main");
   for (const teams of [4, 16]) {
+    // The draw before this one locked the teams.
+    if (teams === 16) expect((await officerClient.rpc("update_event_team_settings", { p_event_id: event.id, p_locked: false })).error).toBeNull();
     expect((await officerClient.rpc("set_event_team_count", { p_event_id: event.id, p_count: teams })).error).toBeNull();
     // Every team has a limit, so each header shows "n/max" (200: the widest limit there is).
     const { data: ov } = await officerClient.rpc("event_teams_overview", { p_event_id: event.id });

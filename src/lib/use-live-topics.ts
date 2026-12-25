@@ -66,5 +66,16 @@ export function useLiveTopics(topics: string[], onChange: () => void, pollMs = 1
  * useCallback, and apply its result only if `isNewest()` is still true.
  */
 export function useRefresh(read: (isNewest: () => boolean) => Promise<void>): () => Promise<void> {
-  return useMemo(() => singleFlight(read), [read]);
+  return useMemo(
+    () =>
+      singleFlight(async (isNewest) => {
+        try {
+          await read(isNewest);
+        } catch (e) {
+          // Offline: keep what's on screen; the next poll or message reads again.
+          console.warn("Live refresh failed", e);
+        }
+      }),
+    [read],
+  );
 }

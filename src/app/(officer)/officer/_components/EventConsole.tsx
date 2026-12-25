@@ -48,7 +48,7 @@ export function EventConsole({
   const live = useCheckinFlags(eventId, initialFlags);
   const { count } = useCheckinLive(eventId, initialCount, live.setFlags);
   // Fresh check-in settings from the server (after an edit) replace the ones here.
-  const fromServer = `${initialFlags.checkin_open}-${initialFlags.checkin_reopened}-${initialFlags.ends_at}`;
+  const fromServer = `${initialFlags.checkin_open}-${initialFlags.checkin_reopened_until}-${initialFlags.ends_at}`;
   const [seen, setSeen] = useState(fromServer);
   if (seen !== fromServer) {
     setSeen(fromServer);
@@ -171,9 +171,14 @@ function useLive() {
   return live;
 }
 
-/** Open or close check-in, in step with the bar. */
+/** Open or close check-in, or make the event run longer, in step with the bar. */
 export function LiveCheckinToggle() {
-  return <CheckinToggleView {...useLive()} />;
+  return <CheckinToggleView {...useLive()} withExtend />;
+}
+
+/** How many are checked in, live. */
+export function useLiveCount() {
+  return useLive().count;
 }
 
 /** "12 checked in" (with a meter if there's a capacity), live. */

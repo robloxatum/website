@@ -1,6 +1,7 @@
 "use client";
 
-import { CircleCheck, Hand, LogIn } from "lucide-react";
+import { CircleCheck, Hand, LogIn, RotateCcw } from "lucide-react";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { button } from "@/components/ui/styles";
@@ -10,6 +11,8 @@ import { loadClient } from "@/lib/supabase/client-lazy";
 type State =
   | { kind: "loading" }
   | { kind: "signed-out" }
+  // Couldn't find out whether they're going: never guess "I'm going".
+  | { kind: "failed" }
   | { kind: "ready"; userId: string; going: boolean; justJoined: boolean };
 
 /**
@@ -24,44 +27,59 @@ export function RsvpToggle({ event, primary = true, className = "" }: { event: C
   const [state, setState] = useState<State>({ kind: "loading" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Goes up on each "Try again".
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       const supabase = await loadClient();
-      const { data: auth } = await supabase.auth.getClaims();
+      const { data: auth, error: authError } = await supabase.auth.getClaims();
       const userId = auth?.claims?.sub;
       if (cancelled) return;
-      if (!userId) return setState({ kind: "signed-out" });
-      const { data } = await supabase
+      if (!userId) return setState({ kind: authError && isAuthRetryableFetchError(authError) ? "failed" : "signed-out" });
+      const { data, error: readError } = await supabase
         .from("event_rsvps")
         .select("event_id")
         .eq("event_id", event.id)
         .eq("user_id", userId)
         .maybeSingle();
-      if (!cancelled) setState({ kind: "ready", userId, going: !!data, justJoined: false });
-    })();
+      if (cancelled) return;
+      setState(readError ? { kind: "failed" } : { kind: "ready", userId, going: !!data, justJoined: false });
+    })().catch(() => !cancelled && setState({ kind: "failed" }));
+    // No answer after a while (a bad connection can hang): offer to try again.
+    const slow = setTimeout(() => !cancelled && setState((s) => (s.kind === "loading" ? { kind: "failed" } : s)), 12_000);
     return () => {
       cancelled = true;
+      clearTimeout(slow);
     };
-  }, [event.id]);
+  }, [event.id, tries]);
 
   async function toggle() {
     if (state.kind !== "ready" || busy) return;
     setBusy(true);
     setError(null);
-    const supabase = await loadClient();
-    const { error: err } = state.going
-      ? await supabase.from("event_rsvps").delete().eq("event_id", event.id).eq("user_id", state.userId)
-      : await supabase.from("event_rsvps").upsert({ event_id: event.id }, { onConflict: "event_id,user_id", ignoreDuplicates: true });
-    setBusy(false);
+    let err: { code?: string; message?: string } | null;
+    try {
+      const supabase = await loadClient();
+      const signal = AbortSignal.timeout(12_000); // never stuck on a hung connection
+      ({ error: err } = state.going
+        ? await supabase.from("event_rsvps").delete().eq("event_id", event.id).eq("user_id", state.userId).abortSignal(signal)
+        : await supabase.from("event_rsvps").upsert({ event_id: event.id }, { onConflict: "event_id,user_id", ignoreDuplicates: true }).abortSignal(signal));
+    } catch {
+      err = {};
+    } finally {
+      setBusy(false);
+    }
     if (err) {
       setError(
         err.code === "42501"
           ? "RSVP is closed for this event."
           : err.message === "rate_limited" // 20 changes per 10 minutes (private.limit_rsvp_changes)
             ? "Too many changes. Try again in a few minutes."
-            : "Couldn't save your RSVP. Check your connection and try again.",
+            : err.code
+              ? "Couldn't save your RSVP. Please try again."
+              : "No connection. Try again.",
       );
       return;
     }
@@ -79,6 +97,27 @@ export function RsvpToggle({ event, primary = true, className = "" }: { event: C
           RSVP with umich
         </Link>
         <p className="mt-2 text-center text-sm text-fg-2 sm:text-left">First time? This creates your account.</p>
+      </div>
+    );
+  }
+
+  if (state.kind === "failed") {
+    return (
+      <div className={`space-y-3 ${className}`}>
+        <button
+          type="button"
+          onClick={() => {
+            setState({ kind: "loading" });
+            setTries((n) => n + 1);
+          }}
+          className={button({ variant: "secondary", size: "lg", className: "w-full sm:w-auto" })}
+        >
+          <RotateCcw aria-hidden="true" />
+          Try again
+        </button>
+        <p role="alert" className="text-sm font-semibold text-bad">
+          Couldn&apos;t load your RSVP. Check your connection.
+        </p>
       </div>
     );
   }

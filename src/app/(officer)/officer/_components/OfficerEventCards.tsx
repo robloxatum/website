@@ -70,9 +70,9 @@ export function OfficerEventCard({ event, highlight = false }: { event: OfficerE
       {event.state === "active" && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <CheckinToggle
-            key={`${event.checkin_open}-${event.checkin_reopened}-${event.ends_at}`}
+            key={`${event.checkin_open}-${event.checkin_reopened_until}-${event.ends_at}`}
             eventId={event.id}
-            initial={{ checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, ends_at: event.ends_at }}
+            initial={{ checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, checkin_reopened_until: event.checkin_reopened_until, ends_at: event.ends_at }}
           />
           <Link href={`/officer/events/${event.id}/present`} className={button({ variant: "secondary", size: "sm" })}>
             <MonitorPlay aria-hidden="true" />

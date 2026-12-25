@@ -2,6 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { button, field } from "@/components/ui/styles";
+import { attempt } from "@/lib/attempt";
 import { removeCheckin } from "../actions";
 
 /** "Remove" on a real check-in (owner only; the database enforces it): asks why, and it's logged. */
@@ -52,7 +53,7 @@ function RemoveDialog({ eventId, userId, name, onClose }: { eventId: string; use
           if (reason.trim().length < 3) return setError("Give a reason (3 to 300 characters).");
           setError(null);
           start(async () => {
-            const res = await removeCheckin(eventId, userId, reason);
+            const res = await attempt(() => removeCheckin(eventId, userId, reason));
             if (res.error) return setError(res.error);
             dialog.current?.close();
             document.getElementById("attendance-heading")?.focus();

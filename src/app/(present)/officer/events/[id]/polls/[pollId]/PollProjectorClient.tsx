@@ -6,6 +6,7 @@ import { pollAction } from "@/app/(officer)/officer/actions";
 import { PollResults } from "@/components/polls/PollResults";
 import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { button } from "@/components/ui/styles";
+import { attempt } from "@/lib/attempt";
 import { kindLabel, starLabel, type PollResultRow } from "@/lib/live-polls";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
@@ -72,7 +73,7 @@ export function PollProjectorClient({ eventId, eventTitle, initial }: { eventId:
                 onClick={() => {
                   setError(null);
                   start(async () => {
-                    const res = await pollAction(poll.id, "reveal");
+                    const res = await attempt(() => pollAction(poll.id, "reveal"));
                     if (res.error) setError(res.error);
                     await reload();
                   });

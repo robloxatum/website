@@ -9,6 +9,16 @@
 
 begin;
 
+-- A draw locks the teams; most team tests want them open again.
+create function pg_temp.draw(p_event_id uuid) returns uuid[] language plpgsql as $$
+declare v_placed uuid[];
+begin
+  v_placed := public.shuffle_event_teams(p_event_id);
+  perform public.update_event_team_settings(p_event_id, p_locked => false);
+  return v_placed;
+end;
+$$;
+
 -- Test users. Inserting into auth.users fires the profile trigger.
 insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-0000-0000-00000000000a', 'officer@umich.edu', '{"full_name":"Olivia Officer"}'),
@@ -230,8 +240,22 @@ do $$ begin
     'officer can reopen check-in after the end time';
   assert (select checkin_reopened from public.events where id = current_setting('test.e2')::uuid),
     'reopen after the end time is recorded';
+  assert (select checkin_reopened_until = now() + interval '1 hour' from public.events where id = current_setting('test.e2')::uuid),
+    'reopened check-in has an end';
 end $$;
 reset role;
+
+-- An hour later it has closed itself. (Undone right after.)
+do $$
+declare v_e uuid := current_setting('test.e2')::uuid;
+begin
+  update public.events set checkin_reopened_until = now() - interval '1 second' where id = v_e;
+  assert not public.checkin_is_open((select e from public.events e where e.id = v_e)), 'reopened check-in closes after an hour';
+  -- Reopened before this rule existed: closed too, not open for good.
+  update public.events set checkin_reopened_until = null where id = v_e;
+  assert not public.checkin_is_open((select e from public.events e where e.id = v_e)), 'reopened with no end is closed';
+  update public.events set checkin_reopened_until = now() + interval '1 hour' where id = v_e;
+end $$;
 
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-00000000000c","email":"newbie@umich.edu","role":"authenticated"}', true);
@@ -4404,7 +4428,7 @@ begin
   perform public.set_event_team_link((v_o -> 'teams' -> 2 ->> 'id')::uuid, 'https://www.roblox.com/share?code=green789');
 
   -- Random assignment: 10 members (the checked-in officer left out), balanced.
-  v_placed := public.shuffle_event_teams(v_e);
+  v_placed := pg_temp.draw(v_e);
   assert cardinality(v_placed) = 10 and not ('00000000-0000-0000-0000-0000000007e2' = any (v_placed)), 'teams: every member placed, officers excluded';
   v_o := public.event_teams_overview(v_e);
   select array_agg(jsonb_array_length(t -> 'members')) into v_sizes from jsonb_array_elements(v_o -> 'teams') t;
@@ -4415,19 +4439,19 @@ begin
 
   -- Including officers: 11 placed.
   perform public.update_event_team_settings(v_e, p_include_officers => true);
-  assert cardinality(public.shuffle_event_teams(v_e)) = 11, 'teams: officers included when asked';
+  assert cardinality(pg_temp.draw(v_e)) = 11, 'teams: officers included when asked';
   perform public.update_event_team_settings(v_e, p_include_officers => false);
 
   -- Balanced every time, with every team count.
   for i in 2..12 loop
     perform public.set_event_team_count(v_e, i);
-    perform public.shuffle_event_teams(v_e);
+    perform pg_temp.draw(v_e);
     select array_agg(jsonb_array_length(t -> 'members')) into v_sizes from jsonb_array_elements(public.event_teams_overview(v_e) -> 'teams') t;
     assert (select max(s) - min(s) from unnest(v_sizes) s) <= 1 and (select sum(s) from unnest(v_sizes) s) = 10,
       format('teams: balanced with %s teams (%s)', i, v_sizes);
   end loop;
   perform public.set_event_team_count(v_e, 4);
-  perform public.shuffle_event_teams(v_e);
+  perform pg_temp.draw(v_e);
 
   -- A reshuffle sends a few empty messages, not one per member.
   perform set_config('realtime.topic', 'team:' || v_e, true);
@@ -4436,8 +4460,8 @@ begin
   assert (select count(*) from realtime.messages where topic = realtime.topic()) - v_before between 1 and 3,
     'teams: a reshuffle broadcasts once per statement';
 
-  -- Lock: no reshuffle, no count change, no removing teams. Renames, links and moves still work.
-  perform public.update_event_team_settings(v_e, p_locked => true);
+  -- That draw locked them: no reshuffle, no count change, no removing teams. Renames, links and moves still work.
+  assert (public.event_teams_overview(v_e) -> 'settings' ->> 'locked')::boolean, 'teams: a draw locks them';
   begin perform public.shuffle_event_teams(v_e); raise exception 'FAIL teams: reshuffled locked teams';
   exception when raise_exception then assert sqlerrm not like 'FAIL%', sqlerrm; end;
   begin perform public.set_event_team_count(v_e, 5); raise exception 'FAIL teams: changed the count while locked';
@@ -4653,7 +4677,7 @@ reset role;
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000007e2","email":"teamofficer@umich.edu","role":"authenticated"}', true);
 set local role authenticated;
-select public.shuffle_event_teams(current_setting('test.t_event')::uuid); -- balanced to start
+select pg_temp.draw(current_setting('test.t_event')::uuid); -- balanced to start
 select public.update_event_team_settings(current_setting('test.t_event')::uuid, p_auto_assign => true);
 select public.move_event_team_member(current_setting('test.t_event')::uuid, '00000000-0000-0000-0000-0000000007e2', null);
 reset role;
@@ -4882,7 +4906,7 @@ begin
 
   -- Limits: 2, none, none. Twelve members (officers not included) → 2, 5, 5.
   perform public.set_event_team_max(pg_temp.cap_team(v_e, 0), 2);
-  assert cardinality(public.shuffle_event_teams(v_e)) = 12, 'capacity: everyone placed when there is room';
+  assert cardinality(pg_temp.draw(v_e)) = 12, 'capacity: everyone placed when there is room';
   assert pg_temp.cap_sizes(v_e) = '{2,5,5}', format('capacity: low limit filled, the rest even (%s)', pg_temp.cap_sizes(v_e));
   assert pg_temp.cap_officers(v_e) = '{0,0,0}', 'capacity: officers left out unless included';
   v_o := public.event_teams_overview(v_e);
@@ -4894,7 +4918,7 @@ begin
   perform public.set_event_team_max(pg_temp.cap_team(v_e, 1), 3);
   perform public.set_event_team_max(pg_temp.cap_team(v_e, 2), 3);
   perform public.set_event_team_max(pg_temp.cap_team(v_e, 0), 3);
-  assert cardinality(public.shuffle_event_teams(v_e)) = 9, 'capacity: only as many as fit are placed';
+  assert cardinality(pg_temp.draw(v_e)) = 9, 'capacity: only as many as fit are placed';
   assert pg_temp.cap_sizes(v_e) = '{3,3,3}', 'capacity: no team goes over its limit';
   v_o := public.event_teams_overview(v_e);
   assert jsonb_array_length(v_o -> 'unassigned') = 3 + 4, 'capacity: the extra 3 (and the 4 officers) are unassigned';
@@ -4917,14 +4941,14 @@ begin
   -- 4 teams, 4 officers → 1, 1, 1, 1 (every time).
   perform public.set_event_team_count(v_e, 4);
   for i in 1..15 loop
-    perform public.shuffle_event_teams(v_e);
+    perform pg_temp.draw(v_e);
     assert pg_temp.cap_officers(v_e) = '{1,1,1,1}', format('capacity: 4 teams / 4 officers → one each (%s)', pg_temp.cap_officers(v_e));
     assert pg_temp.cap_sizes(v_e) = '{4,4,4,4}', format('capacity: 16 people in 4 teams (%s)', pg_temp.cap_sizes(v_e));
   end loop;
   -- 3 teams, 4 officers → 2, 1, 1 (in some order), sizes still even.
   perform public.set_event_team_count(v_e, 3);
   for i in 1..15 loop
-    perform public.shuffle_event_teams(v_e);
+    perform pg_temp.draw(v_e);
     select array_agg(x order by x desc) into v_off from unnest(pg_temp.cap_officers(v_e)) x;
     assert v_off = '{2,1,1}', format('capacity: 3 teams / 4 officers → 2, 1, 1 (%s)', v_off);
     select array_agg(x order by x) into v_off from unnest(pg_temp.cap_sizes(v_e)) x;
@@ -4935,7 +4959,7 @@ begin
   perform public.set_event_team_max(pg_temp.cap_team(v_e, 0), 2);
   perform public.set_event_team_max(pg_temp.cap_team(v_e, 1), 2);
   perform public.set_event_team_max(pg_temp.cap_team(v_e, 2), 2);
-  assert cardinality(public.shuffle_event_teams(v_e)) = 6, 'capacity: 6 places';
+  assert cardinality(pg_temp.draw(v_e)) = 6, 'capacity: 6 places';
   assert (select sum(x) from unnest(pg_temp.cap_officers(v_e)) x) = 4, 'capacity: officers count toward the limit and go first';
   assert pg_temp.cap_sizes(v_e) = '{2,2,2}', 'capacity: officers never push a team over';
   assert (public.event_teams_overview(v_e) ->> 'dont_fit')::int = 10, 'capacity: 10 don''t fit';
@@ -5322,7 +5346,7 @@ begin
 
   assert public.event_teams_overview(v_event)::text not like '%0000000901%', 'delete account: not waiting for a team';
   perform public.set_event_team_count(v_event, 2);
-  v_placed := public.shuffle_event_teams(v_event);
+  v_placed := pg_temp.draw(v_event);
   assert v_placed = array['00000000-0000-0000-0000-000000000902']::uuid[], 'delete account: shuffle leaves them out';
   assert public.assign_event_team_newcomers(v_event) = '{}', 'delete account: newcomers leaves them out';
 end $$;
@@ -5712,6 +5736,42 @@ reset role;
 do $$ begin
   assert (select rolbypassrls and not rolsuper and not rolcreaterole from pg_roles where rolname = 'backup_reader'), 'backup_reader has no other powers';
 end $$;
+
+-- Cancelled or archived while it's on: no game links and no team card, for anyone checked in.
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-000000000c01', 'linkmember@umich.edu', '{"full_name":"Link Member"}');
+insert into public.profiles (id, uniqname, full_name)
+  select id, 'linkmember', 'Link Member' from auth.users where id = '00000000-0000-0000-0000-000000000c01'
+  on conflict (id) do nothing;
+do $$
+declare v_e uuid; v_t uuid;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Cancel me', now() - interval '1 hour', now() + interval '1 hour') returning id into v_e;
+  insert into public.attendance (event_id, user_id) values (v_e, '00000000-0000-0000-0000-000000000c01');
+  insert into public.event_game_servers (event_id, url, label) values (v_e, 'https://www.roblox.com/share?code=abc123&type=Server', 'Server 1');
+  perform set_config('test.x_event', v_e::text, true);
+end $$;
+create function pg_temp.links_seen() returns int language sql as $$
+  select (select count(*) from public.event_game_servers where event_id = current_setting('test.x_event')::uuid)::int
+       + (select count(*) from public.my_event_teams())::int
+$$;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-000000000c01","email":"linkmember@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin assert pg_temp.links_seen() = 2, 'cancelled: the link and event show while it is on'; end $$;
+reset role;
+update public.events set state = 'cancelled' where id = current_setting('test.x_event')::uuid;
+set local role authenticated;
+do $$ begin assert pg_temp.links_seen() = 0, 'cancelled: no links, no team card'; end $$;
+reset role;
+update public.events set state = 'archived' where id = current_setting('test.x_event')::uuid;
+set local role authenticated;
+do $$ begin assert pg_temp.links_seen() = 0, 'archived: no links, no team card'; end $$;
+reset role;
+update public.events set state = 'active' where id = current_setting('test.x_event')::uuid;
+set local role authenticated;
+do $$ begin assert pg_temp.links_seen() = 2, 'restored: the links are back'; end $$;
+reset role;
 
 select 'ALL SECURITY TESTS PASSED' as result;
 

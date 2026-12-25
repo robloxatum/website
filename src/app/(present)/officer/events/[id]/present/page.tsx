@@ -55,6 +55,7 @@ async function Present({ params }: { params: PageProps<"/officer/events/[id]/pre
       initialFlags={{
         checkin_open: data.event.checkin_open,
         checkin_reopened: data.event.checkin_reopened,
+        checkin_reopened_until: data.event.checkin_reopened_until,
         ends_at: data.event.ends_at,
       }}
     />

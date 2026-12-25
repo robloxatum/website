@@ -12,6 +12,7 @@ import { useHideCount, useKeyShortcut, writeHideCount } from "@/components/prese
 import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { PackedWordCloud } from "@/components/questions/PackedWordCloud";
 import { button } from "@/components/ui/styles";
+import { attempt } from "@/lib/attempt";
 import { kindLabel, starLabel, type PollResultRow } from "@/lib/live-polls";
 import { ANSWER_MAX, projectorAnswers } from "@/lib/live-questions";
 import { loadClient } from "@/lib/supabase/client-lazy";
@@ -281,7 +282,7 @@ function PollSide({ state, shown, eventTitle, reload }: { state: Extract<State, 
                 onClick={() => {
                   setError(null);
                   start(async () => {
-                    const res = await pollAction(poll.id, "reveal");
+                    const res = await attempt(() => pollAction(poll.id, "reveal"));
                     if (res.error) setError(res.error);
                     await reload();
                   });

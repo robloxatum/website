@@ -10,6 +10,7 @@ import {
   turnOnNotifications,
 } from "@/app/(main)/profile/notification-actions";
 import { Alert } from "@/components/ui/Alert";
+import { attempt } from "@/lib/attempt";
 import { button, card } from "@/components/ui/styles";
 import { currentSubscription, isStandalone, pushSupported, subscribe } from "@/lib/push/browser";
 
@@ -102,7 +103,7 @@ export function NotificationSettings({ vapidPublicKey }: { vapidPublicKey: strin
     setSaved(false);
     if (state.kind !== "on") return;
     setError(null);
-    const r = await changeNotificationSettings(state.endpoint, next);
+    const r = await attempt(() => changeNotificationSettings(state.endpoint, next));
     if (r.error) {
       setError(r.error);
       setSettings(settings);

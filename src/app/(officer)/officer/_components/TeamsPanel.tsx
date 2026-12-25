@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useState, useTransition } from "react";
 import { button, card, field, label as labelStyle } from "@/components/ui/styles";
 import { GAME_LINK_MAX } from "@/lib/game-links";
+import { attempt, CHECK_FIRST } from "@/lib/attempt";
 import { officerName } from "@/lib/names";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import {
@@ -69,10 +70,10 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
   useLiveTopics([`team:${eventId}`], () => void reload());
 
   /** Runs an action, shows its error (or `ok`), then re-reads. */
-  function run(action: () => Result, ok?: string | ((r: Awaited<Result>) => string | undefined)) {
+  function run(action: () => Result, ok?: string | ((r: Awaited<Result>) => string | undefined), lost?: string) {
     setMessage(null);
     start(async () => {
-      const result = await action();
+      const result = await attempt(action, lost);
       if (result.error) setMessage({ tone: "bad", text: result.error });
       else {
         const text = typeof ok === "function" ? ok(result) : ok;
@@ -94,10 +95,10 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
     }
     setMessage(null);
     start(async () => {
-      let result = await moveTeamMember(eventId, userId, teamId);
+      let result = await attempt(() => moveTeamMember(eventId, userId, teamId));
       // It filled up since this page last updated: ask now.
       if (result.full && target) {
-        result = window.confirm(`${result.error ?? `${target.name} is full`}. Move anyway?`) ? await moveTeamMember(eventId, userId, teamId, true) : {};
+        result = window.confirm(`${result.error ?? `${target.name} is full`}. Move anyway?`) ? await attempt(() => moveTeamMember(eventId, userId, teamId, true)) : {};
       }
       if (result.error) setMessage({ tone: "bad", text: result.error });
       await reload();
@@ -116,7 +117,8 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
       <SectionIntro about="teams" summary="Split everyone checked in into even teams.">
         Split everyone checked in into random, even teams (sizes differ by at most 1, unless a team has a size limit). Each
         team can have its own private server link: members see only their own team, its link and their teammates, on Play
-        and Check In. While the event is live, members can also pick or switch teams on the event page, unless teams are locked.
+        and Check In. While the event is live, members can also pick or switch teams on the event page, until you
+        draw teams: that locks them.
       </SectionIntro>
 
       <div className={`${card} space-y-5 p-5 sm:p-6`}>
@@ -150,7 +152,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
                 </select>
               </div>
               {assigned === 0 ? (
-                <button type="button" disabled={pending || settings.locked} onClick={() => run(() => shuffleTeams(eventId), "Teams assigned.")} className={button()}>
+                <button type="button" disabled={pending || settings.locked} onClick={() => run(() => shuffleTeams(eventId), "Teams assigned and locked.", CHECK_FIRST)} className={button()}>
                   <Shuffle aria-hidden="true" />
                   Randomly assign
                 </button>
@@ -159,7 +161,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
                   type="button"
                   disabled={pending || settings.locked}
                   onClick={() => {
-                    if (window.confirm("Reshuffle everyone into new random teams? Everyone's team can change.")) run(() => shuffleTeams(eventId), "Teams reshuffled.");
+                    if (window.confirm("Reshuffle everyone into new random teams? Everyone's team can change.")) run(() => shuffleTeams(eventId), "Teams reshuffled and locked.", CHECK_FIRST);
                   }}
                   className={button({ variant: "secondary" })}
                 >
@@ -188,13 +190,12 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
               )}
               <button
                 type="button"
-                aria-pressed={settings.locked}
                 disabled={pending}
                 onClick={() => run(() => updateTeamSettings(eventId, { locked: !settings.locked }), settings.locked ? "Teams unlocked." : "Teams locked.")}
                 className={button({ variant: settings.locked ? "primary" : "secondary" })}
               >
-                {settings.locked ? <Lock aria-hidden="true" /> : <LockOpen aria-hidden="true" />}
-                {settings.locked ? "Teams locked" : "Lock teams"}
+                {settings.locked ? <LockOpen aria-hidden="true" /> : <Lock aria-hidden="true" />}
+                {settings.locked ? "Unlock teams" : "Lock teams"}
               </button>
               <Link href={`/officer/events/${eventId}/teams`} className={button({ variant: "secondary" })}>
                 <MonitorPlay aria-hidden="true" />
@@ -219,7 +220,15 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
               />
             </div>
 
-            {settings.locked && <p className="text-sm text-fg-2">Locked: no reshuffles or team count changes, and members can&apos;t pick, switch or leave. You can still rename, set links, move people and place newcomers.</p>}
+            {settings.locked && (
+              <p className="flex items-start gap-2 text-sm text-fg-2">
+                <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-maize" />
+                <span>
+                  <strong className="font-semibold text-fg">Teams are locked.</strong> Members can&apos;t pick, switch or leave. Unlock to
+                  reshuffle or change the number of teams. You can still rename, set links, move people and place newcomers.
+                </span>
+              </p>
+            )}
 
             <div aria-live="polite" className="min-h-5">
               {message && (
@@ -589,9 +598,9 @@ function AddToTeam({ eventId, eventTitle, teams, onDone }: { eventId: string; ev
     if (q.length < 2) return;
     const timer = setTimeout(() => {
       startSearch(async () => {
-        const res = await searchMembersForAttendance(eventId, q);
-        setMatches(res.matches);
-        setSearched(q);
+        const res = await attempt(() => searchMembersForAttendance(eventId, q));
+        setMatches(res.matches ?? []);
+        if (!res.error) setSearched(q);
         if (res.error) setMessage({ tone: "bad", text: res.error });
       });
     }, 250);
@@ -669,9 +678,9 @@ function AddToTeam({ eventId, eventTitle, teams, onDone }: { eventId: string; ev
                     if (!window.confirm(fullTeamQuestion(team))) return;
                     override = true;
                   }
-                  let res = await ownerAddToTeam(eventId, picked.id, team.id, override);
+                  let res = await attempt(() => ownerAddToTeam(eventId, picked.id, team.id, override));
                   if (res.full && window.confirm(`${res.error ?? `${team.name} is full`}. Move anyway?`)) {
-                    res = await ownerAddToTeam(eventId, picked.id, team.id, true);
+                    res = await attempt(() => ownerAddToTeam(eventId, picked.id, team.id, true));
                   }
                   if (res.error) return setMessage({ tone: "bad", text: res.error });
                   setMessage({ tone: "ok", text: `Added ${picked.short} to ${teamLabel(team.name)}.` });

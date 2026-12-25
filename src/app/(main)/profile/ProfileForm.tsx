@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/Alert";
 import { submitKeepingFields } from "@/lib/form-submit";
 import { Avatar } from "@/components/ui/Avatar";
 import { button, card, field, label } from "@/components/ui/styles";
+import { attemptForm, connectionMessage } from "@/lib/attempt";
 import { NICKNAME_MAX } from "@/lib/names";
 import { previewRobloxUser, type ProfileFormState, type RobloxPreview, saveProfile } from "./actions";
 
@@ -28,7 +29,7 @@ export function ProfileForm({
   nickname: string | null;
   robloxUsername: string | null;
 }) {
-  const [state, action, pending] = useActionState<ProfileFormState, FormData>(saveProfile, {});
+  const [state, action, pending] = useActionState<ProfileFormState, FormData>(attemptForm(saveProfile), {});
   const formRef = useRef<HTMLFormElement>(null);
   const [roblox, setRoblox] = useState(robloxUsername ?? "");
   // The username the member has confirmed ("Yes, that's me" or "Save anyway"),
@@ -63,7 +64,7 @@ export function ProfileForm({
         e.preventDefault();
         const value = norm(roblox);
         startCheck(async () => {
-          const result = await previewRobloxUser(value);
+          const result = await previewRobloxUser(value).catch((e): RobloxPreview => ({ status: "unavailable", message: connectionMessage(e) }));
           setPreview({ for: value, result });
         });
       }}

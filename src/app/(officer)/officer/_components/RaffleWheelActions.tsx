@@ -3,6 +3,7 @@
 import { Pencil, Trash2 } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 import { button, field } from "@/components/ui/styles";
+import { attempt } from "@/lib/attempt";
 import { WHEEL_NAME_MAX } from "@/lib/raffle";
 import { useFocusBack } from "@/lib/use-focus-back";
 import { deleteRaffleWheel, renameRaffleWheel } from "../actions";
@@ -18,7 +19,7 @@ export function RaffleWheelActions({ wheelId, name }: { wheelId: string; name: s
   function run(action: () => Promise<{ error?: string }>, done?: () => void) {
     setError(null);
     start(async () => {
-      const res = await action();
+      const res = await attempt(action);
       if (res.error) setError(res.error);
       else done?.();
     });

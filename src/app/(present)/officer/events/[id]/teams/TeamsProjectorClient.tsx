@@ -1,14 +1,15 @@
 "use client";
 
-import { Shuffle, Swords } from "lucide-react";
+import { LockOpen, Shuffle, Swords } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { button } from "@/components/ui/styles";
+import { attempt, CHECK_FIRST } from "@/lib/attempt";
 import { shortName } from "@/lib/names";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { assignmentOf, fitNames, gridColumns, isReshuffle, parseOverview, teamLabel, textOn, type Team, type TeamsOverview } from "@/lib/teams";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
-import { shuffleTeams } from "@/app/(officer)/officer/actions";
+import { shuffleTeams, updateTeamSettings } from "@/app/(officer)/officer/actions";
 
 const GAP = 12;
 const REVEAL_MS = 1100;
@@ -82,6 +83,15 @@ export function TeamsProjectorClient({ eventId, eventTitle, initial }: { eventId
     };
   }, []);
 
+  const run = (action: () => Promise<{ error?: string }>, lost?: string) => {
+    setError(null);
+    start(async () => {
+      const r = await attempt(action, lost);
+      if (r.error) setError(r.error);
+      await reload();
+    });
+  };
+
   const { teams, settings } = overview;
   const total = teams.reduce((n, t) => n + t.members.length, 0);
   const [gridRef, area] = useSize<HTMLDivElement>();
@@ -92,27 +102,35 @@ export function TeamsProjectorClient({ eventId, eventTitle, initial }: { eventId
     <ProjectorShell
       exitHref={`/officer/events/${eventId}?tab=teams`}
       actions={
-        teams.length > 1 && (
+        teams.length > 1 &&
+        (settings.locked ? (
+          // A draw locks the teams: unlock to draw again.
+          <button
+            type="button"
+            aria-label="Unlock teams"
+            title="Unlock teams (to reshuffle)"
+            disabled={pending}
+            onClick={() => run(() => updateTeamSettings(eventId, { locked: false }))}
+            className={button({ variant: "secondary", size: "sm" })}
+          >
+            <LockOpen aria-hidden="true" />
+            <span className="hidden sm:inline">Unlock teams</span>
+          </button>
+        ) : (
           <button
             type="button"
             aria-label="Reshuffle"
-            disabled={pending || settings.locked}
-            title={settings.locked ? "Teams are locked" : "Reshuffle"}
+            disabled={pending}
+            title="Reshuffle"
             onClick={() => {
-              if (!window.confirm("Reshuffle everyone into new random teams?")) return;
-              setError(null);
-              start(async () => {
-                const r = await shuffleTeams(eventId);
-                if (r.error) setError(r.error);
-                await reload();
-              });
+              if (window.confirm("Reshuffle everyone into new random teams?")) run(() => shuffleTeams(eventId), CHECK_FIRST);
             }}
             className={button({ variant: "secondary", size: "sm" })}
           >
             <Shuffle aria-hidden="true" />
             <span className="hidden sm:inline">Reshuffle</span>
           </button>
-        )
+        ))
       }
     >
       <div className="mt-1 flex shrink-0 items-end justify-between gap-3 sm:mt-4">

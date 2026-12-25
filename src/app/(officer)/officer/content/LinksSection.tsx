@@ -5,11 +5,12 @@ import { useActionState } from "react";
 import { ClubLinkButtons, ClubLinkIcons } from "@/components/ui/ClubLinkButtons";
 import { button, field, label } from "@/components/ui/styles";
 import { type CommunityLink, type LastEdit, LIMITS, cleanText, normalizeHttpsUrl, normalizeLinks } from "@/lib/site-content";
+import { attemptForm } from "@/lib/attempt";
 import { type LinksState, saveLinks } from "./actions";
 import { PreviewLabel, RowControls, SectionCard, useKeyedList } from "./Shared";
 
 export function LinksSection({ links, edit }: { links: CommunityLink[]; edit: LastEdit }) {
-  const [state, action, pending] = useActionState<LinksState, FormData>(saveLinks, {});
+  const [state, action, pending] = useActionState<LinksState, FormData>(attemptForm(saveLinks), {});
   return (
     <LinksForm
       key={state.version ?? 0}

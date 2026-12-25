@@ -3,6 +3,7 @@
 import { Trash2 } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { button } from "@/components/ui/styles";
+import { attempt } from "@/lib/attempt";
 import type { MemberRow } from "@/lib/types";
 import { deleteMemberAccount } from "../actions";
 
@@ -68,7 +69,7 @@ export function DeleteAccountDialog({ member, onClose }: { member: MemberRow; on
           onClick={() => {
             setError(null);
             start(async () => {
-              const res = await deleteMemberAccount(member.id);
+              const res = await attempt(() => deleteMemberAccount(member.id));
               if (res.error) return setError(res.error);
               onClose(true);
             });

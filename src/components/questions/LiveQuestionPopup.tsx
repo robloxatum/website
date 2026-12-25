@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useTr
 import { button, field } from "@/components/ui/styles";
 import { answerQuestion } from "@/app/(main)/checkin/actions";
 import { PollCard } from "@/components/polls/PollCard";
+import { attempt } from "@/lib/attempt";
 import type { OpenPoll } from "@/lib/live-polls";
 import { ANSWER_MAX, counter, type OpenQuestion } from "@/lib/live-questions";
 import { dropOldPicks, quizAnswerSeen, wasQuizAnswerSeen } from "@/lib/quiz-picks";
@@ -203,7 +204,7 @@ function QuestionCard({
             e.preventDefault();
             setError(null);
             start(async () => {
-              const res = await answerQuestion(question.question_id, text);
+              const res = await attempt(() => answerQuestion(question.question_id, text));
               if (res.ok || res.already) return onSent();
               setError(res.error ?? "Couldn't send your answer. Please try again.");
               if (res.closed) onGone();

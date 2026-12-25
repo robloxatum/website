@@ -1,13 +1,16 @@
 "use client";
 
-import { BarChart3, Eye, MonitorPlay, Play, Plus, Presentation, Square, Trash2, X } from "lucide-react";
+import { BarChart3, Eye, MonitorPlay, Play, Plus, Presentation, Square, Trash2, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useActionState, useCallback, useId, useState, useTransition } from "react";
 import { PollResults } from "@/components/polls/PollResults";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { button, card, field, label } from "@/components/ui/styles";
+import { attempt, CHECK_FIRST } from "@/lib/attempt";
 import {
   kindLabel,
   POLL_COLUMNS,
+  POLL_MIN_VOTERS,
   POLL_KINDS,
   POLL_OPTION_MAX,
   POLL_OPTIONS_MAX,
@@ -19,6 +22,7 @@ import {
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import { createPoll, pollAction, setPollLiveResults, type PollFormState } from "../actions";
+import { useLiveCount } from "./EventConsole";
 import { SectionIntro } from "./SectionIntro";
 import type { EventPollRow } from "../data";
 
@@ -83,9 +87,10 @@ export function LivePollsPanel({ eventId, initial }: { eventId: string; initial:
 
 function CreatePollForm({ eventId, onCreated }: { eventId: string; onCreated: () => Promise<void> }) {
   const [state, action, pending] = useActionState<PollFormState, FormData>(async (prev, formData) => {
-    const res = await createPoll(eventId, prev, formData);
+    const res = await attempt(() => createPoll(eventId, prev, formData), CHECK_FIRST);
     if (res.created) await onCreated();
-    return res;
+    // Keep the form (its key, and so what's typed) unless a poll was created.
+    return { ...prev, error: undefined, ...res };
   }, {});
   // Reset after each poll is created (a new key mounts a fresh form).
   return <PollFields key={state.created ?? 0} state={state} action={action} pending={pending} />;
@@ -254,22 +259,33 @@ const STATUS: Record<EventPollRow["status"], { text: string; className: string }
 function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; poll: EventPollRow; otherOpen: boolean; onChanged: () => Promise<void> }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const run = (what: "open" | "close" | "reveal") => {
+  // Which question is up: "open" (results live?) or "close" (there are votes).
+  const [asking, setAsking] = useState<"open" | "close" | null>(null);
+  const act = (action: () => Promise<{ error?: string }>) => {
     setError(null);
     start(async () => {
-      const res = await pollAction(poll.id, what);
-      if (res.error) setError(res.error);
-      else await onChanged();
+      const res = await attempt(action);
+      if (res.error) return setError(res.error);
+      setAsking(null);
+      await onChanged();
     });
   };
-  const toggleLive = () => {
+  const run = (what: "close" | "reveal") => act(() => pollAction(poll.id, what));
+  const openWith = (live: boolean) =>
+    act(async () => {
+      const set = live === poll.live_results ? {} : await setPollLiveResults(poll.id, live);
+      return set.error ? set : pollAction(poll.id, "open");
+    });
+  const ask = (what: "open" | "close") => {
     setError(null);
-    start(async () => {
-      const res = await setPollLiveResults(poll.id, !poll.live_results);
-      if (res.error) setError(res.error);
-      else await onChanged();
-    });
+    setAsking(what);
   };
+  const cancel = () => {
+    if (pending) return;
+    setError(null);
+    setAsking(null);
+  };
+  const toggleLive = () => act(() => setPollLiveResults(poll.id, !poll.live_results));
   const voters = poll.results[0]?.voters ?? 0;
   const status = STATUS[poll.status];
   const revealed = !!poll.revealed_at;
@@ -330,7 +346,7 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
 
       <div className="flex flex-wrap items-center gap-2 border-t border-line/50 px-5 py-3 empty:hidden">
         {canOpen && (
-          <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending || otherOpen} onClick={() => run("open")} className={button({ size: "sm" })}>
+          <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending || otherOpen} onClick={() => ask("open")} className={button({ size: "sm" })}>
             <Play aria-hidden="true" />
             {poll.status === "draft" ? "Open" : "Re-open"}
           </button>
@@ -342,7 +358,7 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
           </button>
         )}
         {poll.status === "open" && (
-          <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending} onClick={() => run("close")} className={button({ variant: "danger", size: "sm" })}>
+          <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending} onClick={() => (voters > 0 ? ask("close") : run("close"))} className={button({ variant: "danger", size: "sm" })}>
             <Square aria-hidden="true" />
             Close
           </button>
@@ -351,13 +367,85 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
         {poll.kind === "quiz" && poll.status === "closed" && !revealed && (
           <span className="text-xs text-fg-3">Reveal the answer to tell voters&apos; phones Correct! or Not quite.</span>
         )}
-        {error && (
+        {error && !asking && (
           <span role="alert" className="text-xs font-semibold text-bad">
             {error}
           </span>
         )}
       </div>
+      <OpenPollDialog poll={poll} open={asking === "open"} pending={pending} error={error} onCancel={cancel} onOpen={openWith} />
+      <ClosePollDialog poll={poll} voters={voters} open={asking === "close"} pending={pending} error={error} onCancel={cancel} onClose={() => run("close")} />
     </article>
+  );
+}
+
+/** Before opening: results live or after voting, and a warning if too few people are here to see any. */
+function OpenPollDialog({ poll, open, pending, error, onCancel, onOpen }: { poll: EventPollRow; open: boolean; pending: boolean; error: string | null; onCancel: () => void; onOpen: (live: boolean) => void }) {
+  const here = useLiveCount();
+  return (
+    <ConfirmDialog
+      open={open}
+      title="Show results live?"
+      onCancel={onCancel}
+      error={error}
+      actions={
+        <div className="grid w-full grid-cols-2 gap-2">
+          <button type="button" disabled={pending} onClick={() => onOpen(false)} className={button({ variant: poll.live_results ? "secondary" : "primary" })}>
+            After voting
+          </button>
+          <button type="button" disabled={pending} onClick={() => onOpen(true)} className={button({ variant: poll.live_results ? "primary" : "secondary" })}>
+            Show live
+          </button>
+          <button type="button" onClick={onCancel} disabled={pending} className={button({ variant: "ghost", className: "col-span-2" })}>
+            Cancel
+          </button>
+        </div>
+      }
+    >
+      <p>
+        Live: bars move while people vote, and voters are told. After voting: results show once you close the poll. You can&apos;t
+        turn live on later.
+      </p>
+      <p className="rounded-xl border border-line/60 bg-bg-2 px-3 py-2 break-words text-fg">{poll.question}</p>
+      {here < POLL_MIN_VOTERS && (
+        <p className="flex items-start gap-2 rounded-xl border border-maize/50 bg-maize/10 px-3 py-2 text-fg">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-maize" />
+          <span>
+            {here === 0 ? "Nobody is" : here === 1 ? "Only 1 person is" : `Only ${here} people are`} checked in. Results stay hidden until {POLL_MIN_VOTERS} people
+            vote, so votes stay anonymous.
+          </span>
+        </p>
+      )}
+    </ConfirmDialog>
+  );
+}
+
+/** Closing with votes in: it can't be opened again, so ask. */
+function ClosePollDialog({ poll, voters, open, pending, error, onCancel, onClose }: { poll: EventPollRow; voters: number; open: boolean; pending: boolean; error: string | null; onCancel: () => void; onClose: () => void }) {
+  return (
+    <ConfirmDialog
+      open={open}
+      title={`Close this poll with ${voters === 1 ? "1 vote" : `${voters} votes`}?`}
+      onCancel={onCancel}
+      error={error}
+      actions={
+        <>
+          <button type="button" onClick={onCancel} disabled={pending} className={button({ variant: "secondary" })}>
+            Keep it open
+          </button>
+          <button type="button" disabled={pending} onClick={onClose} className={button({ variant: "danger" })}>
+            <Square aria-hidden="true" />
+            {pending ? "Closing…" : "Close poll"}
+          </button>
+        </>
+      }
+    >
+      <p>
+        Voting stops, and it can&apos;t be opened again.
+        {voters < POLL_MIN_VOTERS && ` Its results stay hidden: that takes ${POLL_MIN_VOTERS} voters.`}
+      </p>
+      <p className="rounded-xl border border-line/60 bg-bg-2 px-3 py-2 break-words text-fg">{poll.question}</p>
+    </ConfirmDialog>
   );
 }
 
@@ -366,22 +454,7 @@ function DeletePoll({ poll, onDeleted }: { poll: EventPollRow; onDeleted: () => 
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const id = useId();
   const voters = poll.results[0]?.voters ?? 0;
-
-  useEffect(() => {
-    const d = dialog.current;
-    if (!d) return;
-    if (confirming && !d.open) d.showModal();
-    if (!confirming && d.open) d.close();
-  }, [confirming]);
-  // Next keeps visited pages mounted but hidden: never leave a hidden modal open.
-  useLayoutEffect(() => {
-    const d = dialog.current;
-    return () => d?.close();
-  }, []);
-
   const cancel = () => {
     if (!pending) setConfirming(false);
   };
@@ -400,55 +473,39 @@ function DeletePoll({ poll, onDeleted }: { poll: EventPollRow; onDeleted: () => 
         <Trash2 aria-hidden="true" />
         Delete
       </button>
-      <dialog
-        ref={dialog}
-        aria-labelledby={`${id}-title`}
-        aria-describedby={`${id}-body`}
-        onCancel={(e) => {
-          e.preventDefault();
-          cancel();
-        }}
-        className="m-auto w-[min(92vw,28rem)] rounded-2xl border border-line bg-surface p-5 text-fg shadow-lift backdrop:bg-black/70 sm:p-6"
-      >
-        {confirming && (
+      <ConfirmDialog
+        open={confirming}
+        title={<>Delete this poll and its {voters === 1 ? "1 vote" : `${voters} votes`}?</>}
+        onCancel={cancel}
+        error={error}
+        actions={
           <>
-            <h3 id={`${id}-title`} className="text-lg text-fg">
-              Delete this poll and its {voters === 1 ? "1 vote" : `${voters} votes`}?
-            </h3>
-            <p id={`${id}-body`} className="mt-1 text-sm text-fg-2">
-              This can&apos;t be undone.
-            </p>
-            <p className="mt-3 rounded-xl border border-line/60 bg-bg-2 px-3 py-2 text-sm break-words text-fg">{poll.question}</p>
-            <div className="mt-5 flex flex-wrap justify-end gap-2">
-              <button type="button" onClick={cancel} disabled={pending} className={button({ variant: "secondary" })}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => {
-                  setError(null);
-                  start(async () => {
-                    const res = await pollAction(poll.id, "delete");
-                    if (res.error) return setError(res.error);
-                    setConfirming(false);
-                    await onDeleted();
-                  });
-                }}
-                className={button({ variant: "danger" })}
-              >
-                <Trash2 aria-hidden="true" />
-                {pending ? "Deleting…" : "Delete"}
-              </button>
-            </div>
-            {error && (
-              <p role="alert" className="mt-3 text-sm font-semibold text-bad">
-                {error}
-              </p>
-            )}
+            <button type="button" onClick={cancel} disabled={pending} className={button({ variant: "secondary" })}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                setError(null);
+                start(async () => {
+                  const res = await attempt(() => pollAction(poll.id, "delete"));
+                  if (res.error) return setError(res.error);
+                  setConfirming(false);
+                  await onDeleted();
+                });
+              }}
+              className={button({ variant: "danger" })}
+            >
+              <Trash2 aria-hidden="true" />
+              {pending ? "Deleting…" : "Delete"}
+            </button>
           </>
-        )}
-      </dialog>
+        }
+      >
+        <p>This can&apos;t be undone.</p>
+        <p className="rounded-xl border border-line/60 bg-bg-2 px-3 py-2 break-words text-fg">{poll.question}</p>
+      </ConfirmDialog>
     </>
   );
 }

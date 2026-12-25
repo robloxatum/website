@@ -13,13 +13,14 @@ import {
   normalizeFaq,
   normalizeWhatWeDo,
 } from "@/lib/site-content";
+import { attemptForm } from "@/lib/attempt";
 import { type JoinState, saveJoinContent } from "./actions";
 import { PreviewLabel, RowControls, SectionCard, useKeyedList } from "./Shared";
 
 type Content = { faq: FaqItem[]; whatWeDo: WhatWeDoItem[] };
 
 export function JoinSection({ content, edit }: { content: Content; edit: LastEdit }) {
-  const [state, action, pending] = useActionState<JoinState, FormData>(saveJoinContent, {});
+  const [state, action, pending] = useActionState<JoinState, FormData>(attemptForm(saveJoinContent), {});
   return (
     <JoinForm
       key={state.version ?? 0}

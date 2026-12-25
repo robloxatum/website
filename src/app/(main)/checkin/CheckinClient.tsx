@@ -1,11 +1,12 @@
 "use client";
 
-import { QrCode, ScanLine } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { QrCode, RotateCcw, ScanLine, WifiOff } from "lucide-react";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { CodeInput } from "@/components/checkin/CodeInput";
 import { ResultScreen } from "@/components/checkin/ResultScreen";
 import { button, card } from "@/components/ui/styles";
+import { connectionMessage } from "@/lib/attempt";
 import { CODE_PATTERN } from "@/lib/checkin-state";
 import { CHECKED_IN_EVENT } from "@/lib/teams";
 import type { CheckinResult } from "@/lib/types";
@@ -15,6 +16,8 @@ export function CheckinClient({ initialCode, firstName }: { initialCode: string;
   const router = useRouter();
   const [code, setCode] = useState(initialCode);
   const [result, setResult] = useState<CheckinResult | null>(null);
+  // The check-in never got an answer: say so here, with the code still in the box.
+  const [problem, setProblem] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   // The code we already auto-submitted from the URL, so it isn't sent twice.
   const autoSubmitted = useRef<string | null>(null);
@@ -26,6 +29,7 @@ export function CheckinClient({ initialCode, firstName }: { initialCode: string;
   useLayoutEffect(() => {
     return () => {
       setResult(null);
+      setProblem(null);
       setCode("");
       // Don't clear autoSubmitted here: React Strict Mode runs this cleanup
       // right after mount in dev, which would submit the QR code twice. It is
@@ -34,8 +38,16 @@ export function CheckinClient({ initialCode, firstName }: { initialCode: string;
   }, []);
 
   function submit(value: string) {
+    setProblem(null);
     startTransition(async () => {
-      const res = await checkIn(value);
+      let res: CheckinResult;
+      try {
+        res = await checkIn(value);
+      } catch (e) {
+        unstable_rethrow(e);
+        return setProblem(connectionMessage(e));
+      }
+      if (res.status === "error") return setProblem("Something went wrong. Try again.");
       if (res.status === "not_signed_in") {
         router.push(`/login?next=${encodeURIComponent(`/checkin?code=${value}`)}`);
         return;
@@ -63,6 +75,7 @@ export function CheckinClient({ initialCode, firstName }: { initialCode: string;
   function onChange(raw: string) {
     const next = raw.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 5);
     setCode(next);
+    setProblem(null);
     if (CODE_PATTERN.test(next) && !pending) submit(next);
   }
 
@@ -71,6 +84,11 @@ export function CheckinClient({ initialCode, firstName }: { initialCode: string;
       <ResultScreen
         result={result}
         firstName={firstName}
+        code={code}
+        onAgain={() => {
+          setResult(null);
+          submit(code);
+        }}
         onRetry={() => {
           setResult(null);
           setCode("");
@@ -114,9 +132,15 @@ export function CheckinClient({ initialCode, firstName }: { initialCode: string;
             ? "Codes never use the letters I or O. Check the screen again."
             : "It's on the screen at the front of the room."}
         </p>
+        {problem && (
+          <p role="alert" className="flex items-center justify-center gap-2 text-center font-semibold text-bad">
+            <WifiOff aria-hidden="true" className="size-5 shrink-0" />
+            {problem}
+          </p>
+        )}
         <button type="submit" disabled={pending || !CODE_PATTERN.test(code)} className={button({ size: "lg", full: true })}>
-          <QrCode aria-hidden="true" />
-          {pending ? (autoChecking ? "Checking you in…" : "Checking…") : "Check In"}
+          {problem ? <RotateCcw aria-hidden="true" /> : <QrCode aria-hidden="true" />}
+          {pending ? (autoChecking ? "Checking you in…" : "Checking…") : problem ? "Try again" : "Check In"}
         </button>
       </form>
     </div>

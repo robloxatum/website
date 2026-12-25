@@ -6,6 +6,7 @@ import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { getProfile } from "@/lib/auth";
 import { CATEGORY_KEYS } from "@/lib/categories";
+import { canExtend, extendedEnd } from "@/lib/event-times";
 import { isUuid } from "@/lib/events";
 import { normalizeLink, normalizeMessage } from "@/lib/announcement";
 import { GAME_SERVERS_MAX, defaultServerLabel, moveId, normalizeGameLabel, normalizeGameLink, sortServers } from "@/lib/game-links";
@@ -176,7 +177,8 @@ export async function setEventState(eventId: string, state: EventState): Promise
   return {};
 }
 
-export type CheckinFlags = { checkin_open: boolean; checkin_reopened: boolean; ends_at: string };
+export type CheckinFlags = { checkin_open: boolean; checkin_reopened: boolean; checkin_reopened_until: string | null; ends_at: string };
+const CHECKIN_FLAGS = "checkin_open, checkin_reopened, checkin_reopened_until, ends_at";
 
 export async function setCheckinOpen(
   eventId: string,
@@ -189,11 +191,41 @@ export async function setCheckinOpen(
   if (error) return { error: "Couldn't change check-in. Please try again." };
   const { data } = await supabase
     .from("events")
-    .select("checkin_open, checkin_reopened, ends_at")
+    .select(CHECKIN_FLAGS)
     .eq("id", eventId)
     .single<CheckinFlags>();
   refresh();
   return { flags: data ?? undefined };
+}
+
+/**
+ * "Extend 30 min": the event ends 30 minutes later (or 30 minutes from now, if
+ * it already ended). `endsAt` is the end the officer sees: a second tap, or
+ * another officer's, doesn't add 30 more.
+ */
+export async function extendEvent(eventId: string, endsAt: string): Promise<{ flags?: CheckinFlags; error?: string }> {
+  await requireOfficerAction();
+  if (!isUuid(eventId) || Number.isNaN(Date.parse(endsAt))) return { error: "Unknown event." };
+  if (!canExtend(endsAt)) return { error: "Change the end time in Details instead." };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("events")
+    // Open check-in now simply follows the new end time.
+    .update({ ends_at: extendedEnd(endsAt), checkin_reopened: false, checkin_reopened_until: null })
+    .eq("id", eventId)
+    .eq("ends_at", endsAt)
+    .eq("state", "active")
+    .select(CHECKIN_FLAGS)
+    .maybeSingle<CheckinFlags>();
+  if (error) return { error: "Couldn't extend the event. Please try again." };
+  if (!data) {
+    const { data: now } = await supabase.from("events").select(CHECKIN_FLAGS).eq("id", eventId).maybeSingle<CheckinFlags>();
+    return { flags: now ?? undefined, error: "The end time was already changed. Check it before extending again." };
+  }
+  updateTag("events");
+  revalidatePath(`/events/${eventId}`);
+  refresh();
+  return { flags: data };
 }
 
 export async function regenerateCode(eventId: string): Promise<{ error?: string }> {
@@ -485,13 +517,17 @@ export async function saveAnnouncement(_prev: AnnouncementFormState, formData: F
     if (new Date(hideAfter).getTime() <= Date.now()) return { error: "“Hide after” must be in the future." };
   }
 
-  // One announcement at a time: replace it. A new row (new id) means visitors
-  // who dismissed the old one see this one.
-  const { error: delError } = await supabase.from("announcements").delete().not("id", "is", null);
-  if (delError) return { error: "Couldn't publish the announcement. Please try again." };
-  const { error } = await supabase
+  // One announcement at a time: replace it in one step, so the old one is only
+  // gone once the new one is saved. A new id means visitors who dismissed the
+  // old one see this one.
+  const values = { message: message.message, link: link.link, style, hide_after: hideAfter };
+  const { data: replaced, error: replaceError } = await supabase
     .from("announcements")
-    .insert({ message: message.message, link: link.link, style, hide_after: hideAfter });
+    .update({ ...values, id: crypto.randomUUID(), created_at: new Date().toISOString() })
+    .not("id", "is", null)
+    .select("id");
+  if (replaceError) return { error: "Couldn't publish the announcement. The current one is still up. Please try again." };
+  const { error } = replaced.length ? { error: null } : await supabase.from("announcements").insert(values);
   if (error) return { error: "Couldn't publish the announcement. Please try again." };
   updateTag("announcement");
   return { published: true };
@@ -820,7 +856,7 @@ export async function updateTeamSettings(
   return error ? { error: teamError(error, "Couldn't change the team settings.") } : {};
 }
 
-/** Randomly assign / Reshuffle (server-side randomness; refused while locked). */
+/** Randomly assign / Reshuffle (server-side randomness; refused while locked). Locks the teams. */
 export async function shuffleTeams(eventId: string): TeamResult {
   await requireOfficerAction();
   if (!isUuid(eventId)) return { error: "Unknown event." };

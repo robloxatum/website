@@ -2,7 +2,9 @@
 
 import { ChevronDown, Lock, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { button, card } from "@/components/ui/styles";
+import { connectionMessage } from "@/lib/attempt";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { joinError, parseTeamsToJoin, teamLabel, type MyTeam, type TeamsToJoin, type TeamToJoin } from "@/lib/teams";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
@@ -44,14 +46,17 @@ export function EventTeam({ eventId, children }: { eventId: string; children: Re
   function change(team: TeamToJoin | null) {
     setMessage(null);
     start(async () => {
-      const supabase = await loadClient();
-      const { error } = await supabase.rpc("join_event_team", { p_event_id: eventId, p_team_id: team?.id ?? null });
+      let problem: string | null = null;
+      try {
+        const supabase = await loadClient();
+        const { error } = await supabase.rpc("join_event_team", { p_event_id: eventId, p_team_id: team?.id ?? null });
+        // No code: the request never got an answer.
+        if (error) problem = error.code ? joinError(error.hint) : "No connection. Try again.";
+      } catch (e) {
+        problem = connectionMessage(e);
+      }
       await reload();
-      setMessage(
-        error
-          ? { bad: true, text: joinError(error.hint) }
-          : { bad: false, text: team ? `You're on ${teamLabel(team.name)}.` : "You left your team." },
-      );
+      setMessage(problem ? { bad: true, text: problem } : { bad: false, text: team ? `You're on ${teamLabel(team.name)}.` : "You left your team." });
     });
   }
 
@@ -71,6 +76,7 @@ export function EventTeam({ eventId, children }: { eventId: string; children: Re
 
 function Picker({ data, pending, onPick }: { data: TeamsToJoin; pending: boolean; onPick: (team: TeamToJoin | null) => void }) {
   const on = data.team_id;
+  const [leaving, setLeaving] = useState(false);
   if (data.blocked === "ended" || data.blocked === "officers_out") return null;
   if (data.blocked) {
     return (
@@ -107,10 +113,34 @@ function Picker({ data, pending, onPick }: { data: TeamsToJoin; pending: boolean
         ))}
       </ul>
       {on && (
-        <button type="button" disabled={pending} onClick={() => onPick(null)} className={button({ variant: "ghost", size: "sm", className: "mt-2" })}>
+        <button type="button" disabled={pending} onClick={() => setLeaving(true)} className={button({ variant: "ghost", size: "sm", className: "mt-2" })}>
           Leave my team
         </button>
       )}
+      <ConfirmDialog
+        open={leaving}
+        title={`Leave ${teamLabel(data.teams.find((t) => t.id === on)?.name ?? "your team")}?`}
+        onCancel={() => setLeaving(false)}
+        actions={
+          <>
+            <button type="button" onClick={() => setLeaving(false)} className={button({ variant: "secondary" })}>
+              Stay
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLeaving(false);
+                onPick(null);
+              }}
+              className={button({ variant: "danger" })}
+            >
+              Leave team
+            </button>
+          </>
+        }
+      >
+        <p>Someone else can take your spot, and you won&apos;t see your team&apos;s server link.</p>
+      </ConfirmDialog>
     </>
   );
 

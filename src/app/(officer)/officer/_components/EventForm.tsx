@@ -1,9 +1,11 @@
 "use client";
 
-import { useActionState, useRef, useTransition } from "react";
+import { TriangleAlert } from "lucide-react";
+import { useActionState, useRef, useState, useTransition } from "react";
 import { submitKeepingFields } from "@/lib/form-submit";
 import { Alert } from "@/components/ui/Alert";
 import { button, card, field, label } from "@/components/ui/styles";
+import { attemptForm, CHECK_FIRST } from "@/lib/attempt";
 import { CATEGORIES, CATEGORY_KEYS } from "@/lib/categories";
 import {
   COVER_TYPES,
@@ -16,6 +18,8 @@ import {
   type Flyer,
   flyerFileError,
 } from "@/lib/flyers";
+import { eventTimeWarning } from "@/lib/event-times";
+import { fromClubInputValue } from "@/lib/time";
 import { stripImageMetadata, sniffImageType } from "@/lib/strip-metadata";
 import { createClient } from "@/lib/supabase/client";
 import type { EventCategory } from "@/lib/types";
@@ -118,14 +122,31 @@ function plusHours(local: string, hours: number) {
   return d.toISOString().slice(0, 16);
 }
 
+const saveCarefully = attemptForm(saveWithImages, CHECK_FIRST);
+
 export function EventForm({ defaults = {} }: { defaults?: Defaults }) {
-  const [state, action, pending] = useActionState<EventFormState, FormData>(saveWithImages, {});
+  const [state, action, pending] = useActionState<EventFormState, FormData>(saveCarefully, {});
   const endsRef = useRef<HTMLInputElement>(null);
   const [, startSubmit] = useTransition();
+  const startsRef = useRef<HTMLInputElement>(null);
+  const [timeWarning, setTimeWarning] = useState<string | null>(null);
+  const checkTimes = () => {
+    const iso = (v?: string) => (v ? fromClubInputValue(v) : null);
+    const warning = eventTimeWarning(
+      { startsAt: iso(startsRef.current?.value), endsAt: iso(endsRef.current?.value) },
+      { startsAt: iso(defaults.starts_at), endsAt: iso(defaults.ends_at) },
+    );
+    setTimeWarning(warning);
+    return warning;
+  };
 
   return (
     // Keeps what was typed (and chosen images) when the save is refused.
-    <form action={action} onSubmit={(e) => submitKeepingFields(e, action, startSubmit)} className={`${card} min-w-0 space-y-5 p-5 sm:p-6`}>
+    <form action={action} onSubmit={(e) => {
+        const warning = checkTimes();
+        if (warning && !window.confirm(`${warning}\n\nSave these times anyway?`)) return e.preventDefault();
+        submitKeepingFields(e, action, startSubmit);
+      }} className={`${card} min-w-0 space-y-5 p-5 sm:p-6`}>
       {defaults.id && <input type="hidden" name="id" value={defaults.id} />}
 
       <div>
@@ -167,6 +188,7 @@ export function EventForm({ defaults = {} }: { defaults?: Defaults }) {
         <div>
           <label htmlFor="starts_at" className={label}>Starts</label>
           <input
+            ref={startsRef}
             id="starts_at"
             name="starts_at"
             type="datetime-local"
@@ -177,16 +199,25 @@ export function EventForm({ defaults = {} }: { defaults?: Defaults }) {
               if (endsRef.current && !endsRef.current.value) {
                 endsRef.current.value = plusHours(e.target.value, 2);
               }
+              checkTimes();
             }}
           />
         </div>
         <div>
           <label htmlFor="ends_at" className={label}>Ends</label>
-          <input ref={endsRef} id="ends_at" name="ends_at" type="datetime-local" required defaultValue={defaults.ends_at} className={field} />
+          <input ref={endsRef} id="ends_at" name="ends_at" type="datetime-local" required defaultValue={defaults.ends_at} onChange={checkTimes} className={field} aria-describedby="times-help" />
         </div>
       </div>
-      <p className="-mt-2 text-sm text-fg-2">
-        Ann Arbor time. Check-in closes automatically at the end time; you can reopen it.
+      <div aria-live="polite" className="empty:hidden">
+        {timeWarning && (
+          <p className="flex items-start gap-2 rounded-xl border border-maize/50 bg-maize/10 px-4 py-3 text-sm text-fg">
+            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-maize" />
+            {timeWarning}
+          </p>
+        )}
+      </div>
+      <p id="times-help" className="-mt-2 text-sm text-fg-2">
+        Ann Arbor time. Check-in closes automatically at the end time; you can extend the event or reopen check-in for an hour.
       </p>
 
       <div>
