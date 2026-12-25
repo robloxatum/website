@@ -520,3 +520,25 @@ test("push: “You're on Team …” to members who want it, never with the link
   expect(await received(d.optedOut)).toEqual([]);
   await admin.from("push_subscriptions").delete().like("endpoint", "%/e2e-team-%");
 });
+
+test("push: “Still here?” when a roll call starts, not to who left or opted out", async ({ page }: { page: Page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "push: once");
+  const event = await createEvent({ open: true, title: "Push Roll Call" });
+  const people = await Promise.all(["Wanda Wants", "Lee Left", "Otto Out"].map((fullName) => createUser({ fullName })));
+  const devices = people.map(() => device());
+  for (const [i, u] of people.entries()) {
+    expect(await checkInAs(u, event.code)).toBe("ok");
+    const { endpoint, p256dh, auth } = devices[i];
+    expect((await admin.from("push_subscriptions").insert({ user_id: u.id, endpoint, p256dh, auth, game_links: i !== 2 })).error).toBeNull();
+  }
+  await rpc("set_event_presence", { p_event_id: event.id, p_user_id: people[1].id, p_status: "left" });
+
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=teams`);
+  await page.getByRole("region", { name: "Teams" }).getByRole("button", { name: "Roll call" }).click();
+  await expect.poll(async () => (await received(devices[0])).map((r) => r.msg)).toEqual([
+    { title: "Still here?", body: "Tap “I'm here” to stay in the teams at Push Roll Call.", url: "/play", tag: `rollcall-${event.id}` },
+  ]);
+  await page.waitForTimeout(1000);
+  expect([await received(devices[1]), await received(devices[2])]).toEqual([[], []]);
+  await admin.from("push_subscriptions").delete().like("endpoint", "%/e2e-team-%");
+});

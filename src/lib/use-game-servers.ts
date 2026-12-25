@@ -93,13 +93,13 @@ export function useGameServers(eventId: string, startsAt: string, endsAt: string
       if (cancelled) return;
       const { data, error } = await supabase
         .from("event_game_servers")
-        .select(withUrl ? "id, url, label, is_full, position, created_at" : "id, is_full, position, created_at")
+        .select(withUrl ? "id, url, label, is_full, position, host, created_at" : "id, is_full, position, created_at")
         .eq("event_id", eventId)
         .returns<(Partial<GameServer> & { id: string; is_full: boolean; position: number; created_at: string })[]>();
       if (cancelled) return;
       if (error) return; // keep what we have; the poll tries again
       if (!data.length) return setState({ status: "waiting" });
-      const servers = sortServers(data).map((s) => ({ id: s.id, url: s.url ?? "", label: s.label ?? "", is_full: s.is_full, position: s.position }));
+      const servers = sortServers(data).map((s) => ({ id: s.id, url: s.url ?? "", label: s.label ?? "", is_full: s.is_full, position: s.position, host: s.host ?? null }));
       let suggestedId: string | null = null;
       if (withUrl && servers.filter((s) => !s.is_full).length >= 2) {
         if (order === undefined) {

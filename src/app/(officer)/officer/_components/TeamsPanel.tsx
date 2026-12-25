@@ -4,7 +4,7 @@ import { Check, Link2, Lock, LockOpen, MonitorPlay, Pencil, Search, Shuffle, Swo
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState, useTransition } from "react";
 import { button, card, field, label as labelStyle } from "@/components/ui/styles";
-import { GAME_LINK_MAX } from "@/lib/game-links";
+import { GAME_LINK_MAX, SERVER_HOST_MAX } from "@/lib/game-links";
 import { attempt, CHECK_FIRST } from "@/lib/attempt";
 import { officerName } from "@/lib/names";
 import { loadClient } from "@/lib/supabase/client-lazy";
@@ -24,6 +24,8 @@ import {
   type TeamsOverview,
 } from "@/lib/teams";
 import { useFocusBack } from "@/lib/use-focus-back";
+import { atEvent } from "@/lib/presence";
+import { PresenceButtons, RollCallControl, usePresence } from "./Presence";
 import { SectionIntro } from "./SectionIntro";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import {
@@ -34,8 +36,8 @@ import {
   renameTeam,
   searchMembersForAttendance,
   setTeamCount,
-  setTeamLink,
   setTeamMax,
+  setTeamServer,
   shuffleTeams,
   updateTeamSettings,
   type MemberMatch,
@@ -79,7 +81,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
         const text = typeof ok === "function" ? ok(result) : ok;
         if (text) setMessage({ tone: "ok", text });
       }
-      await reload();
+      await Promise.all([reload(), reloadPresence()]);
     });
   }
 
@@ -106,7 +108,12 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
   }
 
   const assigned = teams.reduce((n, t) => n + t.members.length, 0);
-  const newcomers = unassigned.filter((p) => settings.include_officers || !p.is_officer);
+  const { states, roll_call: rollCall, reload: reloadPresence } = usePresence();
+  const running = rollCall?.running ?? false;
+  const present = unassigned.filter((p) => atEvent(states[p.user_id]));
+  const noAnswer = unassigned.filter((p) => states[p.user_id] === "no_answer");
+  const left = unassigned.filter((p) => states[p.user_id] === "left");
+  const newcomers = present.filter((p) => settings.include_officers || !p.is_officer);
 
   return (
     <section aria-labelledby="teams-title">
@@ -114,14 +121,16 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
         <Swords aria-hidden="true" className="size-6 text-maize" />
         Teams
       </h2>
-      <SectionIntro about="teams" summary="Split everyone checked in into even teams.">
-        Split everyone checked in into random, even teams (sizes differ by at most 1, unless a team has a size limit). Each
+      <SectionIntro about="teams" summary="Split everyone who's here into even teams.">
+        Split everyone who&apos;s here into random, even teams (sizes differ by at most 1, unless a team has a size limit).
+        Everyone checked in counts as here, unless they left or missed the roll call. Each
         team can have its own private server link: members see only their own team, its link and their teammates, on Play
         and Check In. While the event is live, members can also pick or switch teams on the event page, until you
         draw teams: that locks them.
       </SectionIntro>
 
       <div className={`${card} space-y-5 p-5 sm:p-6`}>
+        <RollCallControl onChanged={reload} />
         {teams.length === 0 ? (
           <SetUp pending={pending} onSetUp={(n) => run(() => setTeamCount(eventId, n))} />
         ) : (
@@ -152,16 +161,16 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
                 </select>
               </div>
               {assigned === 0 ? (
-                <button type="button" disabled={pending || settings.locked} onClick={() => run(() => shuffleTeams(eventId), "Teams assigned and locked.", CHECK_FIRST)} className={button()}>
+                <button type="button" disabled={pending || running || settings.locked} onClick={() => run(() => shuffleTeams(eventId), "Teams assigned and locked.", CHECK_FIRST)} className={button()}>
                   <Shuffle aria-hidden="true" />
                   Randomly assign
                 </button>
               ) : (
                 <button
                   type="button"
-                  disabled={pending || settings.locked}
+                  disabled={pending || running || settings.locked}
                   onClick={() => {
-                    if (window.confirm("Reshuffle everyone into new random teams? Everyone's team can change.")) run(() => shuffleTeams(eventId), "Teams reshuffled and locked.", CHECK_FIRST);
+                    if (window.confirm("Reshuffle everyone here into new random teams? Everyone's team can change.")) run(() => shuffleTeams(eventId), "Teams reshuffled and locked.", CHECK_FIRST);
                   }}
                   className={button({ variant: "secondary" })}
                 >
@@ -172,7 +181,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
               {assigned > 0 && (
                 <button
                   type="button"
-                  disabled={pending || newcomers.length === 0}
+                  disabled={pending || running || newcomers.length === 0}
                   onClick={() =>
                     run(
                       () => assignNewcomers(eventId),
@@ -220,6 +229,8 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
               />
             </div>
 
+            {running && <p className="text-sm text-fg-2">Teams can be drawn once the roll call ends.</p>}
+
             {settings.locked && (
               <p className="flex items-start gap-2 text-sm text-fg-2">
                 <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-maize" />
@@ -250,22 +261,37 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
 
             {isOwner && <AddToTeam eventId={eventId} eventTitle={eventTitle} teams={teams} onDone={reload} />}
 
-            {unassigned.length > 0 && (
-              <div className="rounded-xl border border-dashed border-line p-4">
-                <h3 className="text-base font-semibold text-fg">
-                  Not on a team <span className="text-fg-3 tabular-nums">({unassigned.length})</span>
-                </h3>
-                <ul className="mt-2 divide-y divide-line/40">
-                  {unassigned.map((p) => (
-                    <PersonRow key={p.user_id} person={p} teams={teams} current={null} pending={pending} onMove={(to) => moveTo(p.user_id, to)} />
-                  ))}
-                </ul>
-              </div>
+            {[
+              { title: "Not on a team", people: present },
+              { title: "Didn't answer the roll call", people: noAnswer },
+              { title: "Left", people: left },
+            ].map(
+              ({ title, people }) =>
+                people.length > 0 && (
+                  <div key={title} className="rounded-xl border border-dashed border-line p-4">
+                    <h3 className="text-base font-semibold text-fg">
+                      {title} <span className="text-fg-3 tabular-nums">({people.length})</span>
+                    </h3>
+                    <ul className="mt-2 divide-y divide-line/40" aria-label={title}>
+                      {people.map((p) => (
+                        <PersonRow
+                          key={p.user_id}
+                          person={p}
+                          teams={teams}
+                          current={null}
+                          pending={pending}
+                          onMove={people === left ? undefined : (to) => moveTo(p.user_id, to)}
+                          onPresence={reload}
+                        />
+                      ))}
+                    </ul>
+                  </div>
+                ),
             )}
 
             <ul className="grid gap-4 lg:grid-cols-2" aria-label="Teams">
               {teams.map((t) => (
-                <TeamCard key={t.id} team={t} teams={teams} pending={pending} run={run} onMove={moveTo} />
+                <TeamCard key={t.id} team={t} teams={teams} pending={pending} run={run} onMove={moveTo} onPresence={reload} />
               ))}
             </ul>
 
@@ -348,12 +374,14 @@ function TeamCard({
   pending,
   run,
   onMove,
+  onPresence,
 }: {
   team: Team;
   teams: Team[];
   pending: boolean;
   run: (action: () => Result, ok?: string) => void;
   onMove: (userId: string, teamId: string | null) => void;
+  onPresence: () => Promise<void>;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [editingLink, setEditingLink] = useState(false);
@@ -422,7 +450,7 @@ function TeamCard({
             onSubmit={(e) => {
               e.preventDefault();
               const value = String(new FormData(e.currentTarget).get("url") ?? "");
-              run(() => setTeamLink(team.id, value), value.trim() ? `${name}'s link saved.` : `${name}'s link cleared.`);
+              run(() => setTeamServer(team.id, value, String(new FormData(e.currentTarget).get("host") ?? "")), value.trim() ? `${name}'s link saved.` : `${name}'s link cleared.`);
               setEditingLink(false);
             }}
           >
@@ -444,6 +472,12 @@ function TeamCard({
               className={field}
             />
             <p className="text-xs text-fg-3">roblox.com links only. Only {name}&apos;s members see it, while the event is on. Leave empty to clear.</p>
+            <div>
+              <label htmlFor={`${id}-host`} className={labelStyle}>
+                Server host <span className="font-normal text-fg-3">(optional)</span>
+              </label>
+              <input id={`${id}-host`} name="host" defaultValue={team.host ?? ""} maxLength={SERVER_HOST_MAX} autoComplete="off" placeholder="Roblox display name or server name" className={field} />
+            </div>
             <div className="flex flex-wrap gap-2">
               <button type="submit" disabled={pending} className={button({ size: "sm" })}>
                 <Check aria-hidden="true" />
@@ -459,9 +493,12 @@ function TeamCard({
           <div className="flex items-center gap-2">
             <Link2 aria-hidden="true" className="size-4 shrink-0 text-fg-3" />
             {team.url ? (
-              <a href={team.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-sm text-fg-2 underline decoration-line underline-offset-2 hover:text-maize">
-                {team.url}
-              </a>
+              <span className="min-w-0 flex-1 text-sm text-fg-2">
+                <a href={team.url} target="_blank" rel="noopener noreferrer" className="block truncate underline decoration-line underline-offset-2 hover:text-maize">
+                  {team.url}
+                </a>
+                {team.host && <span className="block truncate">Host: {team.host}</span>}
+              </span>
             ) : (
               <span className="min-w-0 flex-1 text-sm text-fg-3">No server link yet</span>
             )}
@@ -531,7 +568,7 @@ function TeamCard({
         ) : (
           <ul className="divide-y divide-line/40" aria-label={`${name} members`}>
             {team.members.map((p) => (
-              <PersonRow key={p.user_id} person={p} teams={teams} current={team.id} pending={pending} onMove={(to) => onMove(p.user_id, to)} />
+              <PersonRow key={p.user_id} person={p} teams={teams} current={team.id} pending={pending} onMove={(to) => onMove(p.user_id, to)} onPresence={onPresence} />
             ))}
           </ul>
         )}
@@ -540,15 +577,34 @@ function TeamCard({
   );
 }
 
-/** A person with a "Move to…" menu (other teams, or off their team). */
-function PersonRow({ person, teams, current, pending, onMove }: { person: TeamPerson; teams: Team[]; current: string | null; pending: boolean; onMove: (teamId: string | null) => void }) {
+/** A person with Here / Left, and a "Move to…" menu (other teams, or off their team) unless they left. */
+function PersonRow({
+  person,
+  teams,
+  current,
+  pending,
+  onMove,
+  onPresence,
+}: {
+  person: TeamPerson;
+  teams: Team[];
+  current: string | null;
+  pending: boolean;
+  onMove?: (teamId: string | null) => void;
+  onPresence: () => Promise<void>;
+}) {
   const name = officerName(person);
+  const { states } = usePresence();
+  const silent = !!current && states[person.user_id] === "no_answer";
   return (
     <li className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
       <span className="min-w-0 flex-1 text-sm font-semibold text-fg">
         {name}
         {person.is_officer && <span className="ml-2 rounded-md bg-elevated px-1.5 py-0.5 align-middle text-xs font-semibold text-fg-2">Officer</span>}
+        {silent && <span className="ml-2 rounded-md bg-maize/15 px-1.5 py-0.5 align-middle text-xs font-semibold text-maize">No answer</span>}
       </span>
+      <PresenceButtons userId={person.user_id} name={name} onChanged={onPresence} />
+      {onMove && (
       <select
         aria-label={`Move ${name}`}
         value=""
@@ -570,6 +626,7 @@ function PersonRow({ person, teams, current, pending, onMove }: { person: TeamPe
           ))}
         {current && <option value="none">Remove from team</option>}
       </select>
+      )}
     </li>
   );
 }

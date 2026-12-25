@@ -5,16 +5,24 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useTr
 import { button, field } from "@/components/ui/styles";
 import { answerQuestion } from "@/app/(main)/checkin/actions";
 import { PollCard } from "@/components/polls/PollCard";
+import { providePresence, publishPresence, useMyPresence } from "@/components/presence/presence-store";
+import { RollCallCard } from "@/components/presence/RollCallCard";
 import { attempt } from "@/lib/attempt";
 import type { OpenPoll } from "@/lib/live-polls";
 import { ANSWER_MAX, counter, type OpenQuestion } from "@/lib/live-questions";
+import type { MyPresence } from "@/lib/presence";
 import { dropOldPicks, quizAnswerSeen, wasQuizAnswerSeen } from "@/lib/quiz-picks";
 import { loadClient } from "@/lib/supabase/client-lazy";
+import { CHECKED_IN_EVENT } from "@/lib/teams";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 
 /**
- * The live popup on the Check In / Play tab: live questions and live polls,
- * one at a time (a question first).
+ * The live popup on the Check In / Play tab: roll calls, live questions and live
+ * polls, one at a time, in that order.
+ *
+ * Roll calls: "Still here?" at events you're checked in to
+ * (public.my_event_presence(), live on rollcall:<event id>). The card on Play
+ * shows the same rows (presence-store).
  *
  * Questions: open questions at events you're checked in to
  * (public.my_open_questions()) pop up right away; you send ONE answer (up to 50
@@ -67,18 +75,52 @@ export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
   const pollTopics = [...eventIds, ...polls.map((p) => p.event_id)].map((id) => `poll:${id}`);
   useLiveTopics(pollTopics, () => void reloadPolls(), 30_000, true);
 
+  // Roll calls. Each one asks once: "Not now" leaves the card on Play.
+  const presence = useMyPresence();
+  const [dismissedCalls, setDismissedCalls] = useState<Set<string>>(() => new Set());
+  const [answeredCall, setAnsweredCall] = useState<MyPresence | null>(null);
+  const reloadPresence = useRefresh(
+    useCallback(async (isNewest) => {
+      const supabase = await loadClient();
+      const { data, error } = await supabase.rpc("my_event_presence");
+      if (!error && Array.isArray(data) && isNewest()) publishPresence(data as MyPresence[]);
+    }, []),
+  );
+  useEffect(() => providePresence(reloadPresence), [reloadPresence]);
+  useLiveTopics(eventIds.map((id) => `rollcall:${id}`), () => void reloadPresence(), 30_000, true);
+  // Right after a check-in here, and when a roll call runs out.
+  useEffect(() => {
+    const onCheckedIn = () => void reloadPresence();
+    window.addEventListener(CHECKED_IN_EVENT, onCheckedIn);
+    return () => window.removeEventListener(CHECKED_IN_EVENT, onCheckedIn);
+  }, [reloadPresence]);
+  useEffect(() => {
+    const ends = presence.flatMap((r) => (r.roll_call_ends_in ? [r.roll_call_ends_in] : []));
+    if (!ends.length) return;
+    const t = setTimeout(() => void reloadPresence(), Math.min(...ends) * 1000 + 500);
+    return () => clearTimeout(t);
+  }, [presence, reloadPresence]);
+
+  const callKey = (r: MyPresence) => `${r.event_id}:${r.roll_call_started_at}`;
+  const call = answeredCall ?? presence.find((r) => r.state === "waiting" && r.roll_call_started_at && !dismissedCalls.has(callKey(r))) ?? null;
+  const dismissCall = (r: MyPresence) => {
+    setDismissedCalls((s) => new Set(s).add(callKey(r)));
+    setAnsweredCall(null);
+  };
+
   const pollKey = (p: OpenPoll) => `${p.poll_id}:${p.revealed ? "revealed" : "vote"}`;
-  const question =
-    questions.find((q) => q.question_id === sentId) ??
-    questions.find((q) => !q.answered && !dismissed.has(q.question_id)) ??
-    null;
-  const poll = question
+  const question = call
+    ? null
+    : (questions.find((q) => q.question_id === sentId) ??
+      questions.find((q) => !q.answered && !dismissed.has(q.question_id)) ??
+      null);
+  const poll = call || question
     ? null
     : (polls.find((p) => p.poll_id === votedId && !p.revealed && !dismissedPolls.has(pollKey(p))) ??
       polls.find((p) => !p.voted && !p.revealed && !dismissedPolls.has(pollKey(p))) ??
       polls.find((p) => p.revealed && p.voted && !dismissedPolls.has(pollKey(p))) ??
       null);
-  const currentKey = question ? `q:${question.question_id}` : poll ? `p:${pollKey(poll)}` : null;
+  const currentKey = call ? `r:${callKey(call)}` : question ? `q:${question.question_id}` : poll ? `p:${pollKey(poll)}` : null;
 
   // Open as a modal (focus moves in, Esc works, the page behind is inert); close when it goes away.
   useEffect(() => {
@@ -91,7 +133,7 @@ export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
     if (!d.open) d.showModal();
     // showModal() focuses the first button (Not now); start in the answer box
     // or on the first option instead (also when one card follows another).
-    const first = d.querySelector<HTMLInputElement>("input:not(:disabled)") ?? d.querySelector<HTMLButtonElement>("button");
+    const first = d.querySelector<HTMLElement>("input:not(:disabled), [data-first]") ?? d.querySelector<HTMLButtonElement>("button");
     first?.focus();
   }, [currentKey]);
 
@@ -115,14 +157,18 @@ export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
   return (
     <dialog
       ref={dialog}
-      aria-labelledby={poll ? "live-poll-title" : "live-question-title"}
+      aria-labelledby={call ? "roll-call-title" : poll ? "live-poll-title" : "live-question-title"}
       onCancel={(e) => {
         e.preventDefault(); // Esc: "Not now", handled here so React state stays in step
-        if (question) dismiss(question.question_id);
+        if (call) dismissCall(call);
+        else if (question) dismiss(question.question_id);
         else if (poll) dismissPoll(poll);
       }}
       className="m-auto w-[min(92vw,28rem)] rounded-2xl border border-maize/50 bg-surface p-0 text-fg shadow-lift backdrop:bg-black/70 motion-safe:animate-rise"
     >
+      {call && (
+        <RollCallCard key={callKey(call)} row={call} sent={answeredCall === call} onSent={() => setAnsweredCall(call)} onClose={() => dismissCall(call)} />
+      )}
       {question && (
         <QuestionCard
           key={question.question_id}

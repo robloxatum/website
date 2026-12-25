@@ -40,6 +40,8 @@ export type Team = {
   name: string;
   color: string;
   url: string | null;
+  /** Whose server the link opens, if an officer said. */
+  host: string | null;
   /** The team's size limit (null = no limit). */
   max_size: number | null;
   members: TeamPerson[];
@@ -61,8 +63,9 @@ export type MyTeam = {
   team_id: string | null;
   team_name: string | null;
   team_color: string | null;
-  /** Only while the event is live. */
+  /** Only while the event is live, like the host. */
   url: string | null;
+  host: string | null;
   /** "First L." of everyone else on the team. */
   teammates: string[] | null;
 };
@@ -80,7 +83,7 @@ export type TeamToJoin = {
 /** What event_teams_to_join() returns. */
 export type TeamsToJoin = {
   /** Why they can't pick, switch or leave at all right now; null = they can. */
-  blocked: "ended" | "not_started" | "officers_out" | "locked" | null;
+  blocked: "ended" | "not_started" | "officers_out" | "left" | "locked" | null;
   team_id: string | null;
   teams: TeamToJoin[];
 };
@@ -99,6 +102,8 @@ export function joinError(why: string | null | undefined): string {
       return "Officers are spread out: pick a team with fewer officers.";
     case "locked":
       return "Teams are locked. Ask an officer if you need to change yours.";
+    case "left":
+      return "You're marked as left. Tap “I'm back” on Play to join a team.";
     case "not_started":
       return "You can pick a team once the event starts.";
     case "ended":
@@ -125,7 +130,7 @@ export function parseOverview(data: unknown): TeamsOverview {
   const d = data as Partial<TeamsOverview>;
   return {
     settings: { ...EMPTY_OVERVIEW.settings, ...(d.settings ?? {}) },
-    teams: Array.isArray(d.teams) ? d.teams.map((t) => ({ ...t, max_size: maxOrNull(t?.max_size) })) : [],
+    teams: Array.isArray(d.teams) ? d.teams.map((t) => ({ ...t, host: t?.host ?? null, max_size: maxOrNull(t?.max_size) })) : [],
     unassigned: Array.isArray(d.unassigned) ? d.unassigned : [],
     dont_fit: typeof d.dont_fit === "number" && Number.isInteger(d.dont_fit) && d.dont_fit > 0 ? d.dont_fit : 0,
   };

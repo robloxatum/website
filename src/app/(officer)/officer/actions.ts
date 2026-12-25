@@ -9,14 +9,15 @@ import { CATEGORY_KEYS } from "@/lib/categories";
 import { canExtend, extendedEnd } from "@/lib/event-times";
 import { isUuid } from "@/lib/events";
 import { normalizeLink, normalizeMessage } from "@/lib/announcement";
-import { GAME_SERVERS_MAX, defaultServerLabel, moveId, normalizeGameLabel, normalizeGameLink, sortServers } from "@/lib/game-links";
+import { GAME_SERVERS_MAX, defaultServerLabel, moveId, normalizeGameLabel, normalizeGameLink, normalizeServerHost, sortServers } from "@/lib/game-links";
 import { COVER_MIN_HEIGHT, COVER_MIN_WIDTH, COVER_PATH, FLYER_BUCKET, FLYER_MAX_DIMENSION, FLYER_PATH } from "@/lib/flyers";
-import { claimRaffleWins, notifyGameLinkLive, notifyTeams, sendRaffleWins } from "@/lib/push/send";
+import { claimRaffleWins, notifyGameLinkLive, notifyRollCall, notifyTeams, sendRaffleWins } from "@/lib/push/send";
 import { normalizeTeamName, parseTeamMax, TEAMS_MAX, TEAMS_MIN } from "@/lib/teams";
 import { cleanWheelName, wheelNameError, type DrawResult, type Entrant } from "@/lib/raffle";
 import { cleanText, questionError } from "@/lib/live-questions";
 import { checkPoll, type PollDraft, type PollKind } from "@/lib/live-polls";
 import { officerName, shortName } from "@/lib/names";
+import { ROLL_CALL_MINUTES } from "@/lib/presence";
 import { createClient } from "@/lib/supabase/server";
 import type { EventState } from "@/lib/types";
 import { fromClubInputValue } from "@/lib/time";
@@ -385,29 +386,31 @@ export async function clearNickname(userId: string): Promise<{ error?: string }>
 }
 
 /** Checks an officer's link + label; a blank label becomes the next "Server N". */
-function parseServer(rawUrl: string, rawLabel: string, fallbackLabel: string): { url: string; label: string } | { error: string } {
+function parseServer(rawUrl: string, rawLabel: string, fallbackLabel: string, rawHost: string): { url: string; label: string; host: string | null } | { error: string } {
   const link = normalizeGameLink(rawUrl);
   if ("error" in link) return { error: link.error };
   const label = normalizeGameLabel(rawLabel);
   if ("error" in label) return { error: label.error };
-  return { url: link.url, label: label.label ?? fallbackLabel };
+  const host = normalizeServerHost(rawHost);
+  if ("error" in host) return { error: host.error };
+  return { url: link.url, label: label.label ?? fallbackLabel, host: host.host };
 }
 
 /** Add a live game server to the event (officers only; RLS and a 10-server cap enforce it too). */
-export async function addGameServer(eventId: string, rawUrl: string, rawLabel: string): Promise<{ error?: string }> {
+export async function addGameServer(eventId: string, rawUrl: string, rawLabel: string, rawHost = ""): Promise<{ error?: string }> {
   const officer = await requireOfficerAction();
   if (!isUuid(eventId)) return { error: "Unknown event." };
   const supabase = await createClient();
   const { data: existing, error: readError } = await supabase.from("event_game_servers").select("label, position").eq("event_id", eventId);
   if (readError) return { error: "Couldn't add the server. Please try again." };
   if (existing.length >= GAME_SERVERS_MAX) return { error: `An event can have up to ${GAME_SERVERS_MAX} servers. Remove one first.` };
-  const parsed = parseServer(rawUrl, rawLabel, defaultServerLabel(existing));
+  const parsed = parseServer(rawUrl, rawLabel, defaultServerLabel(existing), rawHost);
   if ("error" in parsed) return { error: parsed.error };
 
   const position = existing.reduce((max, s) => Math.max(max, s.position + 1), 0);
   const { error } = await supabase
     .from("event_game_servers")
-    .insert({ event_id: eventId, url: parsed.url, label: parsed.label, position, updated_by: officer.id });
+    .insert({ event_id: eventId, url: parsed.url, label: parsed.label, host: parsed.host, position, updated_by: officer.id });
   if (error) {
     if (/at most 10/i.test(error.message)) return { error: `An event can have up to ${GAME_SERVERS_MAX} servers. Remove one first.` };
     return { error: "Couldn't add the server. Please try again." };
@@ -421,18 +424,18 @@ export async function addGameServer(eventId: string, rawUrl: string, rawLabel: s
   return {};
 }
 
-/** Replace a server's link and/or label. */
-export async function updateGameServer(serverId: string, rawUrl: string, rawLabel: string): Promise<{ error?: string }> {
+/** Replace a server's link, label and host. */
+export async function updateGameServer(serverId: string, rawUrl: string, rawLabel: string, rawHost = ""): Promise<{ error?: string }> {
   const officer = await requireOfficerAction();
   if (!isUuid(serverId)) return { error: "Unknown server." };
   const supabase = await createClient();
   const { data: current } = await supabase.from("event_game_servers").select("label").eq("id", serverId).maybeSingle();
   if (!current) return { error: "That server was removed. Refresh the page." };
-  const parsed = parseServer(rawUrl, rawLabel, current.label);
+  const parsed = parseServer(rawUrl, rawLabel, current.label, rawHost);
   if ("error" in parsed) return { error: parsed.error };
   const { error } = await supabase
     .from("event_game_servers")
-    .update({ url: parsed.url, label: parsed.label, updated_at: new Date().toISOString(), updated_by: officer.id })
+    .update({ url: parsed.url, label: parsed.label, host: parsed.host, updated_at: new Date().toISOString(), updated_by: officer.id })
     .eq("id", serverId);
   if (error) return { error: "Couldn't save the server. Please try again." };
   refresh();
@@ -828,8 +831,8 @@ export async function renameTeam(teamId: string, rawName: string): TeamResult {
   return error ? { error: teamError(error, "Couldn't rename the team.") } : {};
 }
 
-/** Set a team's private server link (https roblox.com only), or clear it with an empty value. */
-export async function setTeamLink(teamId: string, rawUrl: string): TeamResult {
+/** Set a team's private server link (https roblox.com only) and whose server it is; empty values clear them. */
+export async function setTeamServer(teamId: string, rawUrl: string, rawHost: string): TeamResult {
   await requireOfficerAction();
   if (!isUuid(teamId)) return { error: "Unknown team." };
   let url: string | null = null;
@@ -838,8 +841,10 @@ export async function setTeamLink(teamId: string, rawUrl: string): TeamResult {
     if ("error" in link) return { error: link.error };
     url = link.url;
   }
+  const host = normalizeServerHost(rawHost);
+  if ("error" in host) return { error: host.error };
   const supabase = await createClient();
-  const { error } = await supabase.rpc("set_event_team_link", { p_team_id: teamId, p_url: url });
+  const { error } = await supabase.rpc("set_event_team_server", { p_team_id: teamId, p_url: url, p_host: host.host });
   return error ? { error: teamError(error, "Couldn't save the link.") } : {};
 }
 
@@ -951,4 +956,54 @@ export async function deleteTeams(eventId: string): TeamResult {
   const supabase = await createClient();
   const { error } = await supabase.rpc("delete_event_teams", { p_event_id: eventId });
   return error ? { error: teamError(error, "Couldn't remove the teams.") } : {};
+}
+
+// ---------------------------------------------------------------------------
+// Who is still here. The SQL functions are the gate (officers only) and move
+// people off and back onto teams. Attendance never changes.
+// ---------------------------------------------------------------------------
+
+/** "Still here?" to everyone checked in: a popup on Play, and a push. */
+export async function startRollCall(eventId: string, minutes: number): TeamResult {
+  const officer = await requireOfficerAction();
+  if (!isUuid(eventId)) return { error: "Unknown event." };
+  if (!(ROLL_CALL_MINUTES as readonly number[]).includes(minutes)) return { error: "Choose how long the roll call runs." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("start_roll_call", { p_event_id: eventId, p_minutes: minutes });
+  if (error) return { error: teamError(error, "Couldn't start the roll call.") };
+  after(() => notifyRollCall(eventId, minutes, officer.id).catch((e) => console.error("Roll call push failed", e)));
+  return {};
+}
+
+export async function endRollCall(eventId: string): TeamResult {
+  await requireOfficerAction();
+  if (!isUuid(eventId)) return { error: "Unknown event." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("end_roll_call", { p_event_id: eventId });
+  return error ? { error: teamError(error, "Couldn't end the roll call.") } : {};
+}
+
+export async function clearRollCall(eventId: string): TeamResult {
+  await requireOfficerAction();
+  if (!isUuid(eventId)) return { error: "Unknown event." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("clear_roll_call", { p_event_id: eventId });
+  return error ? { error: teamError(error, "Couldn't clear the roll call.") } : {};
+}
+
+export async function markNoAnswerLeft(eventId: string): TeamResult {
+  await requireOfficerAction();
+  if (!isUuid(eventId)) return { error: "Unknown event." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("mark_no_answer_left", { p_event_id: eventId });
+  return error ? { error: teamError(error, "Couldn't mark them as left.") } : {};
+}
+
+/** Mark someone checked in as here or left, or undo that (null). */
+export async function setPresence(eventId: string, userId: string, status: "here" | "left" | null): TeamResult {
+  await requireOfficerAction();
+  if (!isUuid(eventId) || !isUuid(userId) || (status !== null && status !== "here" && status !== "left")) return { error: "Unknown member." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_event_presence", { p_event_id: eventId, p_user_id: userId, p_status: status });
+  return error ? { error: teamError(error, "Couldn't save that.") } : {};
 }

@@ -5814,6 +5814,150 @@ set local role authenticated;
 do $$ begin assert pg_temp.links_seen() = 2, 'restored: the links are back'; end $$;
 reset role;
 
+-- Who is still here (event_presence). Attendance never changes.
+insert into auth.users (id, email, raw_user_meta_data)
+  select ('00000000-0000-0000-0000-000000000d0' || i)::uuid, 'here' || i || '@umich.edu', jsonb_build_object('full_name', 'Here ' || i)
+    from generate_series(1, 5) i;
+insert into public.profiles (id, uniqname, full_name)
+  select id, split_part(email, '@', 1), 'Here Person' from auth.users where email like 'here_@umich.edu'
+  on conflict (id) do nothing;
+update public.profiles set is_officer = true where uniqname = 'here5';
+do $$
+declare v_e uuid;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Still here', now() - interval '2 hours', now() + interval '1 hour') returning id into v_e;
+  insert into public.attendance (event_id, user_id, checked_in_at)
+    select v_e, id, now() - interval '1 hour' from public.profiles where uniqname in ('here1', 'here2', 'here3', 'here4');
+  perform set_config('test.h_event', v_e::text, true);
+end $$;
+create function pg_temp.h_event() returns uuid language sql as $$ select current_setting('test.h_event')::uuid $$;
+create function pg_temp.h_user(i int) returns uuid language sql as $$ select ('00000000-0000-0000-0000-000000000d0' || i)::uuid $$;
+create function pg_temp.h_as(i int) returns void language sql as $$
+  select set_config('request.jwt.claims', json_build_object('sub', pg_temp.h_user(i), 'email', 'here' || i || '@umich.edu', 'role', 'authenticated')::text, true)
+$$;
+create function pg_temp.h_refused(q text) returns text language plpgsql as $$
+begin execute q; return null; exception when others then return sqlstate; end $$;
+create function pg_temp.h_on_team(i int) returns boolean language sql security definer as $$
+  select exists (select 1 from public.event_team_members where event_id = pg_temp.h_event() and user_id = pg_temp.h_user(i))
+$$;
+
+select pg_temp.h_as(1);
+set local role authenticated;
+do $$ begin
+  assert pg_temp.h_refused('select 1 from public.event_presence') = '42501', 'presence: members can''t read the table';
+  assert pg_temp.h_refused('select 1 from public.event_roll_calls') = '42501', 'presence: members can''t read roll calls';
+  assert pg_temp.h_refused(format('select public.start_roll_call(%L)', pg_temp.h_event())) = '42501', 'presence: members can''t start a roll call';
+  assert pg_temp.h_refused(format('select public.end_roll_call(%L)', pg_temp.h_event())) = '42501', 'presence: members can''t end one';
+  assert pg_temp.h_refused(format('select public.clear_roll_call(%L)', pg_temp.h_event())) = '42501', 'presence: members can''t clear one';
+  assert pg_temp.h_refused(format('select public.mark_no_answer_left(%L)', pg_temp.h_event())) = '42501', 'presence: members can''t mark others';
+  assert pg_temp.h_refused(format('select public.set_event_presence(%L, %L, ''left'')', pg_temp.h_event(), pg_temp.h_user(2))) = '42501', 'presence: members can''t mark one other';
+  assert pg_temp.h_refused(format('select public.event_presence_overview(%L)', pg_temp.h_event())) = '42501', 'presence: members can''t see who is here';
+  assert pg_temp.h_refused(format('select public.set_event_team_server(%L, null, ''x'')', gen_random_uuid())) = '42501', 'presence: members can''t set a host';
+  assert (select state from public.my_event_presence() where event_id = pg_temp.h_event()) = 'unknown', 'presence: nothing said yet';
+end $$;
+reset role;
+
+-- An officer sets up two teams and draws; then 2 leaves, comes back, and 3 is marked as left.
+select pg_temp.h_as(5);
+set local role authenticated;
+select public.set_event_team_count(pg_temp.h_event(), 2);
+select public.shuffle_event_teams(pg_temp.h_event());
+reset role;
+create temp table h_team as select team_id from public.event_team_members where event_id = pg_temp.h_event() and user_id = pg_temp.h_user(2);
+select pg_temp.h_as(2);
+set local role authenticated;
+select public.set_my_presence(pg_temp.h_event(), false);
+do $$ begin
+  assert not pg_temp.h_on_team(2), 'left: off the team';
+  assert (select team_id from public.my_event_teams() where event_id = pg_temp.h_event()) is null, 'left: no team card';
+end $$;
+reset role;
+do $$ begin
+  assert (select count(*) from public.attendance where event_id = pg_temp.h_event()) = 4, 'left: attendance is unchanged';
+  assert not exists (select 1 from private.raffle_eligible(pg_temp.h_event()) where user_id = pg_temp.h_user(2)), 'left: not in raffles';
+  assert private.team_pick_blocked(pg_temp.h_event(), pg_temp.h_user(2)) = 'left', 'left: can''t pick a team';
+end $$;
+select pg_temp.h_as(5);
+set local role authenticated;
+do $$ begin
+  assert (public.event_presence_overview(pg_temp.h_event()) ->> 'here')::int = 3, 'left: 3 here';
+  assert (public.event_presence_overview(pg_temp.h_event()) ->> 'checked_in')::int = 4, 'left: of 4 checked in';
+  assert pg_temp.h_refused(format('select public.move_event_team_member(%L, %L, (select (t ->> ''id'')::uuid from jsonb_array_elements(public.event_teams_overview(%L) -> ''teams'') t limit 1), true)',
+    pg_temp.h_event(), pg_temp.h_user(2), pg_temp.h_event())) = 'P0001', 'left: an officer can''t put them on a team either';
+end $$;
+reset role;
+select pg_temp.h_as(2);
+set local role authenticated;
+select public.set_my_presence(pg_temp.h_event(), true);
+reset role;
+do $$ begin
+  assert (select team_id from public.event_team_members where event_id = pg_temp.h_event() and user_id = pg_temp.h_user(2)) = (select team_id from h_team), 'back: on the same team';
+  assert exists (select 1 from private.raffle_eligible(pg_temp.h_event()) where user_id = pg_temp.h_user(2)), 'back: in raffles';
+end $$;
+
+-- Roll call: only 1 answers; 2 (marked here before it), 3 and 4 don't.
+update public.event_presence set set_at = now() - interval '30 minutes' where event_id = pg_temp.h_event();
+select pg_temp.h_as(5);
+set local role authenticated;
+select public.start_roll_call(pg_temp.h_event());
+do $$ begin
+  assert pg_temp.h_refused(format('select public.start_roll_call(%L)', pg_temp.h_event())) = 'P0001', 'roll call: one at a time';
+  assert (public.event_presence_overview(pg_temp.h_event()) ->> 'answered')::int = 0, 'roll call: nobody has answered';
+  perform public.update_event_team_settings(pg_temp.h_event(), p_locked => false);
+  assert pg_temp.h_refused(format('select public.shuffle_event_teams(%L)', pg_temp.h_event())) = 'P0001', 'roll call: no draw while it runs';
+end $$;
+reset role;
+select pg_temp.h_as(1);
+set local role authenticated;
+do $$ begin
+  assert (select state = 'waiting' and roll_call_ends_in between 1 and 180 from public.my_event_presence() where event_id = pg_temp.h_event()), 'roll call: asked';
+  perform public.set_my_presence(pg_temp.h_event(), true);
+  assert (select state from public.my_event_presence() where event_id = pg_temp.h_event()) = 'here', 'roll call: answered';
+end $$;
+reset role;
+select pg_temp.h_as(5);
+set local role authenticated;
+select public.end_roll_call(pg_temp.h_event());
+select public.shuffle_event_teams(pg_temp.h_event());
+do $$ begin
+  assert pg_temp.h_on_team(1) and not (pg_temp.h_on_team(2) or pg_temp.h_on_team(3) or pg_temp.h_on_team(4)), 'roll call: only who answered is drawn';
+  assert cardinality(public.assign_event_team_newcomers(pg_temp.h_event())) = 0, 'roll call: nor placed as a newcomer';
+  -- Here, by an officer; then auto-assign places a late answer.
+  perform public.set_event_presence(pg_temp.h_event(), pg_temp.h_user(3), 'here');
+  assert cardinality(public.assign_event_team_newcomers(pg_temp.h_event())) = 1, 'marked here: placed';
+  perform public.update_event_team_settings(pg_temp.h_event(), p_auto_assign => true);
+  assert not pg_temp.h_on_team(4), 'no answer: not auto-assigned';
+end $$;
+reset role;
+select pg_temp.h_as(4);
+set local role authenticated;
+select public.set_my_presence(pg_temp.h_event(), true);
+do $$ begin assert pg_temp.h_on_team(4), 'late answer: auto-assigned'; end $$;
+reset role;
+select pg_temp.h_as(5);
+set local role authenticated;
+do $$ begin
+  assert public.mark_no_answer_left(pg_temp.h_event()) = 1, 'the one who never answered is marked as left';
+  assert (public.event_presence_overview(pg_temp.h_event()) -> 'states' ->> pg_temp.h_user(2)::text) = 'left', 'that is 2';
+  perform public.set_event_presence(pg_temp.h_event(), pg_temp.h_user(2), null);
+  perform public.clear_roll_call(pg_temp.h_event());
+  assert (public.event_presence_overview(pg_temp.h_event()) -> 'states' ->> pg_temp.h_user(2)::text) = 'unknown', 'undone';
+end $$;
+reset role;
+-- A deleted account leaves no marker; the event being over stops members marking themselves.
+update public.profiles set deactivated_at = now() where id = pg_temp.h_user(1);
+do $$ begin
+  assert not exists (select 1 from public.event_presence where user_id = pg_temp.h_user(1)), 'deleted account: no marker';
+  assert (select count(*) from public.attendance where event_id = pg_temp.h_event()) = 4, 'attendance still unchanged';
+end $$;
+update public.events set ends_at = now() - interval '1 minute' where id = pg_temp.h_event();
+select pg_temp.h_as(3);
+set local role authenticated;
+do $$ begin
+  assert pg_temp.h_refused(format('select public.set_my_presence(%L, false)', pg_temp.h_event())) = 'P0001', 'over: no marking yourself';
+end $$;
+reset role;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

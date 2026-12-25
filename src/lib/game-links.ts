@@ -7,7 +7,7 @@ export const GAME_LABEL_MAX = 60;
 export const GAME_SERVERS_MAX = 10;
 
 /** One live Roblox private server for an event, in the officers' order. */
-export type GameServer = { id: string; url: string; label: string; is_full: boolean; position: number };
+export type GameServer = { id: string; url: string; label: string; is_full: boolean; position: number; host: string | null };
 
 /**
  * Checks and normalizes an officer-pasted link: https only, host roblox.com
@@ -41,6 +41,22 @@ export function normalizeGameLabel(raw: string): { label: string | null } | { er
   if (!label) return { label: null };
   if (label.length > GAME_LABEL_MAX) return { error: `Keep the label under ${GAME_LABEL_MAX} characters.` };
   return { label };
+}
+
+/** Keep in step with event_game_servers_host_check and event_teams_host_check. */
+export const SERVER_HOST_MAX = 40;
+
+/** Whose server it is (a Roblox display name, or the server's name); empty = not said. */
+export function normalizeServerHost(raw: string | null | undefined): { host: string | null } | { error: string } {
+  const host = String(raw ?? "").trim().replace(/\s+/g, " ");
+  if (host.length > SERVER_HOST_MAX) return { error: `Keep the server host to ${SERVER_HOST_MAX} characters.` };
+  if (/[\u0000-\u001f\u007f]/.test(host)) return { error: "That server host has characters that can't be used." };
+  return { host: host || null };
+}
+
+/** "You should be in Sam's server." ("Lobby Server" is already a server.) */
+export function hostLine(host: string): string {
+  return `You should be in ${/\bserver( \d+)?$/i.test(host) ? host : `${host}'s server`}.`;
 }
 
 /** "Server N" for the next server, N one past the highest "Server N" already used. */

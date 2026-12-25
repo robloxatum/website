@@ -7,7 +7,7 @@ import { button } from "@/components/ui/styles";
 import type { GameServer } from "@/lib/game-links";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { useGameServers } from "@/lib/use-game-servers";
-import { CopyLinkButton, PhoneLinkHint } from "./CopyLinkButton";
+import { CopyLinkButton, PhoneLinkHint, RejoinHint } from "./CopyLinkButton";
 
 type EventTimes = { eventId: string; startsAt: string; endsAt: string };
 
@@ -71,6 +71,7 @@ function SingleServer({ server }: { server: GameServer }) {
         <CopyLinkButton url={server.url} name={server.label} />
       </div>
       <p className="text-center text-sm text-fg-2">{server.label}</p>
+      <RejoinHint host={server.host} />
     </>
   );
 }
@@ -105,7 +106,8 @@ function ServerList({ servers, suggestedId }: { servers: GameServer[]; suggested
           );
         }
         return (
-          <li key={s.id} className="flex flex-col items-stretch gap-2 max-sm:pb-2 sm:flex-row">
+          <li key={s.id} className="space-y-2 pb-2">
+            <div className="flex flex-col items-stretch gap-2 sm:flex-row">
             <a
               href={s.url}
               target="_blank"
@@ -130,9 +132,16 @@ function ServerList({ servers, suggestedId }: { servers: GameServer[]; suggested
               </span>
             </a>
             <CopyLinkButton url={s.url} name={s.label} />
+            </div>
+            {s.host && <RejoinHint host={s.host} />}
           </li>
         );
       })}
+      {anyOpen && servers.every((s) => s.is_full || !s.host) && (
+        <li>
+          <RejoinHint host={null} />
+        </li>
+      )}
       {servers.length > 1 && suggestedId && (
         <li className="pt-1 text-center text-xs text-fg-3">The suggestion spreads people evenly. You can pick any open server.</li>
       )}

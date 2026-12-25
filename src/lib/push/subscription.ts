@@ -90,6 +90,16 @@ export function teamMessage(event: { id: string; title: string }, team: string):
   };
 }
 
+/** "Still here?": a roll call, to members checked in who haven't left. */
+export function rollCallMessage(event: { id: string; title: string }): PushMessage {
+  return {
+    title: "Still here?",
+    body: `Tap “I'm here” to stay in the teams at ${event.title}.`,
+    url: "/play",
+    tag: `rollcall-${event.id}`,
+  };
+}
+
 /**
  * "You won <wheel> at <event>!" to a raffle winner. Nothing private: no names,
  * just the wheel and event, which the winner already knows.

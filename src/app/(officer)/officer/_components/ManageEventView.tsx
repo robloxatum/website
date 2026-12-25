@@ -27,6 +27,8 @@ import { RaffleSection } from "./RaffleSection";
 import { RemoveCheckin } from "./RemoveCheckin";
 import { SectionIntro } from "./SectionIntro";
 import { TeamsPanel } from "./TeamsPanel";
+import { PresenceButtons, PresenceProvider } from "./Presence";
+import type { PresenceOverview } from "@/lib/presence";
 import type { TeamsOverview } from "@/lib/teams";
 
 const th = "px-4 py-3 text-xs font-semibold tracking-wider text-fg-3 uppercase";
@@ -41,6 +43,7 @@ export function ManageEventView({
   questions,
   polls,
   teams,
+  presence,
   saved,
   isOwner,
   auditLog,
@@ -54,6 +57,7 @@ export function ManageEventView({
   questions: EventQuestionRow[];
   polls: EventPollRow[];
   teams: TeamsOverview;
+  presence: PresenceOverview;
   saved: boolean;
   /** The owner can mark members as attended and undo those entries. */
   isOwner: boolean;
@@ -79,6 +83,7 @@ export function ManageEventView({
         </p>
       </div>
 
+      <PresenceProvider eventId={event.id} initial={presence}>
       <EventConsole
         eventId={event.id}
         state={event.state}
@@ -222,6 +227,8 @@ export function ManageEventView({
                         <thead className="border-b border-line/60 bg-bg-2/60">
                           <tr>
                             <th scope="col" className={th}>Name</th>
+                            {/* Beside the name, so a phone shows both. */}
+                            <th scope="col" className={th}>Still here?</th>
                             <th scope="col" className={th}>Uniqname</th>
                             {/* Only when there's room, so the Remove button is never cut off. */}
                             <th scope="col" className={`${th} hidden xl:table-cell`}>Roblox</th>
@@ -244,6 +251,9 @@ export function ManageEventView({
                                     )}
                                   </span>
                                 </span>
+                              </td>
+                              <td className="px-4 py-2">
+                                <PresenceButtons userId={a.user_id} name={a.profiles ? officerName(a.profiles) : "this member"} />
                               </td>
                               <td className="px-4 py-3 text-fg-2">{a.profiles?.uniqname}</td>
                               <td className="hidden px-4 py-3 text-fg-2 xl:table-cell">{a.profiles?.roblox_username ?? ""}</td>
@@ -365,6 +375,7 @@ export function ManageEventView({
           },
         ]}
       />
+      </PresenceProvider>
     </div>
   );
 }

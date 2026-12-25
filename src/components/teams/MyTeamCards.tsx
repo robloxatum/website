@@ -2,7 +2,7 @@
 
 import { Gamepad2, Hourglass, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { CopyLinkButton, PhoneLinkHint } from "@/components/events/CopyLinkButton";
+import { CopyLinkButton, PhoneLinkHint, RejoinHint } from "@/components/events/CopyLinkButton";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { CHECKED_IN_EVENT, teamLabel, textOn, type MyTeam } from "@/lib/teams";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
@@ -111,6 +111,7 @@ export function TeamCard({ row, showEvent }: { row: MyTeam; showEvent: boolean }
               </a>
               <CopyLinkButton url={row.url} name={label} />
             </div>
+            <RejoinHint host={row.host ?? null} />
             <PhoneLinkHint />
             <p className="text-center text-xs text-fg-3">Opens Roblox. This link is only for {label}.</p>
           </div>
