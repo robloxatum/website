@@ -122,7 +122,11 @@ test("/officer/flyer with an event picked: layout and accessibility", async ({ p
   const { past, upcoming } = await upcomingAndPast(page);
   try {
     await page.goto("/officer/flyer");
-    await page.getByLabel("QR goes to").selectOption({ label: "An event page" });
+    // Until the page is ready, the menu changes but nothing listens: pick again.
+    await expect(async () => {
+      await page.getByLabel("QR goes to").selectOption({ label: "An event page" });
+      await expect(page.getByLabel("Event", { exact: true })).toBeVisible({ timeout: 1000 });
+    }).toPass();
     await page.getByLabel("Event", { exact: true }).selectOption({ value: upcoming.id });
     await page.getByLabel(/^Label/).fill("a-rather-long-label-for-the-union-poster-board");
     await expect(page.getByTestId("flyer-qr")).toBeVisible();

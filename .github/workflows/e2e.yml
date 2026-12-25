@@ -2,7 +2,7 @@ name: End-to-end tests
 
 on: push
 
-# The job only reads the code; nothing in it needs to write to the repository.
+# The jobs only read the code; nothing in them needs to write to the repository.
 permissions:
   contents: read
 
@@ -10,39 +10,67 @@ concurrency:
   group: e2e-${{ github.ref }}
   cancel-in-progress: true
 
+# Actions are pinned to a commit (tags can be moved); the comment is the release
+# it was. Update both together.
 jobs:
-  e2e:
+  checks:
+    name: Unit and database tests
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    # Actions are pinned to a commit (tags can be moved); the comment is the
-    # release it was. Update both together.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          # Same Node as local development (.nvmrc), so they can't drift.
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - uses: ./.github/actions/setup
       # Production allows Google sign-in only: fails if email, phone or anonymous
       # sign-in is ever on (reads the public /auth/v1/settings; changes nothing).
       - run: node scripts/check-prod-auth.mjs
-      # Unit tests first: they're fast.
       - run: npm test
       # Database security tests: every migration, then supabase/tests/security_test.sql,
       # in PGlite (in-process Postgres). No Docker, no network.
       - run: npm run test:db
-      # Local Supabase in Docker (the runner has Docker). The script refuses to run
-      # against anything but this machine, and no production secrets exist here.
-      - run: npm run test:e2e
-        env:
-          CI: "1"
+
+  # Local Supabase in Docker (the runner has Docker), one per job. The script
+  # refuses to run against anything but this machine, and no production secrets
+  # exist here. Playwright deals out the files, so every test is in one part.
+  # --no-reset: the job's database is brand new, with every migration applied.
+  e2e:
+    name: Browser tests ${{ matrix.part }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false # one part failing still shows what the others found
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          browser: "true"
+          next-cache: .next-e2e/cache
+      - run: npm run test:e2e -- --no-reset --shard=${{ matrix.part }}/4
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           path: playwright-report/
           retention-days: 14
+
+  production:
+    name: Demo and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          browser: "true"
+          next-cache: .next/cache
+      # The local demo (npm run demo): every fake account and screen.
+      - run: npm run test:demo
+      # A normal production build has no test sign-in and no demo.
+      - run: npm run test:prod-build

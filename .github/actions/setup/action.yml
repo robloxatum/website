@@ -1,0 +1,48 @@
+# What every CI job starts with: Node, the npm packages, and (if asked) the
+# browser and a Next.js build cache. Actions are pinned to a commit (tags can be
+# moved); the comment is the release it was. Update both together.
+name: Set up
+description: Node and npm packages, with optional Chromium and Next.js build cache
+inputs:
+  browser:
+    description: '"true" installs Chromium for Playwright'
+    default: "false"
+  next-cache:
+    description: Folder with the Next.js build cache to reuse, such as .next/cache
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        # Same Node as local development (.nvmrc), so they can't drift.
+        node-version-file: .nvmrc
+        cache: npm
+    - run: npm ci
+      shell: bash
+
+    - if: inputs.browser == 'true'
+      id: playwright
+      run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      shell: bash
+    - if: inputs.browser == 'true'
+      id: browser
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+    - if: inputs.browser == 'true' && steps.browser.outputs.cache-hit != 'true'
+      run: npx playwright install chromium
+      shell: bash
+    # System libraries and fonts aren't in the cached folder.
+    - if: inputs.browser == 'true'
+      run: npx playwright install-deps chromium
+      shell: bash
+
+    # A new entry per version of the code, starting from the latest one there is.
+    - if: inputs.next-cache != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.next-cache }}
+        key: next-${{ runner.os }}-${{ inputs.next-cache }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('src/**', 'public/**', 'next.config.ts') }}
+        restore-keys: next-${{ runner.os }}-${{ inputs.next-cache }}-${{ hashFiles('package-lock.json') }}-
