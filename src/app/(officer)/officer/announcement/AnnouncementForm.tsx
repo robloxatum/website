@@ -24,7 +24,7 @@ export function AnnouncementForm({ current }: { current: Current }) {
   const left = ANNOUNCEMENT_MAX - message.trim().replace(/\s+/g, " ").length;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
       <form action={action} className={`${card} space-y-5 p-5 sm:p-6`}>
         {state.error && <Alert tone="error" title={state.error} />}
         {state.published && <Alert tone="success" title="Published. It's showing on the site now." />}
@@ -151,7 +151,7 @@ export function AnnouncementForm({ current }: { current: Current }) {
               }`}
             >
               <Megaphone aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              <span>{current.message}</span>
+              <span className="min-w-0">{current.message}</span>
             </div>
             {current.link && <p className="text-sm break-all text-fg-2">Link: {current.link}</p>}
             <p className="text-sm text-fg-3">

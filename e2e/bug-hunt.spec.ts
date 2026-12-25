@@ -169,3 +169,28 @@ test("a long address doesn't make the events list scroll sideways on phones", as
   }
   await admin.from("events").delete().eq("id", event.id);
 });
+
+test("long links and unbroken text wrap on phones: event page and announcement", async ({ page }) => {
+  const event = await createEvent({ title: "W".repeat(60), location: "R".repeat(80) });
+  await admin.from("events").update({ description: `See https://example.com/${"longpath".repeat(40)}` }).eq("id", event.id);
+  expect(await sidewaysAt(page, `/events/${event.id}`)).toBeLessThanOrEqual(0);
+  await signIn(page, SEEDED.officer, "/officer");
+  expect(await sidewaysAt(page, `/officer/events/${event.id}?tab=details`)).toBeLessThanOrEqual(0);
+
+  await page.goto("/officer/announcement");
+  await page.getByLabel("Message").fill("W".repeat(140));
+  await page.getByRole("button", { name: "Publish" }).click();
+  await expect(page.getByText("Published.")).toBeVisible();
+  expect(await sidewaysAt(page, "/officer/announcement")).toBeLessThanOrEqual(0);
+  expect(await sidewaysAt(page, "/")).toBeLessThanOrEqual(0);
+  // The text stops before the X.
+  const bar = page.getByRole("region", { name: "Announcement" });
+  const text = (await bar.locator("p").boundingBox())!;
+  const close = (await bar.getByRole("button", { name: "Dismiss announcement" }).boundingBox())!;
+  expect(text.x + text.width).toBeLessThanOrEqual(close.x);
+  await page.goto("/officer/announcement");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(page.getByText("Cleared.")).toBeVisible();
+  await admin.from("events").delete().eq("id", event.id);
+});
