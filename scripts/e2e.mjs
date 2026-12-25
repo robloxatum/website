@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { generateVAPIDKeys } from "web-push";
-import { isLocalUrl } from "../src/lib/e2e.ts";
+import { resetLocalDatabase, run, startLocalSupabase } from "./local-supabase.mjs";
 
 const args = process.argv.slice(2);
 const flag = (f) => {
@@ -31,51 +31,8 @@ const noReset = flag("--no-reset");
 const noBuild = flag("--no-build");
 const noProdCheck = flag("--no-prod-check");
 
-const EXCLUDE = "studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit,postgres-meta";
-
-function run(cmd, cmdArgs, opts = {}) {
-  const r = spawnSync(cmd, cmdArgs, { stdio: "inherit", ...opts });
-  if (r.status !== 0) {
-    console.error(`\n✖ ${cmd} ${cmdArgs.join(" ")} failed (exit ${r.status})`);
-    process.exit(r.status ?? 1);
-  }
-  return r;
-}
-
-function localStatus() {
-  const r = spawnSync("npx", ["supabase", "status", "-o", "json"], { encoding: "utf8" });
-  if (r.status !== 0) return null;
-  try {
-    return JSON.parse(r.stdout.slice(r.stdout.indexOf("{")));
-  } catch {
-    return null;
-  }
-}
-
-let status = localStatus();
-if (!status?.API_URL) {
-  console.log("Starting local Supabase (Docker)…");
-  run("npx", ["supabase", "start", "-x", EXCLUDE]);
-  status = localStatus();
-}
-if (!status?.API_URL) {
-  console.error("✖ Couldn't read local Supabase status. Is Docker running? (colima start)");
-  process.exit(1);
-}
-
-const apiUrl = status.API_URL;
-const dbUrl = status.DB_URL;
-// The one rule that matters: never anything but this machine.
-if (!isLocalUrl(apiUrl) || !isLocalUrl(dbUrl.replace(/^postgres(ql)?:/, "http:"))) {
-  console.error(`✖ Refusing to run: Supabase isn't local (API ${apiUrl}).`);
-  process.exit(1);
-}
-
-if (!noReset) {
-  console.log("Resetting the local test database…");
-  // --local: the Docker database, never a linked project.
-  run("npx", ["supabase", "db", "reset", "--local", "--no-seed"]);
-}
+const { apiUrl, dbUrl, publishableKey, secretKey, serviceRoleKey } = startLocalSupabase();
+if (!noReset) resetLocalDatabase();
 
 // The VAPID public key is compiled into the build, so a reused build keeps its keys.
 const VAPID_FILE = ".next-e2e/e2e-vapid.json";
@@ -85,7 +42,7 @@ const vapid = rebuild ? generateVAPIDKeys() : JSON.parse(readFileSync(VAPID_FILE
 const env = {
   ...process.env,
   NEXT_PUBLIC_SUPABASE_URL: apiUrl,
-  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: status.PUBLISHABLE_KEY ?? status.ANON_KEY,
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: publishableKey,
   NEXT_PUBLIC_SITE_URL: "http://localhost:3200",
   E2E_TEST_AUTH: "1",
   // Fresh each run: the password every seeded test user signs in with.
@@ -94,10 +51,10 @@ const env = {
   // Push messages go to this local mock instead of the real push services (E2E builds only).
   E2E_PUSH_SERVICE: "http://127.0.0.1:3298",
   // For the tests only (seeding); the app never reads it.
-  E2E_SERVICE_ROLE_KEY: status.SERVICE_ROLE_KEY,
+  E2E_SERVICE_ROLE_KEY: serviceRoleKey,
   E2E_DB_URL: dbUrl,
   // Push notifications: the app reads these (the secret key only in lib/push/send.ts).
-  SUPABASE_SECRET_KEY: status.SECRET_KEY ?? status.SERVICE_ROLE_KEY,
+  SUPABASE_SECRET_KEY: secretKey,
   NEXT_PUBLIC_VAPID_PUBLIC_KEY: vapid.publicKey,
   VAPID_PRIVATE_KEY: vapid.privateKey,
   VAPID_SUBJECT: "mailto:push-e2e@example.invalid",
