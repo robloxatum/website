@@ -59,7 +59,7 @@ async function EventsList({ searchParams }: { searchParams: PageProps<"/officer/
   const upcomingContent = upcoming.length ? (
     <div className="grid gap-4 xl:grid-cols-2">
       {upcoming.map((e) => (
-        <OfficerEventCard key={e.id} event={e} highlight={e === next} />
+        <OfficerEventCard key={e.id} event={e} highlight={e === next} headingLevel="h2" />
       ))}
     </div>
   ) : (

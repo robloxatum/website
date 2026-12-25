@@ -7,17 +7,18 @@ import { button, card } from "@/components/ui/styles";
 import type { OfficerEventWithCount } from "../data";
 import { OfficerEventCard, PastEventRow } from "./OfficerEventCards";
 
+/** Phones: a third of one row. Wider: a card with an icon. */
 function SummaryCard({ icon: Icon, value, label }: { icon: LucideIcon; value: number; label: string }) {
   return (
-    <div className={`relative overflow-hidden ${card} flex items-center gap-4 p-5`}>
-      <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-bg-2">
+    <div className={`relative overflow-hidden ${card} flex items-center gap-4 p-3 max-sm:justify-center max-sm:text-center sm:p-5`}>
+      <span className="hidden size-12 shrink-0 place-items-center rounded-xl bg-bg-2 sm:grid">
         <Icon aria-hidden="true" className="size-6 text-maize" />
       </span>
       <div>
-        <p className="font-display text-3xl leading-none font-extrabold text-fg tabular-nums">{value.toLocaleString("en-US")}</p>
-        <p className="mt-1 text-sm text-fg-2">{label}</p>
+        <p className="font-display text-2xl leading-none font-extrabold text-fg tabular-nums sm:text-3xl">{value.toLocaleString("en-US")}</p>
+        <p className="mt-1 text-xs text-fg-2 sm:text-sm">{label}</p>
       </div>
-      <CornerCubes className="absolute -right-1 -bottom-1 h-14 opacity-60" />
+      <CornerCubes className="absolute -right-1 -bottom-1 h-14 opacity-60 max-sm:hidden" />
     </div>
   );
 }
@@ -32,39 +33,28 @@ export function DashboardView({
   totals: { members: number; checkins: number };
 }) {
   return (
-    <div className="space-y-8">
+    <div className="flex flex-col gap-6 sm:gap-8">
       {/* Same header as the other officer pages (title case, same size). */}
       <PageHeader
         label="Officer portal"
         title="Dashboard"
         description="Manage events, check-in and members."
         actions={
-          <>
-            {/* Plain link: a file download, not a page. */}
-            <a
-              href="/officer/backup.zip"
-              download
-              title="Members, events, attendance and RSVPs as CSV files in a .zip"
-              className={button({ variant: "secondary", size: "lg" })}
-            >
-              <DatabaseBackup aria-hidden="true" />
-              Download full backup
-            </a>
-            <Link href="/officer/events/new" className={button({ size: "lg" })}>
-              <Plus aria-hidden="true" />
-              New Event
-            </Link>
-          </>
+          <Link href="/officer/events/new" className={button({ size: "lg" })}>
+            <Plus aria-hidden="true" />
+            New Event
+          </Link>
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      {/* Phones: the event comes first, then the totals. */}
+      <div className="grid grid-cols-3 gap-2 max-sm:order-1 sm:gap-4">
         <SummaryCard icon={CalendarDays} value={upcoming.length} label="Upcoming events" />
         <SummaryCard icon={Users} value={totals.members} label="Total members" />
         <SummaryCard icon={ScanLine} value={totals.checkins} label="Total check-ins" />
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="max-sm:contents sm:grid sm:grid-cols-[minmax(0,1fr)] sm:gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <Panel
           title="Upcoming Events"
           action={
@@ -97,6 +87,7 @@ export function DashboardView({
         <Panel
           title="Past Events"
           icon={History}
+          className="max-sm:order-2"
           action={
             past.length > 5 ? (
               <Link href="/officer/events?tab=past" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-fg-2 hover:text-maize">
@@ -115,6 +106,15 @@ export function DashboardView({
             <p className="text-fg-2">Past events and their attendance show up here.</p>
           )}
         </Panel>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:order-3">
+        {/* Plain link: a file download, not a page. */}
+        <a href="/officer/backup.zip" download className={button({ variant: "secondary", className: "max-sm:w-full" })}>
+          <DatabaseBackup aria-hidden="true" />
+          Download full backup
+        </a>
+        <p className="text-sm text-fg-3">Members, events, attendance and RSVPs, as spreadsheets in a .zip.</p>
       </div>
     </div>
   );

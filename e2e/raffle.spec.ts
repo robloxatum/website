@@ -54,7 +54,7 @@ test("officer runs a raffle: spin, reveal the full name, not here → draw again
   await expect(raffle.getByLabel("Wheel name")).toHaveValue("");
 
   // Projector: only the three checked-in members, as "First L.".
-  await raffle.getByRole("link", { name: "Open the Robux gift card wheel on the projector" }).click();
+  await raffle.getByRole("link", { name: "Open wheel Robux gift card on the projector" }).click();
   await expect(page).toHaveURL(new RegExp(`/officer/events/${event.id}/raffle/[0-9a-f-]{36}$`));
   const wheelId = page.url().split("/").pop()!;
   await expect(page.getByRole("heading", { level: 1, name: "Robux gift card" })).toBeVisible();

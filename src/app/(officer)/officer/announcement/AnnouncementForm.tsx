@@ -141,8 +141,8 @@ export function AnnouncementForm({ current }: { current: Current }) {
         </div>
       </form>
 
-      <aside className="space-y-3">
-        <h2 className="text-lg text-fg">Now showing</h2>
+      <section aria-labelledby="now-showing" className="space-y-3">
+        <h2 id="now-showing" className="text-lg text-fg">Now showing</h2>
         {current ? (
           <div className={`${card} space-y-2 p-4`}>
             <div
@@ -165,7 +165,7 @@ export function AnnouncementForm({ current }: { current: Current }) {
         ) : (
           <p className={`${card} p-4 text-sm text-fg-3`}>No announcement. The site shows no banner.</p>
         )}
-      </aside>
+      </section>
     </div>
   );
 }

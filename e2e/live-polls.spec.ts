@@ -14,6 +14,8 @@ async function createPoll(
   poll: { question: string; kind: "Single choice" | "Multiple choice" | "Rating" | "Quiz"; options?: string[]; maxPicks?: string; correct?: number },
 ) {
   const form = officer.getByRole("form", { name: "Create poll" });
+  const fold = officer.getByRole("button", { name: "New poll" }); // folded once there are polls
+  if ((await fold.getAttribute("aria-expanded")) === "false") await fold.click();
   await form.getByLabel("Poll question").fill(poll.question);
   await form.getByRole("radio", { name: new RegExp(`^${poll.kind}`) }).check();
   const options = poll.options ?? [];
@@ -29,6 +31,8 @@ async function createPoll(
   await expect(card.getByText("Draft", { exact: true })).toBeVisible();
   return card;
 }
+
+const pollIdOf = (href: string | null) => href!.split("/").at(-1)!;
 
 /** Open asks whether results show live. */
 async function openPoll(card: Locator, results: "After voting" | "Show live" = "After voting") {
@@ -255,12 +259,11 @@ test("quiz and rating polls: projector hides results until shown; Reveal answer 
 
   // Projector: the options, results hidden until Show results.
   const projector = await browser.newPage();
-  await signIn(projector, SEEDED.officer, `/officer/events/${event.id}?tab=polls`);
-  await projector.getByRole("article", { name: "What year did Roblox launch?" }).getByRole("link", { name: "Present results" }).click();
+  await signIn(projector, SEEDED.officer, `/officer/events/${event.id}/polls/${pollIdOf(await quiz.getByRole("link", { name: "Present", exact: true }).getAttribute("href"))}`);
   const main = projector.getByRole("main");
   await expect(main.getByRole("heading", { level: 1, name: "What year did Roblox launch?" })).toBeVisible();
   await expect(main.getByRole("list", { name: "Options" }).getByRole("listitem")).toHaveText(["2004", "2006", "2010"]);
-  await expect(main.getByText("Results are hidden.", { exact: false })).toBeVisible();
+  await expect(main.getByText("Voting is open.", { exact: true })).toBeVisible();
   await expect(main.getByRole("list", { name: "Results" })).toHaveCount(0);
   await expect(main).not.toContainText("%");
   await expect(main.locator("[data-correct]")).toHaveCount(0);
@@ -294,6 +297,14 @@ test("quiz and rating polls: projector hides results until shown; Reveal answer 
   // Close the quiz right after: voters keep the feedback until they're done with it.
   await closePoll(quiz);
   await expect(quiz.getByText("Closed", { exact: true })).toBeVisible();
+  // Closed: "Present results" is the one projector button, and it opens on the results, also from the old Present address.
+  await expect(quiz.getByRole("link", { name: "Present", exact: true })).toHaveCount(0);
+  const resultsUrl = new URL(projector.url()).pathname;
+  await expect(quiz.getByRole("link", { name: "Present results" })).toHaveAttribute("href", resultsUrl);
+  await projector.goto(resultsUrl.replace("/polls/", "/present/poll/"));
+  await expect(projector).toHaveURL(new RegExp(`${resultsUrl}$`));
+  await expect(bars.getByRole("listitem").filter({ hasText: "2006" })).toContainText("4 · 80%");
+  await expect(main.getByRole("button", { name: "Hide results" })).toBeVisible();
   await page.waitForTimeout(1000);
   await expect(adaPopup.getByText("Correct!")).toBeVisible();
   await adaPopup.getByRole("button", { name: "Done" }).click();

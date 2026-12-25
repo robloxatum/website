@@ -31,8 +31,11 @@ export function RsvpCount({ count, capacity, className = "" }: { count: number; 
   );
 }
 
-/** Upcoming / live event with check-in controls (dashboard and events list). */
-export function OfficerEventCard({ event, highlight = false }: { event: OfficerEventWithCount; highlight?: boolean }) {
+/**
+ * Upcoming / live event with check-in controls (dashboard and events list).
+ * `headingLevel`: h2 where the cards sit right under the page's h1 (the Events page).
+ */
+export function OfficerEventCard({ event, highlight = false, headingLevel: Heading = "h3" }: { event: OfficerEventWithCount; highlight?: boolean; headingLevel?: "h2" | "h3" }) {
   const status = eventStatus(event);
   return (
     <article className={`${card} p-4 ${highlight ? "border-maize/40" : ""}`}>
@@ -44,11 +47,11 @@ export function OfficerEventCard({ event, highlight = false }: { event: OfficerE
             <CategoryBadge category={event.category} className={highlight ? "bg-elevated! text-fg!" : ""} />
             <StatusPill status={status} />
           </div>
-          <h3 className="mt-1.5 text-lg leading-snug">
+          <Heading className="mt-1.5 text-lg leading-snug">
             <Link href={`/officer/events/${event.id}`} className="text-fg hover:text-maize">
               {event.title}
             </Link>
-          </h3>
+          </Heading>
           <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-fg-2">
             <span className="inline-flex items-center gap-1.5">
               <CalendarDays aria-hidden="true" className="size-4 text-fg-3" />

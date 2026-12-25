@@ -1,6 +1,6 @@
 "use client";
 
-import { Ellipsis, MonitorPlay, RefreshCw, WifiOff } from "lucide-react";
+import { ClipboardList, MonitorPlay, RefreshCw, WifiOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -18,8 +18,8 @@ export type EventTab = { id: EventTabId; label: string; icon: ReactNode; count?:
 type Live = ReturnType<typeof useCheckinFlags> & { count: number };
 const LiveContext = createContext<Live | null>(null);
 
-/** Phones have room for the five event tabs; these two share one, "After". */
-const AFTER: EventTabId[] = ["attendance", "details"];
+/** Phones have room for the five event tabs; these two share one, "Manage". */
+const MANAGE: EventTabId[] = ["attendance", "details"];
 
 /**
  * The officer event page below its title: a bar that stays at the top (check-in
@@ -85,7 +85,7 @@ export function EventConsole({
     on
       ? "text-maize after:absolute after:inset-x-1 after:bottom-0 after:h-[3px] after:rounded-t after:bg-maize"
       : "text-fg-2 hover:text-fg";
-  const inAfter = AFTER.includes(active);
+  const inManage = MANAGE.includes(active);
 
   return (
     <LiveContext value={{ ...live, count }}>
@@ -113,7 +113,7 @@ export function EventConsole({
               href={`?tab=${t.id}`}
               onClick={(e) => open(e, t.id)}
               aria-current={t.id === active ? "page" : undefined}
-              className={`${tabLink} ${tone(t.id === active)} ${AFTER.includes(t.id) ? "max-md:hidden" : ""} ${t.id === AFTER[0] ? "xl:ml-3 xl:before:absolute xl:before:inset-y-3 xl:before:-left-1.5 xl:before:w-px xl:before:bg-line" : ""}`}
+              className={`${tabLink} ${tone(t.id === active)} ${MANAGE.includes(t.id) ? "max-md:hidden" : ""} ${t.id === MANAGE[0] ? "xl:ml-3 xl:before:absolute xl:before:inset-y-3 xl:before:-left-1.5 xl:before:w-px xl:before:bg-line" : ""}`}
             >
               {t.icon}
               {t.label}
@@ -121,24 +121,24 @@ export function EventConsole({
             </a>
           ))}
           <a
-            href={`?tab=${AFTER[0]}`}
-            onClick={(e) => open(e, inAfter ? active : AFTER[0])}
-            aria-current={inAfter ? "true" : undefined}
-            className={`${tabLink} ${tone(inAfter)} md:hidden`}
+            href={`?tab=${MANAGE[0]}`}
+            onClick={(e) => open(e, inManage ? active : MANAGE[0])}
+            aria-current={inManage ? "true" : undefined}
+            className={`${tabLink} ${tone(inManage)} md:hidden`}
           >
-            <Ellipsis aria-hidden="true" />
-            After<span className="sr-only"> the event: attendance and details</span>
+            <ClipboardList aria-hidden="true" />
+            Manage<span className="sr-only"> the event: attendance and details</span>
           </a>
         </nav>
       </div>
 
       <StaleNotice />
 
-      {/* Phones: the two sections under "After". */}
-      {inAfter && (
-        <nav aria-label="After the event" className="mt-4 grid grid-cols-2 rounded-xl border border-line/70 bg-bg-2 p-1 md:hidden">
+      {/* Phones: the two sections under "Manage". */}
+      {inManage && (
+        <nav aria-label="Manage the event" className="mt-4 grid grid-cols-2 rounded-xl border border-line/70 bg-bg-2 p-1 md:hidden">
           {tabs
-            .filter((t) => AFTER.includes(t.id))
+            .filter((t) => MANAGE.includes(t.id))
             .map((t) => (
               <a
                 key={t.id}
