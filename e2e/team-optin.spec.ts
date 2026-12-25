@@ -78,6 +78,30 @@ test("a member joins, switches and leaves a team; full and locked teams are refu
   await expect(page.getByText("Switch or leave team")).toHaveCount(0);
 });
 
+test("someone who comes late picks a team on Play", async ({ page }) => {
+  const pat = await createUser({ fullName: "Lee Late" });
+  const ev = await createEvent({ open: true });
+  expect(await checkInAs(pat, ev.code)).toBe("ok");
+  await signIn(page, pat.uniqname, "/play");
+  await expect(page.getByText("Waiting for the game link…")).toBeVisible();
+  await officerRpc("set_event_team_count", { p_event_id: ev.id, p_count: 2 });
+  await expect(page.getByRole("heading", { name: "Join a team" })).toBeVisible();
+  await expectAccessible(page, "play: join a team");
+  await expectLayoutOk(page, "play: join a team");
+  await page.getByRole("button", { name: "Join Team Red" }).click();
+  const card = page.getByTestId("my-team");
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText("You're on Team Red");
+  await expect(page.getByText("Waiting for the game link…")).toHaveCount(0);
+
+  // An officer moves them: the card and the picker both follow, live.
+  const [, blue] = (await overview(ev.id)).teams;
+  await officerRpc("move_event_team_member", { p_event_id: ev.id, p_user_id: pat.id, p_team_id: blue.id });
+  await expect(card).toContainText("You're on Team Blue");
+  await page.getByText("Switch or leave team").click();
+  await expect(page.getByRole("button", { name: "Switch to Team Red" })).toBeVisible();
+});
+
 test("two members going for the last spot at once: one gets it", async () => {
   const ev = await createEvent({ open: true });
   const people = await Promise.all(["Al One", "Bo Two", "Cy Three", "Di Four", "Ed Five"].map((fullName) => createUser({ fullName })));

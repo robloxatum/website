@@ -1,5 +1,5 @@
 // 17. Design review: event-page actions (RSVP first, check in yellow on event
-//     day), signed-out header (Sign up), button wording, Events tabs, building
+//     day), signed-out header (Join), button wording, Events tabs, building
 //     names on event pages.
 import type { Locator } from "@playwright/test";
 import { randomUUID } from "node:crypto";
@@ -34,7 +34,7 @@ function clubInput(date: Date) {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }
 
-test("event page, days before: RSVP is the yellow action under the details and above the flyer; check in is outline", async ({ page }) => {
+test("event page, days before: RSVP is the yellow action right under the title, on a small phone's first screen; no check in yet", async ({ page }) => {
   const event = await createEvent({ startMin: 60 * 24 * 3, endMin: 60 * 24 * 3 + 120 });
   await withFlyer(event.id);
   // Next's image optimizer won't fetch from the local (private-address) Supabase: serve the flyer image directly.
@@ -46,7 +46,7 @@ test("event page, days before: RSVP is the yellow action under the details and a
   const signInToRsvp = actions.getByRole("link", { name: "RSVP with umich" });
   await expect(signInToRsvp).toBeVisible();
   expect(await isPrimary(signInToRsvp)).toBe(true);
-  await expect(signInToRsvp).toHaveAttribute("href", `/login?next=${encodeURIComponent(`/events/${event.id}`)}`);
+  await expect(signInToRsvp).toHaveAttribute("href", `/login?next=${encodeURIComponent(`/events/${event.id}?rsvp=1`)}`);
   const firstTime = actions.getByText("First time? This creates your account.");
   await expect(firstTime).toBeVisible();
   expect(await top(firstTime)).toBeGreaterThan(await top(signInToRsvp));
@@ -57,20 +57,23 @@ test("event page, days before: RSVP is the yellow action under the details and a
   await expect(rsvp).toHaveAttribute("aria-pressed", "false");
   expect(await isPrimary(rsvp)).toBe(true);
 
-  const checkIn = page.getByRole("link", { name: "Check in at the event" });
-  await expect(checkIn).toHaveCount(1);
-  expect(await isPrimary(checkIn)).toBe(false);
-  await expect(actions.getByRole("link", { name: /check in/i })).toHaveCount(0);
+  // Days away: nothing to check in to yet.
+  await expect(page.locator("main").getByRole("link", { name: /check in/i })).toHaveCount(0);
 
-  // Right under the details; on phones above the flyer, on desktop the flyer is in the right-hand column.
-  const details = page.locator("article dl");
+  // Between the title and the details; on phones above the flyer, on desktop the flyer is in the right-hand column.
   const flyer = page.locator("#flyer-heading");
   await expect(flyer).toBeVisible();
-  const detailsBottom = (await details.boundingBox())!.y + (await details.boundingBox())!.height;
-  expect(await top(rsvp)).toBeGreaterThan(detailsBottom);
-  expect(await top(rsvp) - detailsBottom).toBeLessThan(60);
-  if (isPhone(page)) expect(await top(rsvp)).toBeLessThan(await top(flyer));
-  expect(await top(rsvp)).toBeLessThan(await top(checkIn));
+  expect(await top(rsvp)).toBeGreaterThan(await top(page.getByRole("heading", { level: 1 })));
+  expect(await top(rsvp)).toBeLessThan(await top(page.locator("article dl")));
+  if (isPhone(page)) {
+    expect(await top(rsvp)).toBeLessThan(await top(flyer));
+    // A small phone (iPhone SE): the button is above the bottom bar without scrolling.
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 375, height: 667 });
+    const [button, bar] = [(await rsvp.boundingBox())!, (await page.getByRole("navigation").filter({ has: page.getByRole("link", { name: "Check In", exact: true }) }).last().boundingBox())!];
+    expect(button.y + button.height).toBeLessThan(bar.y);
+    await page.setViewportSize(size);
+  }
 
   // RSVP'd: "You're going", with a check, not yellow any more.
   await rsvp.click();
@@ -105,12 +108,12 @@ test("event page, event day (from 2 hours before): check in is the yellow action
   await page.goto(`/events/${live.id}`);
   expect(await isPrimary(actions.getByRole("link", { name: "I'm here: check in" }))).toBe(true);
 
-  // Just outside the window (2h05 before): RSVP yellow, check in outline.
+  // Just outside the window (2h05 before): RSVP yellow, no check in.
   const later = await createEvent({ startMin: 125, endMin: 240 });
   await page.goto(`/events/${later.id}`);
   await expect(actions.getByRole("button", { name: "I’m going" })).toBeEnabled();
   expect(await isPrimary(actions.getByRole("button", { name: "I’m going" }))).toBe(true);
-  expect(await isPrimary(page.getByRole("link", { name: "Check in at the event" }))).toBe(false);
+  await expect(page.locator("main").getByRole("link", { name: /check in/i })).toHaveCount(0);
 
   // Over: neither.
   const over = await createEvent({ startMin: -200, endMin: -60 });
@@ -120,20 +123,20 @@ test("event page, event day (from 2 hours before): check in is the yellow action
   await expect(page.locator("main").getByRole("link", { name: /check in/i })).toHaveCount(0);
 });
 
-test("signed-out header: a yellow Sign up (to /join) and a plain Sign in; neither on /join or /login; Check In outline on desktop", async ({ page }) => {
+test("signed-out header: a yellow Join (to /join) and a plain Sign in; neither on /join or /login; Check In outline on desktop", async ({ page }) => {
   await page.goto("/events");
   const header = page.locator("header").first();
-  const signUp = header.getByRole("link", { name: "Sign up", exact: true });
-  await expect(signUp).toBeVisible();
-  await expect(signUp).toHaveAttribute("href", "/join");
-  expect(await isPrimary(signUp)).toBe(true);
-  // Returning members: plain text, not a button, right before Sign up.
+  const join = header.getByRole("link", { name: "Join", exact: true });
+  await expect(join).toBeVisible();
+  await expect(join).toHaveAttribute("href", "/join");
+  expect(await isPrimary(join)).toBe(true);
+  // Returning members: plain text, not a button, right before Join.
   const signIn_ = header.getByRole("link", { name: "Sign in", exact: true });
   await expect(signIn_).toBeVisible();
   await expect(signIn_).toHaveAttribute("href", "/login");
   expect(await isPrimary(signIn_)).toBe(false);
   expect(await signIn_.getAttribute("class")).not.toContain("border");
-  const [inBox, upBox] = [(await signIn_.boundingBox())!, (await signUp.boundingBox())!];
+  const [inBox, upBox] = [(await signIn_.boundingBox())!, (await join.boundingBox())!];
   expect(inBox.x + inBox.width).toBeLessThanOrEqual(upBox.x);
   expect(upBox.x - (inBox.x + inBox.width)).toBeLessThan(24);
   if (!isPhone(page)) {
@@ -151,37 +154,37 @@ test("signed-out header: a yellow Sign up (to /join) and a plain Sign in; neithe
   const event = await createEvent({ startMin: 60 * 24 * 6, endMin: 60 * 24 * 6 + 60 });
   await page.goto(`/events/${event.id}`);
   await expect(header.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
-  await expect(header.getByRole("link", { name: "Sign up", exact: true })).toBeVisible();
+  await expect(header.getByRole("link", { name: "Join", exact: true })).toBeVisible();
 
   // /join and /login have their own sign-up / sign-in buttons: none in the header, in the first HTML too.
   for (const path of ["/join", "/login"]) {
     const html = await (await page.request.get(path)).text();
-    expect(html, path).not.toContain(">Sign up<"); // nor streamed in later
+    expect(html.slice(html.indexOf("<header"), html.indexOf("</header>")), path).not.toContain(">Join<");
     expect(html.slice(html.indexOf("<header"), html.indexOf("</header>")), path).not.toContain(">Sign in<");
     await page.goto(path);
-    await expect(header.getByRole("link", { name: "Sign up", exact: true }), path).toHaveCount(0);
+    await expect(header.getByRole("link", { name: "Join", exact: true }), path).toHaveCount(0);
     await expect(header.getByRole("link", { name: "Sign in", exact: true }), path).toHaveCount(0);
   }
 
-  // Members: Check In stays yellow, no Sign up or Sign in.
+  // Members: Check In stays yellow, no Join or Sign in.
   await signIn(page, await createUser(), "/events");
-  await expect(header.getByRole("link", { name: "Sign up", exact: true })).toHaveCount(0);
+  await expect(header.getByRole("link", { name: "Join", exact: true })).toHaveCount(0);
   await expect(header.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
   if (!isPhone(page)) await expect(header.getByRole("link", { name: "Check In" })).toHaveClass(/bg-maize/); // once the session streams in
 });
 
-test("button wording: 'Sign up with umich', 'Join the club', and the sign-in page's first-time line", async ({ page }) => {
+test("button wording: 'Join' everywhere, and the sign-in page's first-time line", async ({ page }) => {
   await page.goto("/join");
-  await expect(page.getByRole("button", { name: "Sign up with umich" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Join with umich" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in", exact: true }).last()).toHaveAttribute("href", "/login");
 
   await page.goto("/");
-  const join = page.locator("main").getByRole("link", { name: "Join the club" });
+  const join = page.locator("main").getByRole("link", { name: "Join", exact: true });
   await expect(join).toHaveCount(2); // hero and banner
   for (const l of await join.all()) await expect(l).toHaveAttribute("href", "/join");
   await expect(page.locator("main").getByText("Join the Community")).toHaveCount(0);
   // Above the hero buttons, in the description's color.
-  const line = page.getByText("Sign up with umich to RSVP and check in with one tap.");
+  const line = page.locator("main").getByText("Join with umich to RSVP and check in with one tap.");
   await expect(line).toBeVisible();
   expect(await top(line)).toBeLessThan(await top(join.first()));
   expect(await top(join.first()) - (await top(line))).toBeLessThan(100);
@@ -189,7 +192,7 @@ test("button wording: 'Sign up with umich', 'Join the club', and the sign-in pag
   expect(await color(line)).toBe(await color(page.getByText(pitch, { exact: true }).first()));
 
   await page.goto("/about");
-  await expect(page.locator("main").getByRole("link", { name: "Join the club" })).toHaveAttribute("href", "/join");
+  await expect(page.locator("main").getByRole("link", { name: "Join", exact: true })).toHaveAttribute("href", "/join");
 
   await page.goto("/login");
   await expect(page.getByText("First time? Signing in creates your account.")).toBeVisible();

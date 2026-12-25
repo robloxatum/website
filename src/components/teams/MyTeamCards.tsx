@@ -7,7 +7,7 @@ import { LoadFailed } from "@/components/ui/LoadFailed";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { CHECKED_IN_EVENT, teamLabel, textOn, type MyTeam } from "@/lib/teams";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
-import { publishTeamEvents } from "./team-events-store";
+import { publishTeamEvents, teamsRead } from "./team-events-store";
 
 /**
  * The member's own team at each event they're checked in to. Live: an EMPTY
@@ -39,6 +39,7 @@ export function MyTeamCards({ eventIds, initial, className = "" }: { eventIds: s
         setRows(next);
         // Play hides an event's Game servers card while you're on a team there.
         publishTeamEvents(next.filter((r) => r.team_id).map((r) => r.event_id));
+        teamsRead();
       }
     }, []),
   );

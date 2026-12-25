@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { LiveQuestions } from "@/components/questions/LiveQuestions";
 import { MyTeams } from "@/components/teams/MyTeams";
 import { Skeleton } from "@/components/ui/Primitives";
 import { container } from "@/components/ui/styles";
@@ -19,9 +18,6 @@ export default function CheckinPage({ searchParams }: PageProps<"/checkin">) {
       </Suspense>
       <Suspense>
         <MyTeams className="mx-auto mt-6 max-w-md" />
-      </Suspense>
-      <Suspense>
-        <LiveQuestions />
       </Suspense>
     </div>
   );

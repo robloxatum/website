@@ -3,10 +3,13 @@
 import { CircleCheck, Hand, LogIn, RotateCcw } from "lucide-react";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { button } from "@/components/ui/styles";
 import type { CalendarEvent } from "@/lib/calendar";
 import { loadClient } from "@/lib/supabase/client-lazy";
+
+/** On the way back from signing in to RSVP: /events/<id>?rsvp=1. */
+const RSVP_PARAM = "rsvp";
 
 type State =
   | { kind: "loading" }
@@ -20,7 +23,8 @@ type State =
  * on the event page until event day (`primary`), then outline. Once RSVP'd it
  * reads "You're going" with a check. Private: only the member's
  * own RSVP is read or written (RLS), and no counts or names are shown. Signed
- * out, it sends people to sign in and back to this event. RSVP never affects
+ * out, it sends people to sign in and back to this event, where the RSVP is
+ * saved for them. RSVP never affects
  * check-in. Callers hide it once the event is over.
  */
 export function RsvpToggle({ event, primary = true, className = "" }: { event: CalendarEvent; primary?: boolean; className?: string }) {
@@ -54,6 +58,20 @@ export function RsvpToggle({ event, primary = true, className = "" }: { event: C
       clearTimeout(slow);
     };
   }, [event.id, tries]);
+
+  // Back from "RSVP with umich": finish the RSVP they asked for (once; the
+  // address then loses its ?rsvp=1, so a reload or a shared link does nothing).
+  const askedFor = useEffectEvent(() => {
+    if (state.kind !== "ready") return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(RSVP_PARAM) || url.pathname !== `/events/${event.id}`) return;
+    url.searchParams.delete(RSVP_PARAM);
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    if (!state.going) void toggle();
+  });
+  useEffect(() => {
+    if (state.kind === "ready") askedFor();
+  }, [state.kind]);
 
   async function toggle() {
     if (state.kind !== "ready" || busy) return;
@@ -101,7 +119,7 @@ export function RsvpToggle({ event, primary = true, className = "" }: { event: C
     return (
       <div className={className}>
         <Link
-          href={`/login?next=${encodeURIComponent(`/events/${event.id}`)}`}
+          href={`/login?next=${encodeURIComponent(`/events/${event.id}?${RSVP_PARAM}=1`)}`}
           className={button({ variant: primary ? "primary" : "secondary", size: "lg", className: "w-full sm:w-auto" })}
         >
           <LogIn aria-hidden="true" />

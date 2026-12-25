@@ -1,23 +1,15 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
-import { InAppBrowserNotice } from "@/components/InAppBrowserNotice";
+import { useState } from "react";
+import { useInAppBrowser } from "@/components/InAppBrowserNotice";
 import { button } from "@/components/ui/styles";
 import { detectInAppBrowser } from "@/lib/in-app-browser";
 import { loadClient } from "@/lib/supabase/client-lazy";
 
-const noSubscribe = () => () => {};
-
-/** The in-app browser we're in (Instagram, GroupMe, ...), or null. Null on the server. */
-function useInAppBrowser() {
-  const ua = useSyncExternalStore(noSubscribe, () => navigator.userAgent, () => "");
-  return detectInAppBrowser(ua);
-}
-
 /**
  * "Sign in with Google" (login, /join sign-up; check-in goes through /login).
- * In an in-app browser it shows how to open the page in their real browser instead,
- * and never starts the Google flow there (Google answers disallowed_useragent).
+ * In an in-app browser it points at the steps on top of the page (InAppBrowserSteps,
+ * which every page with this button has) and never starts the Google flow there (Google answers disallowed_useragent).
  */
 export function GoogleButton({
   next,
@@ -51,7 +43,13 @@ export function GoogleButton({
     }
   }
 
-  if (inApp) return <InAppBrowserNotice browser={inApp} />;
+  if (inApp) {
+    return (
+      <a href="#in-app-title" className={button({ variant: "secondary", size, full: true })}>
+        Open in your browser to sign in
+      </a>
+    );
+  }
 
   return (
     <div>

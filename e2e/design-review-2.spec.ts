@@ -82,15 +82,16 @@ test("event page on phones: date and time share a row, the location card opens t
   const fact = (name: string) => page.locator("main article dl > div").filter({ hasText: name });
   await expect(fact("Location")).toContainText("Central Campus Classroom Building"); // streamed in
   for (const name of ["Date", "Time", "Location"]) await expect(fact(name)).toBeVisible();
+  await fact("Location").scrollIntoViewIfNeeded(); // under the RSVP button and the flyer's cover
   const [date, time, location] = [await box(fact("Date")), await box(fact("Time")), await box(fact("Location"))];
   expect(Math.abs(date.y - time.y)).toBeLessThan(2); // one row (also on desktop, as before)
   expect(time.x).toBeGreaterThan(date.x);
   if (isPhone(page)) {
     expect(location.y).toBeGreaterThan(date.y + date.height - 1); // its own row, full width
     expect(location.width).toBeGreaterThan(date.width * 1.8);
-    // The RSVP button is right under the facts, within the first screen.
+    // The RSVP button is right above the facts.
     const rsvp = page.getByTestId("primary-actions").getByRole("link", { name: "RSVP with umich" });
-    expect((await box(rsvp)).y + (await box(rsvp)).height).toBeLessThan(page.viewportSize()!.height);
+    expect((await box(rsvp)).y + (await box(rsvp)).height).toBeLessThan(date.y);
   }
   // Anywhere on the card is the map link (not just the word "Map").
   const hit = await page.evaluate(

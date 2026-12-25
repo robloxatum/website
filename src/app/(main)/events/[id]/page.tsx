@@ -94,7 +94,7 @@ async function EventDetails({ params }: { params: PageProps<"/events/[id]">["par
   // Building codes spelled out here ("CCCB 1420" -> Central Campus Classroom Building, Room 1420); cards keep the code.
   const place = resolveLocation(event.location);
   const facts = [
-    // Phones: date and time share a row (short date), so the RSVP button sits higher.
+    // Phones: date and time share a row (short date), so the details stay short.
     { icon: CalendarDays, label: "Date", value: formatLongDate(event.starts_at), short: formatDate(event.starts_at), half: true },
     {
       icon: Clock3,
@@ -114,10 +114,10 @@ async function EventDetails({ params }: { params: PageProps<"/events/[id]">["par
         category={event.category}
         cover={cover}
         preload
-        className="aspect-[2/1] w-full rounded-t-2xl sm:aspect-[5/2]"
+        className="aspect-[5/2] w-full rounded-t-2xl"
         sizes="(min-width: 1024px) 1024px, 100vw"
       />
-      {/* Reading order: title, details, RSVP (or check in on event day), game link, flyer, then description and the
+      {/* Reading order: title, RSVP (or check in on event day), details, game link, flyer, then description and the
           other buttons. From lg
           up the flyer moves to a column on the right, beside everything else. */}
       <div
@@ -134,6 +134,11 @@ async function EventDetails({ params }: { params: PageProps<"/events/[id]">["par
           {event.state === "cancelled" && <p className="mt-3 text-lg font-semibold text-bad">This event is cancelled.</p>}
         </div>
 
+        {/* The main action, right under the title: on a small phone it stays clear of the bar at the bottom. */}
+        <Suspense fallback={null}>
+          <PrimaryActions event={event} />
+        </Suspense>
+
         <dl className="mt-6 grid grid-cols-2 gap-3 lg:col-start-1">
           {facts.map((f) => (
             <Fact key={f.label} {...f} />
@@ -142,11 +147,6 @@ async function EventDetails({ params }: { params: PageProps<"/events/[id]">["par
             <AttendanceFact event={event} attendance={listed?.attendance ?? null} />
           </Suspense>
         </dl>
-
-        {/* The main action, right under the details (above the flyer on phones). */}
-        <Suspense fallback={null}>
-          <PrimaryActions event={event} />
-        </Suspense>
 
         {/* Checked-in members only (worked out in the browser); it shows nothing once the event is over. */}
         {event.state === "active" && (
@@ -253,9 +253,9 @@ async function AttendanceFact({ event, attendance }: { event: PublicEvent; atten
   return <Fact icon={Users} label="Attendance" value={`${attendance} attended`} />;
 }
 
-function CheckInButton({ status, primary }: { status: string; primary: boolean }) {
+function CheckInButton({ status }: { status: string }) {
   return (
-    <Link href="/checkin" className={button({ variant: primary ? "primary" : "secondary", size: "lg" })}>
+    <Link href="/checkin" className={button({ size: "lg" })}>
       <QrCode aria-hidden="true" />
       {status === "live" ? "I'm here: check in" : "Check in at the event"}
     </Link>
@@ -279,9 +279,10 @@ function CheckedIn() {
 }
 
 /**
- * Under the details: RSVP is the yellow action until event day; from 2 hours
+ * Under the title: RSVP is the yellow action until event day; from 2 hours
  * before the start until the end, "Check in" is, with RSVP next to it in
- * outline (one yellow button at a time). Already checked in: Play instead. Nothing once the event is over or cancelled.
+ * outline (one yellow button at a time). Already checked in: Play instead of
+ * both. Nothing once the event is over or cancelled.
  */
 async function PrimaryActions({ event }: { event: PublicEvent }) {
   const status = await currentStatus(event);
@@ -290,22 +291,25 @@ async function PrimaryActions({ event }: { event: PublicEvent }) {
   const checkedIn = (await getMemberNav()).checkedIn.some((e) => e.id === event.id);
   return (
     <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start lg:col-start-1" data-testid="primary-actions">
-      {checkedIn ? <CheckedIn /> : eventDay && <CheckInButton status={status} primary />}
-      <RsvpToggle event={event} primary={!eventDay && !checkedIn} />
+      {checkedIn ? (
+        <CheckedIn />
+      ) : (
+        <>
+          {eventDay && <CheckInButton status={status} />}
+          <RsvpToggle event={event} primary={!eventDay} />
+        </>
+      )}
     </div>
   );
 }
 
-/** Check in (before event day), calendar buttons. Past and cancelled events: subscribe only. */
+/** Calendar buttons. Past and cancelled events: subscribe only. */
 async function EventActions({ event }: { event: PublicEvent }) {
   const status = await currentStatus(event);
   const over = status === "completed" || status === "cancelled";
-  const eventDay = !over && (await checkInTime(event));
-  const checkedIn = !over && (await getMemberNav()).checkedIn.some((e) => e.id === event.id);
   return (
     // Wraps to a second row when the buttons don't fit side by side (e.g. tablets).
     <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-      {!over && !eventDay && !checkedIn && <CheckInButton status={status} primary={false} />}
       {!over && <AddToCalendar event={event} full="phone" />}
       <CalendarButton />
     </div>

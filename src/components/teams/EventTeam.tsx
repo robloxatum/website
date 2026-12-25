@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, Lock, UsersRound } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { button, card } from "@/components/ui/styles";
 import { connectionMessage } from "@/lib/attempt";
@@ -10,15 +10,19 @@ import { loadClient } from "@/lib/supabase/client-lazy";
 import { joinError, parseTeamsToJoin, teamLabel, type MyTeam, type TeamsToJoin, type TeamToJoin } from "@/lib/teams";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import { TeamCard } from "./MyTeamCards";
+import { onTeamsRead } from "./team-events-store";
 
 /**
- * The event page's team section, for a member checked in to the event: their
- * team card, and "Join a team" to pick one with room, switch or leave. Nothing
+ * An event's team section, for a member checked in to the event: their team
+ * card, and "Join a team" to pick one with room, switch or leave. Nothing
  * if the event has no teams. The database decides what's allowed
  * (join_event_team); this shows it. Live: team:<event id>.
  * `children` (the event's game servers) show while they aren't on a team, as on Play.
+ * `pickerOnly` (Play): the page's own MyTeamCards shows the team and listens for
+ * changes, so this leaves the card out and re-reads whenever that does (two
+ * listeners on one topic would cut each other off).
  */
-export function EventTeam({ eventId, children }: { eventId: string; children: React.ReactNode }) {
+export function EventTeam({ eventId, pickerOnly = false, children }: { eventId: string; pickerOnly?: boolean; children?: React.ReactNode }) {
   const [data, setData] = useState<TeamsToJoin | null>(null);
   const [mine, setMine] = useState<MyTeam | null>(null);
   const [message, setMessage] = useState<{ bad: boolean; text: string } | null>(null);
@@ -37,7 +41,8 @@ export function EventTeam({ eventId, children }: { eventId: string; children: Re
       setMine(((own.data ?? []) as MyTeam[]).find((r) => r.event_id === eventId && r.team_id) ?? null);
     }, [eventId]),
   );
-  useLiveTopics([`team:${eventId}`], () => void reload(), 20_000, true);
+  useLiveTopics(pickerOnly ? [] : [`team:${eventId}`], () => void reload(), 20_000, true);
+  useEffect(() => (pickerOnly ? onTeamsRead(() => void reload()) : undefined), [pickerOnly, reload]);
 
   // The button that was tapped can be gone: focus the result, which also reads it out.
   useEffect(() => {
@@ -62,8 +67,8 @@ export function EventTeam({ eventId, children }: { eventId: string; children: Re
   }
 
   return (
-    <div className="space-y-4">
-      {mine && <TeamCard row={mine} showEvent={false} />}
+    <div className="space-y-4 empty:hidden">
+      {mine && !pickerOnly && <TeamCard row={mine} showEvent={false} />}
       {message && (
         <p ref={status} tabIndex={-1} className={`text-sm font-semibold outline-none ${message.bad ? "text-bad" : "text-ok"}`}>
           {message.text}
@@ -78,6 +83,7 @@ export function EventTeam({ eventId, children }: { eventId: string; children: Re
 function Picker({ data, pending, onPick }: { data: TeamsToJoin; pending: boolean; onPick: (team: TeamToJoin | null) => void }) {
   const on = data.team_id;
   const [leaving, setLeaving] = useState(false);
+  const headingId = useId();
   if (data.blocked === "ended" || data.blocked === "officers_out") return null;
   if (data.blocked) {
     return (
@@ -157,8 +163,8 @@ function Picker({ data, pending, onPick }: { data: TeamsToJoin; pending: boolean
     );
   }
   return (
-    <section aria-labelledby="join-team-heading" className={`${card} p-4 sm:p-5`}>
-      <h3 id="join-team-heading" className="flex items-center gap-2 text-lg text-fg">
+    <section aria-labelledby={headingId} className={`${card} p-4 sm:p-5`}>
+      <h3 id={headingId} className="flex items-center gap-2 text-lg text-fg">
         <UsersRound aria-hidden="true" className="size-5 text-maize" />
         Join a team
       </h3>

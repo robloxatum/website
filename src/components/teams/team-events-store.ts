@@ -16,6 +16,14 @@ export function publishTeamEvents(ids: string[] | null) {
   for (const l of listeners) l();
 }
 
+/** Called after each live read of the member's teams (someone joined, moved, or teams changed). */
+const readers = new Set<() => void>();
+export const teamsRead = () => readers.forEach((fn) => fn());
+export function onTeamsRead(fn: () => void) {
+  readers.add(fn);
+  return () => void readers.delete(fn);
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => void listeners.delete(listener);

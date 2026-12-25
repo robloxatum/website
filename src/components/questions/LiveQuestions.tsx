@@ -1,13 +1,13 @@
 import { getMemberNav } from "@/lib/member-nav";
-import { LiveQuestionPopup } from "./LiveQuestionPopup";
+import { LiveQuestionsHere } from "./LiveQuestionsHere";
 
 /**
- * Live-question popup for signed-in members, on the Check In / Play tab (the
- * nav shows Play instead of Check In while you're checked in to a live event).
- * Listens on the events you're checked in to that haven't ended.
+ * Live questions, polls and roll calls, popping up on whichever page a member
+ * at an event has open (SiteChrome). Listens on the events they're checked in
+ * to that haven't ended; nothing for anyone else.
  */
 export async function LiveQuestions() {
   const nav = await getMemberNav(); // request-time (reads the session)
   if (!nav.member) return null;
-  return <LiveQuestionPopup eventIds={nav.checkedIn.map((e) => e.id)} />;
+  return <LiveQuestionsHere eventIds={nav.checkedIn.map((e) => e.id)} />;
 }

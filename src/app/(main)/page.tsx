@@ -1,20 +1,28 @@
-import { ArrowRight, CalendarDays, Users } from "lucide-react";
+import { ArrowRight, CalendarDays, Gamepad2, QrCode, Users } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
-import { HeroScene, Mascot } from "@/components/art/Art";
+import { EventCover, HeroScene, Mascot } from "@/components/art/Art";
 import { CubeCluster } from "@/components/art/Cubes";
 import { FoundersWithAvatars } from "@/components/content/Founders";
 import { FeaturedPanel, HomeWhatWeDo } from "@/components/content/SiteContent";
+import { RsvpToggle } from "@/components/events/RsvpToggle";
 import { TaglineWordmark } from "@/components/Logo";
 import { EmptyState, Panel } from "@/components/ui/Blocks";
 import { MailingListButton } from "@/components/ui/ClubLinkButtons";
-import { EventCard } from "@/components/ui/EventCards";
-import { SectionLabel, Skeleton } from "@/components/ui/Primitives";
+import { EventCard, EventMeta, NextEventRow } from "@/components/ui/EventCards";
+import { SectionLabel } from "@/components/ui/Primitives";
 import { button, card, container } from "@/components/ui/styles";
 import { art } from "@/content/art";
 import { pitch } from "@/content/join";
-import { getEventLists } from "@/lib/events";
+import { getProfile } from "@/lib/auth";
+import { isCheckInTime } from "@/lib/event-day";
+import { eventStatus, getEventLists } from "@/lib/events";
+import { flyerOf, flyerUrl } from "@/lib/flyers";
+import { getMemberNav } from "@/lib/member-nav";
+import { callName } from "@/lib/names";
 import { getFeaturedPanel, getJoinContent } from "@/lib/site-content-data";
+import type { ListedEvent } from "@/lib/types";
 
 export default function HomePage() {
   return (
@@ -32,19 +40,10 @@ export default function HomePage() {
             <h1 className="mt-5">
               <TaglineWordmark preload className="h-auto w-full max-w-[min(100%,540px)]" />
             </h1>
-            <p className="mt-6 text-lg leading-relaxed text-fg sm:text-xl">{pitch}</p>
-            <p className="mt-3 font-semibold text-fg sm:text-lg">Sign up with umich to RSVP and check in with one tap.</p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Link href="/join" className={button({ size: "lg" })}>
-                <Users aria-hidden="true" />
-                Join the club
-              </Link>
-              {/* Solid backdrop so the scene doesn't show through the outline button. */}
-              <Link href="/events" className={button({ variant: "secondary", size: "lg", className: "bg-bg/85! backdrop-blur-sm" })}>
-                <CalendarDays aria-hidden="true" />
-                View Events
-              </Link>
-            </div>
+            {/* The visitor's version until the session is known, so nothing shifts for visitors. */}
+            <Suspense fallback={<VisitorIntro />}>
+              <HeroIntro />
+            </Suspense>
           </div>
         </div>
       </section>
@@ -75,10 +74,9 @@ export default function HomePage() {
                 No experience needed.
               </p>
             </div>
-            <Link href="/join" className={button({ size: "lg", className: "shrink-0" })}>
-              <Users aria-hidden="true" />
-              Join the club
-            </Link>
+            <Suspense fallback={<JoinLink className="shrink-0" />}>
+              <BannerLink />
+            </Suspense>
           </div>
         </section>
 
@@ -114,8 +112,131 @@ export default function HomePage() {
   );
 }
 
-async function UpcomingEvents({ beside }: { beside: boolean }) {
-  const { upcoming } = await getEventLists();
+function JoinLink({ className = "" }: { className?: string }) {
+  return (
+    <Link href="/join" className={button({ size: "lg", className })}>
+      <Users aria-hidden="true" />
+      Join
+    </Link>
+  );
+}
+
+function EventsLink({ className = "" }: { className?: string }) {
+  return (
+    <Link href="/events" className={button({ variant: "secondary", size: "lg", className })}>
+      <CalendarDays aria-hidden="true" />
+      View Events
+    </Link>
+  );
+}
+
+/** Solid backdrop so the scene doesn't show through the outline buttons over it. */
+const OVER_SCENE = "bg-bg/85! backdrop-blur-sm";
+
+function VisitorIntro() {
+  return (
+    <>
+      <p className="mt-6 text-lg leading-relaxed text-fg sm:text-xl">{pitch}</p>
+      <p className="mt-3 font-semibold text-fg sm:text-lg">Join with umich to RSVP and check in with one tap.</p>
+      <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+        <JoinLink />
+        <EventsLink className={OVER_SCENE} />
+      </div>
+    </>
+  );
+}
+
+/** Members: hello, and what's next for them (Play, check in or RSVP) instead of "Join". */
+async function HeroIntro() {
+  const profile = await getProfile(); // request-time (reads the session)
+  if (!profile) return <VisitorIntro />;
+  const [{ checkedIn }, { upcoming }] = await Promise.all([getMemberNav(), getEventLists()]);
+  const { next, playing, eventDay } = whatsNext(upcoming, checkedIn);
+  return (
+    <div data-testid="member-hero" className="mt-6">
+      <h2 className="text-3xl text-fg sm:text-4xl">Hey {callName(profile)}!</h2>
+      {next ? (
+        <>
+          <div className="mt-4">
+            <NextEventRow event={next} />
+          </div>
+          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
+            {playing ? (
+              <Link href="/play" className={button({ size: "lg" })}>
+                <Gamepad2 aria-hidden="true" />
+                Play
+              </Link>
+            ) : (
+              <>
+                {eventDay && (
+                  <Link href="/checkin" className={button({ size: "lg" })}>
+                    <QrCode aria-hidden="true" />
+                    Check in
+                  </Link>
+                )}
+                <RsvpToggle event={next} primary={!eventDay} />
+              </>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="mt-3 text-lg text-fg">No event on the calendar yet. We&apos;ll post the next one here.</p>
+          <div className="mt-6 flex">
+            <EventsLink className={`${OVER_SCENE} max-sm:w-full`} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The event a member would act on now: the one they're checked in to, or the next one. Reads the clock (once per request). */
+function whatsNext(upcoming: ListedEvent[], checkedIn: { id: string }[]) {
+  const ahead = upcoming.filter((e) => eventStatus(e) !== "completed");
+  const here = ahead.find((e) => checkedIn.some((c) => c.id === e.id));
+  const next = here ?? ahead[0] ?? null;
+  return { next: next && { ...next, status: eventStatus(next) }, playing: !!here, eventDay: !!next && isCheckInTime(next) };
+}
+
+async function BannerLink() {
+  return (await getProfile()) ? <EventsLink className="shrink-0" /> : <JoinLink className="shrink-0" />;
+}
+
+/** Nothing scheduled: the last event with its flyer, so Home shows what the club does rather than an empty calendar. */
+function LatestEvent({ event }: { event: ListedEvent }) {
+  const flyer = flyerOf(event);
+  return (
+    <div className="grid gap-5 sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)] sm:items-center sm:gap-8">
+      {flyer ? (
+        <Image
+          src={flyerUrl(flyer.path)}
+          alt={`Flyer for ${event.title}`}
+          width={flyer.width}
+          height={flyer.height}
+          sizes="240px"
+          className="mx-auto max-h-80 w-auto rounded-xl border border-line/60"
+        />
+      ) : (
+        <EventCover category={event.category} cover={event.cover} className="aspect-[2/1] w-full rounded-xl" sizes="(min-width: 640px) 240px, 100vw" />
+      )}
+      <div>
+        <h3 className="text-xl text-fg sm:text-2xl">
+          <Link href={`/events/${event.id}`} className="hover:text-maize">
+            {event.title}
+          </Link>
+        </h3>
+        <EventMeta event={event} className="mt-2" />
+        <p className="mt-4 text-fg-2">That was our latest event. The next one will be announced soon.</p>
+        <div className="mt-4">
+          <MailingListButton variant="primary" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UpcomingEvents({ upcoming, beside }: { upcoming: ListedEvent[]; beside: boolean }) {
   if (upcoming.length === 0) {
     return (
       <EmptyState
@@ -147,10 +268,11 @@ async function UpcomingEvents({ beside }: { beside: boolean }) {
  * (cached; see lib/site-content-data). Off, the events take the full width.
  */
 async function UpcomingAndFeatured() {
-  const featured = await getFeaturedPanel();
+  const [featured, { upcoming, past }] = await Promise.all([getFeaturedPanel(), getEventLists()]);
+  const latest = upcoming.length === 0 ? past.find((e) => e.state === "active") : undefined;
   const events = (
     <Panel
-      title="Upcoming Events"
+      title={latest ? "Latest Event" : "Upcoming Events"}
       icon={CalendarDays}
       action={
         <Link href="/events" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-fg-2 hover:text-maize">
@@ -158,9 +280,7 @@ async function UpcomingAndFeatured() {
         </Link>
       }
     >
-      <Suspense fallback={<div className="grid gap-4 sm:grid-cols-3"><Skeleton className="h-72" /><Skeleton className="hidden h-72 sm:block" /><Skeleton className="hidden h-72 sm:block" /></div>}>
-        <UpcomingEvents beside={!!featured} />
-      </Suspense>
+      {latest ? <LatestEvent event={latest} /> : <UpcomingEvents upcoming={upcoming} beside={!!featured} />}
     </Panel>
   );
   if (!featured) return events;
