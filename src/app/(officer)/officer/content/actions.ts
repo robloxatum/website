@@ -1,6 +1,5 @@
 "use server";
 
-import { updateTag } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getProfile } from "@/lib/auth";
@@ -20,6 +19,7 @@ import {
 } from "@/lib/site-content";
 import { SITE_CONTENT_TAG } from "@/lib/site-content-data";
 import { createClient } from "@/lib/supabase/server";
+import { refreshPublicPages } from "@/lib/refresh-cache";
 
 /**
  * Saves for /officer/content. Each replaces one section in a single database
@@ -88,7 +88,7 @@ export async function saveLinks(prev: LinksState, formData: FormData): Promise<L
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("save_community_links", { p_expected: expected(formData), p_links: links.ok });
   if (error) return { ...prev, error: saveError(error) };
-  updateTag(SITE_CONTENT_TAG);
+  refreshPublicPages(SITE_CONTENT_TAG);
   return { version: (prev.version ?? 0) + 1, content: links.ok, lastEdit: { at: data as string, by: officerName(officer) } };
 }
 
@@ -105,7 +105,7 @@ export async function saveJoinContent(prev: JoinState, formData: FormData): Prom
     p_what: whatWeDo.ok,
   });
   if (error) return { ...prev, error: saveError(error) };
-  updateTag(SITE_CONTENT_TAG);
+  refreshPublicPages(SITE_CONTENT_TAG);
   return {
     version: (prev.version ?? 0) + 1,
     content: { faq: faq.ok, whatWeDo: whatWeDo.ok },
@@ -128,7 +128,7 @@ export async function saveFeatured(prev: FeaturedState, formData: FormData): Pro
     p_link_href: f.link_href,
   });
   if (error) return { ...prev, error: saveError(error) };
-  updateTag(SITE_CONTENT_TAG);
+  refreshPublicPages(SITE_CONTENT_TAG);
   return { version: (prev.version ?? 0) + 1, content: f, lastEdit: { at: data as string, by: officerName(officer) } };
 }
 
@@ -143,6 +143,6 @@ export async function saveAbout(prev: AboutState, formData: FormData): Promise<A
     p_timeline: about.ok.timeline,
   });
   if (error) return { ...prev, error: saveError(error) };
-  updateTag(SITE_CONTENT_TAG);
+  refreshPublicPages(SITE_CONTENT_TAG);
   return { version: (prev.version ?? 0) + 1, content: about.ok, lastEdit: { at: data as string, by: officerName(officer) } };
 }
