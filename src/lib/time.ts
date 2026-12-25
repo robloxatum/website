@@ -87,6 +87,11 @@ export function toClubInputValue(iso: string) {
   return `${w.y}-${pad(w.mo)}-${pad(w.d)}T${pad(w.h)}:${pad(w.mi)}`;
 }
 
+/** "2026-12-25" in club time: spreadsheets read it as a date, and it sorts. */
+export const exportDate = (iso: string) => toClubInputValue(iso).slice(0, 10);
+/** "2026-12-25 19:04" in club time, for exports. */
+export const exportDateTime = (iso: string) => toClubInputValue(iso).replace("T", " ");
+
 /** "YYYY-MM-DDTHH:mm" in club time -> ISO timestamp. Returns null if invalid. */
 export function fromClubInputValue(value: string): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);

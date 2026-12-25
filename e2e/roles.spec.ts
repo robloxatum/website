@@ -6,7 +6,9 @@ const memberRow = (page: import("@playwright/test").Page, uniqname: string) =>
   // A table row on wide screens, a card (list item) on phones.
   page.locator("tr:visible, li:visible").filter({ hasText: uniqname });
 
-const changeRole = (row: import("@playwright/test").Locator) => row.getByRole("button", { name: /^Change role/ });
+/** The row's Manage button; its dialog has Change role and Delete account. */
+const manage = (row: import("@playwright/test").Locator) => row.getByRole("button", { name: /^Manage/ });
+const pick = (page: import("@playwright/test").Page, what: string) => page.getByRole("dialog", { name: /^Manage/ }).getByRole("button", { name: what }).click();
 
 test("the owner gives each role and takes it back; each change is logged", async ({ page, browser }) => {
   const m = await createUser({ fullName: "Rosa Rolechange" });
@@ -16,8 +18,10 @@ test("the owner gives each role and takes it back; each change is logged", async
   const dialog = page.getByRole("dialog", { name: "Change Rosa Rolechange's role" });
 
   // Opens on the current role, by keyboard; Escape changes nothing and gives focus back.
-  await changeRole(row).focus();
+  await manage(row).focus();
   await page.keyboard.press("Enter");
+  await expectAccessible(page, "manage a member");
+  await pick(page, "Change role");
   await expect(dialog.getByRole("radio", { name: "Member (now)" })).toBeFocused();
   await expect(dialog.getByRole("button", { name: "Pick a new role" })).toBeDisabled();
   await expectAccessible(page, "change role");
@@ -25,11 +29,12 @@ test("the owner gives each role and takes it back; each change is logged", async
   await expect(dialog.getByRole("radio", { name: "Committee" })).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await expect(changeRole(row)).toBeFocused();
+  await expect(manage(row)).toBeFocused();
   expect(await profile(m.id)).toMatchObject({ is_officer: false, club_title: null });
 
   const give = async (role: string, saved: Record<string, unknown>) => {
-    await changeRole(row).click();
+    await manage(row).click();
+    await pick(page, "Change role");
     await dialog.getByRole("radio", { name: role }).check();
     await dialog.getByRole("button", { name: `Make ${role}` }).click();
     await expect(dialog).toHaveCount(0);
@@ -50,8 +55,8 @@ test("the owner gives each role and takes it back; each change is logged", async
   await expectAccessible(director, "profile with a title");
   await director.goto("/officer/members");
   await expect(director.getByLabel("Search")).toBeVisible();
-  await expect(changeRole(director.locator("main"))).toHaveCount(0);
-  await expect(director.getByRole("button", { name: /Delete account/ })).toHaveCount(0);
+  await expect(manage(director.locator("main"))).toHaveCount(0);
+  await expect(director.getByRole("button", { name: /^Manage/ })).toHaveCount(0);
   await expect(director.getByText(/Activity log/)).toHaveCount(0);
   const csv = await (await director.request.get("/officer/members.csv")).text();
   expect(csv.split("\n")[0]).toContain(`"Officer","Title","Events attended"`);
@@ -67,9 +72,8 @@ test("the owner gives each role and takes it back; each change is logged", async
   await expect(director.getByText("Your club title:")).toHaveCount(0);
   await context.close();
 
-  await page.reload();
-  await page.getByText("Activity log", { exact: true }).click();
-  const mine = page.locator("details", { hasText: "Activity log" }).getByRole("listitem").filter({ hasText: m.uniqname });
+  await page.goto("/officer/activity?type=roles");
+  const mine = page.getByRole("list", { name: "Activity" }).getByRole("listitem").filter({ hasText: m.uniqname });
   await expect(mine).toContainText(["Officer → Member", "Director → Officer", "Committee → Director", "Member → Committee"]);
 });
 
@@ -91,7 +95,7 @@ test("officers can't change roles (no buttons, and the database refuses)", async
   const m = await createUser();
   await signIn(page, SEEDED.officer, "/officer/members");
   await expect(page.getByLabel("Search")).toBeVisible();
-  await expect(changeRole(page.locator("main"))).toHaveCount(0);
+  await expect(manage(page.locator("main"))).toHaveCount(0);
 
   const officer = await clientAs(await userByUniqname(SEEDED.officer));
   expect((await officer.rpc("set_officer", { p_user_id: m.id, p_is_officer: true })).error).not.toBeNull();
@@ -107,7 +111,7 @@ test("nobody can demote the last owner, not even the owner", async ({ page }) =>
   await signIn(page, SEEDED.owner, "/officer/members");
   await page.getByLabel("Search").fill(SEEDED.owner);
   await expect(memberRow(page, SEEDED.owner).getByText("Owner", { exact: true })).toBeVisible();
-  await expect(memberRow(page, SEEDED.owner).getByRole("button", { name: /Change role/ })).toHaveCount(0);
+  await expect(memberRow(page, SEEDED.owner).getByRole("button", { name: /^Manage/ })).toHaveCount(0);
 
   const owner = await clientAs(ownerUser);
   const viaRpc = await owner.rpc("set_officer", { p_user_id: ownerUser.id, p_is_officer: false });

@@ -22,11 +22,15 @@ test("the owner deletes a member's account: signed out for good, attendance stay
 
   await signIn(page, SEEDED.owner, "/officer/members");
   await page.getByLabel("Search").fill(member.uniqname);
-  const open = page.getByRole("button", { name: /^Delete account for Dora Delete/ });
+  const open = page.getByRole("button", { name: /^Manage Dora Delete/ });
+  const openDelete = async () => {
+    await open.click();
+    await page.getByRole("dialog", { name: "Manage Dora Delete" }).getByRole("button", { name: "Delete account" }).click();
+  };
   const dialog = page.getByRole("dialog", { name: "Delete Dora Delete's account?" });
 
   // Cancel and Esc change nothing, and focus goes back to the button.
-  await open.click();
+  await openDelete();
   await expect(dialog).toContainText(`${member.uniqname}@umich.edu`);
   await expect(dialog).toContainText("their nickname, Roblox username, RSVPs");
   await expect(dialog).toContainText("name, uniqname, email and event attendance stay in the club's records for university verification");
@@ -35,18 +39,17 @@ test("the owner deletes a member's account: signed out for good, attendance stay
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
   await expect(open).toBeFocused();
-  await open.click();
+  await openDelete();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   expect((await admin.from("profiles").select("deactivated_at").eq("id", member.id).single()).data?.deactivated_at).toBeNull();
 
-  await open.click();
+  await openDelete();
   await dialog.getByRole("button", { name: "Yes, delete it" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("Dora Delete's account is deleted.")).toBeFocused();
   await expect(page.getByText("Account deleted", { exact: true }).filter({ visible: true })).toHaveCount(1);
   await expect(open).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Change role/ })).toHaveCount(0);
 
   // Name, attendance and the raffle win stay; the rest is gone.
   const { data: kept } = await admin.from("profiles").select("full_name, uniqname, nickname, deactivated_at").eq("id", member.id).single();
@@ -81,7 +84,7 @@ test("only the owner: officers don't see it, and the database refuses everyone e
   await signIn(page, officer, "/officer/members");
   await page.getByLabel("Search").fill(member.uniqname);
   await expect(page.getByText("Stan Stays").filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: /Delete account/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Manage/ })).toHaveCount(0);
 
   for (const who of [officer, member]) {
     const { error } = await (await clientAs(who)).rpc("owner_delete_account", { p_user_id: member.id });
@@ -92,5 +95,5 @@ test("only the owner: officers don't see it, and the database refuses everyone e
   await signIn(page, SEEDED.owner, "/officer/members");
   await page.getByLabel("Search").fill(SEEDED.owner);
   await expect(page.getByText(SEEDED.owner).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: new RegExp(`Delete account`) })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Manage/ })).toHaveCount(0);
 });
