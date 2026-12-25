@@ -1,20 +1,23 @@
 "use client";
 
 import QRCode from "qrcode";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { readPanel, setFailing } from "@/lib/read-panel";
 import { createClient } from "@/lib/supabase/client";
 import type { CheckinFlags } from "@/app/(officer)/officer/actions";
 
 /**
  * The live check-in count for a projector view: a database trigger broadcasts
  * the new count on a private channel only officers can join (check-ins AND
- * removals). A slow poll keeps the count and the check-in state (`setFlags`)
+ * removals), and says when check-in is opened or closed or the event changes
+ * state, so every officer's screen follows at once. A slow poll keeps the count and the check-in state (`setFlags`)
  * right if the socket drops. `bump` goes up on each new check-in (for a pop).
  */
 export function useCheckinLive(eventId: string, initialCount: number, setFlags: (flags: CheckinFlags) => void) {
   const [count, setCount] = useState(initialCount);
   const countRef = useRef(initialCount);
   const [bump, setBump] = useState(0);
+  const id = useId();
 
   useEffect(() => {
     const supabase = createClient();
@@ -28,12 +31,16 @@ export function useCheckinLive(eventId: string, initialCount: number, setFlags: 
     }
 
     async function refetch() {
-      const [{ count: c }, { data: row }] = await Promise.all([
-        supabase.from("attendance").select("*", { count: "exact", head: true }).eq("event_id", eventId),
-        supabase.from("events").select("checkin_open, checkin_reopened, checkin_reopened_until, ends_at").eq("id", eventId).single<CheckinFlags>(),
-      ]);
-      if (typeof c === "number") applyCount(c);
-      if (row && !cancelled) setFlags(row);
+      try {
+        const { count: c, flags } = await readPanel("checkin", eventId);
+        if (cancelled) return;
+        setFailing(id, false);
+        applyCount(c);
+        if (flags) setFlags(flags);
+      } catch {
+        // Keep what's on screen; the next poll asks again.
+        if (!cancelled) setFailing(id, true);
+      }
     }
 
     let channel: ReturnType<typeof supabase.channel> | null = null;
@@ -50,6 +57,7 @@ export function useCheckinLive(eventId: string, initialCount: number, setFlags: 
         .on("broadcast", { event: "count" }, ({ payload }) => {
           if (typeof payload?.count === "number") applyCount(payload.count);
         })
+        .on("broadcast", { event: "flags" }, () => void refetch())
         .subscribe((status) => {
           // Catch up on anything missed while (re)connecting.
           if (status === "SUBSCRIBED") void refetch();
@@ -59,10 +67,11 @@ export function useCheckinLive(eventId: string, initialCount: number, setFlags: 
     const poll = setInterval(() => void refetch(), 15000);
     return () => {
       cancelled = true;
+      setFailing(id, false);
       clearInterval(poll);
       if (channel) void supabase.removeChannel(channel);
     };
-  }, [eventId, setFlags]);
+  }, [eventId, setFlags, id]);
 
   return { count, bump };
 }

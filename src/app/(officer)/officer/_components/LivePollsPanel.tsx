@@ -2,14 +2,13 @@
 
 import { BarChart3, Eye, MonitorPlay, Play, Plus, Presentation, Square, Trash2, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useCallback, useId, useState, useTransition } from "react";
+import { useActionState, useId, useState, useTransition } from "react";
 import { PollResults } from "@/components/polls/PollResults";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { button, card, field, label } from "@/components/ui/styles";
 import { attempt, CHECK_FIRST } from "@/lib/attempt";
 import {
   kindLabel,
-  POLL_COLUMNS,
   POLL_MIN_VOTERS,
   POLL_KINDS,
   POLL_OPTION_MAX,
@@ -17,10 +16,9 @@ import {
   POLL_OPTIONS_MIN,
   POLL_QUESTION_MAX,
   type PollKind,
-  type PollResultRow,
 } from "@/lib/live-polls";
-import { loadClient } from "@/lib/supabase/client-lazy";
-import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
+import { usePanel } from "@/lib/read-panel";
+import { useLiveTopics } from "@/lib/use-live-topics";
 import { createPoll, pollAction, setPollLiveResults, type PollFormState } from "../actions";
 import { useLiveCount } from "./EventConsole";
 import { SectionIntro } from "./SectionIntro";
@@ -39,20 +37,7 @@ import type { EventPollRow } from "../data";
 export function LivePollsPanel({ eventId, initial }: { eventId: string; initial: EventPollRow[] }) {
   const [polls, setPolls] = useState(initial);
 
-  const reload = useRefresh(
-    useCallback(async (isNewest) => {
-      const supabase = await loadClient();
-      const { data } = await supabase.from("event_polls").select(POLL_COLUMNS).eq("event_id", eventId).order("created_at", { ascending: false });
-      if (!Array.isArray(data)) return;
-      const withResults = await Promise.all(
-        data.map(async (p) => {
-          const { data: rows } = await supabase.rpc("event_poll_results", { p_poll_id: p.id });
-          return { ...(p as Omit<EventPollRow, "results">), results: Array.isArray(rows) ? (rows as PollResultRow[]) : [] };
-        }),
-      );
-      if (isNewest()) setPolls(withResults);
-    }, [eventId]),
-  );
+  const reload = usePanel("polls", eventId, setPolls);
 
   // Officers only: a vote, or any poll change (empty messages; then a re-read).
   useLiveTopics([`poll-results:${eventId}`], () => void reload());
@@ -127,7 +112,7 @@ function PollFields({ state, action, pending }: { state: PollFormState; action: 
           onChange={(e) => setQuestion(e.target.value)}
           required
           maxLength={POLL_QUESTION_MAX}
-          placeholder="Which game should we play next?"
+          placeholder="Which game is next?"
           autoComplete="off"
           className={field}
           aria-describedby={`${id}-q-count`}

@@ -66,6 +66,17 @@ export function RsvpToggle({ event, primary = true, className = "" }: { event: C
       ({ error: err } = state.going
         ? await supabase.from("event_rsvps").delete().eq("event_id", event.id).eq("user_id", state.userId).abortSignal(signal)
         : await supabase.from("event_rsvps").upsert({ event_id: event.id }, { onConflict: "event_id,user_id", ignoreDuplicates: true }).abortSignal(signal));
+      // No answer (no code): it may have been saved anyway, so ask what's true now.
+      if (err && !err.code) {
+        const { data, error: readError } = await supabase
+          .from("event_rsvps")
+          .select("event_id")
+          .eq("event_id", event.id)
+          .eq("user_id", state.userId)
+          .abortSignal(AbortSignal.timeout(12_000))
+          .maybeSingle();
+        if (!readError && !!data !== state.going) err = null;
+      }
     } catch {
       err = {};
     } finally {

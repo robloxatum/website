@@ -1,4 +1,5 @@
 import { connectionMessage } from "@/lib/attempt";
+import { watchAnswer } from "@/lib/no-answer";
 import { presenceError } from "@/lib/presence";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { reloadPresence } from "./presence-store";
@@ -8,7 +9,7 @@ export async function setMyPresence(eventId: string, here: boolean, onSaved?: ()
   let problem: string | null = null;
   try {
     const supabase = await loadClient();
-    const { error } = await supabase.rpc("set_my_presence", { p_event_id: eventId, p_here: here });
+    const { error } = await watchAnswer(Promise.resolve(supabase.rpc("set_my_presence", { p_event_id: eventId, p_here: here })));
     if (error) problem = presenceError(error);
     else onSaved?.();
   } catch (e) {

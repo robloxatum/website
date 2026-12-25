@@ -8,6 +8,7 @@ import { redirect } from "next/navigation";
 import { getProfile } from "@/lib/auth";
 import { CATEGORY_KEYS } from "@/lib/categories";
 import { canExtend, extendedEnd } from "@/lib/event-times";
+import { eventVersion, type EventDetails } from "@/lib/event-version";
 import { isUuid } from "@/lib/events";
 import { normalizeLink, normalizeMessage } from "@/lib/announcement";
 import { GAME_SERVERS_MAX, defaultServerLabel, moveId, normalizeGameLabel, normalizeGameLink, normalizeServerHost, sortServers } from "@/lib/game-links";
@@ -21,7 +22,7 @@ import { officerName, shortName } from "@/lib/names";
 import { ROLL_CALL_MINUTES } from "@/lib/presence";
 import { isRole, type Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
-import type { EventState } from "@/lib/types";
+import type { EventState, OfficerEvent } from "@/lib/types";
 import { fromClubInputValue } from "@/lib/time";
 
 // These checks give friendly errors. RLS and the SQL functions are the real gate.
@@ -78,6 +79,35 @@ function readImageField(formData: FormData, kind: ImageKind) {
   return { values: { [`${kind}_path`]: path, [`${kind}_width`]: width, [`${kind}_height`]: height }, path };
 }
 
+const DETAIL_COLUMNS = "title, location, description, starts_at, ends_at, category, capacity, flyer_path, cover_path, updated_at";
+
+/**
+ * Saves an event's details, unless somebody changed them since this form was
+ * opened (`version`): the second save must not quietly undo the first.
+ * Checking in and out, or opening check-in, is no conflict.
+ */
+async function updateIfUnchanged(
+  supabase: Supabase,
+  id: string,
+  values: Partial<EventDetails>,
+  version: string,
+): Promise<{ old: EventDetails } | { error: string }> {
+  for (let tries = 0; tries < 3; tries++) {
+    const { data: now, error: readError } = await supabase.from("events").select(DETAIL_COLUMNS).eq("id", id).maybeSingle<EventDetails & { updated_at: string }>();
+    if (readError) return { error: "Couldn't save the event. Please try again." };
+    if (!now) return { error: "This event was deleted." };
+    // Already exactly this: an earlier save whose reply got lost.
+    if (eventVersion(now) !== version && eventVersion({ ...now, ...values }) !== eventVersion(now)) {
+      return { error: "Someone else changed this event while you were editing. Copy what you typed, then reload to see their version." };
+    }
+    // Only if the row is still the one just read; otherwise look again.
+    const { data, error } = await supabase.from("events").update(values).eq("id", id).eq("updated_at", now.updated_at).select("id");
+    if (error) return { error: "Couldn't save the event. Please try again." };
+    if (data.length) return { old: now };
+  }
+  return { error: "Couldn't save the event. Please try again." };
+}
+
 export async function saveEvent(_prev: EventFormState, formData: FormData): Promise<EventFormState> {
   await requireOfficerAction();
 
@@ -119,20 +149,26 @@ export async function saveEvent(_prev: EventFormState, formData: FormData): Prom
   let old: { flyer_path: string | null; cover_path: string | null } | null = null;
   if (id) {
     if (!isUuid(id)) return { error: "Unknown event." };
-    if (flyer.values || cover.values) {
-      const { data } = await supabase
-        .from("events")
-        .select("flyer_path, cover_path")
-        .eq("id", id)
-        .maybeSingle<{ flyer_path: string | null; cover_path: string | null }>();
-      old = data ?? null;
-    }
-    const { error } = await supabase.from("events").update(values).eq("id", id);
-    if (error) return { error: "Couldn't save the event. Please try again." };
+    const result = await updateIfUnchanged(supabase, id, values, String(formData.get("version") ?? ""));
+    if ("error" in result) return result;
+    old = result.old;
   } else {
-    const { data, error } = await supabase.from("events").insert(values).select("id").single();
-    if (error || !data) return { error: "Couldn't create the event. Please try again." };
-    eventId = data.id;
+    // The form picks the new event's id once and sends it with every try, so a
+    // try whose reply got lost is recognised instead of making a second event.
+    const newId = String(formData.get("new_id") ?? "");
+    const { data, error } = await supabase.from("events").insert({ ...values, ...(isUuid(newId) && { id: newId }) }).select("id").single();
+    if (error?.code === "23505") {
+      // It was created: only bring it up to date with what's in the form now.
+      const { data: before } = await supabase.from("events").select("flyer_path, cover_path").eq("id", newId).maybeSingle<NonNullable<typeof old>>();
+      const { error: updateError } = await supabase.from("events").update(values).eq("id", newId);
+      if (updateError) return { error: "Couldn't save the event. Please try again." };
+      old = before;
+      eventId = newId;
+    } else if (error || !data) {
+      return { error: "Couldn't create the event. Please try again." };
+    } else {
+      eventId = data.id;
+    }
   }
 
   // The event no longer points at the old files: delete them (best effort).
@@ -177,8 +213,8 @@ export async function setEventState(eventId: string, state: EventState): Promise
   return {};
 }
 
-export type CheckinFlags = { checkin_open: boolean; checkin_reopened: boolean; checkin_reopened_until: string | null; ends_at: string };
-const CHECKIN_FLAGS = "checkin_open, checkin_reopened, checkin_reopened_until, ends_at";
+export type CheckinFlags = Pick<OfficerEvent, "state" | "checkin_open" | "checkin_reopened" | "checkin_reopened_until" | "ends_at">;
+const CHECKIN_FLAGS = "state, checkin_open, checkin_reopened, checkin_reopened_until, ends_at";
 
 export async function setCheckinOpen(
   eventId: string,
@@ -543,6 +579,16 @@ export async function createRaffleWheel(eventId: string, _prev: RaffleFormState,
   const problem = wheelNameError(name);
   if (problem) return { error: problem, name };
   const supabase = await createClient();
+  // Trying again after a lost reply (RaffleCreateForm sends the wheels it knew
+  // of at the first try): if a new one has this name, that try worked.
+  const known = formData.get("known");
+  if (typeof known === "string") {
+    const { data } = await supabase.from("raffle_wheels").select("id").eq("event_id", eventId).eq("name", name).returns<{ id: string }[]>();
+    if (data?.some((w) => !known.split(",").includes(w.id))) {
+      refresh();
+      return { created: Date.now() };
+    }
+  }
   const { error } = await supabase.rpc("create_raffle_wheel", { p_event_id: eventId, p_name: name });
   if (error) return { error: "Couldn't create the wheel. Please try again.", name };
   refresh();

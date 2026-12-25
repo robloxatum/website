@@ -130,7 +130,7 @@ export function MembersTable({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Name, nickname, uniqname or Roblox"
+              placeholder="Name, uniqname, Roblox"
               className={`${field} pl-10`}
             />
           </div>

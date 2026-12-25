@@ -3,6 +3,7 @@
 import { Gamepad2, Hourglass, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { CopyLinkButton, PhoneLinkHint, RejoinHint } from "@/components/events/CopyLinkButton";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { CHECKED_IN_EVENT, teamLabel, textOn, type MyTeam } from "@/lib/teams";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
@@ -14,16 +15,27 @@ import { publishTeamEvents } from "./team-events-store";
  * then a re-read of my_event_teams(), which only ever returns the caller's own
  * team: its name, color, teammates as "First L." and (while the event is
  * live) its link. Also re-reads right after a check-in on this page.
+ * `initial` is what the server read, without the links (null: it couldn't), so
+ * the card is there even in a browser that can't reach the database.
  */
-export function MyTeamCards({ eventIds, className = "" }: { eventIds: string[]; className?: string }) {
-  const [rows, setRows] = useState<MyTeam[]>([]);
+export function MyTeamCards({ eventIds, initial, className = "" }: { eventIds: string[]; initial: MyTeam[] | null; className?: string }) {
+  const [rows, setRows] = useState<MyTeam[]>(initial ?? []);
+  // Read here at least once: only then are the links known.
+  const [read, setRead] = useState(false);
+  // Reads in a row that failed.
+  const [fails, setFails] = useState(0);
 
   const reload = useRefresh(
     useCallback(async (isNewest) => {
-      const supabase = await loadClient();
-      const { data, error } = await supabase.rpc("my_event_teams");
-      if (!error && Array.isArray(data) && isNewest()) {
+      const { data, error } = await loadClient()
+        .then((supabase) => supabase.rpc("my_event_teams"))
+        .catch((e: unknown) => ({ data: null, error: e }));
+      if (!isNewest()) return;
+      if (error || !Array.isArray(data)) setFails((n) => n + 1);
+      else {
         const next = data as MyTeam[];
+        setFails(0);
+        setRead(true);
         setRows(next);
         // Play hides an event's Game servers card while you're on a team there.
         publishTeamEvents(next.filter((r) => r.team_id).map((r) => r.event_id));
@@ -43,17 +55,21 @@ export function MyTeamCards({ eventIds, className = "" }: { eventIds: string[]; 
   }, [reload]);
 
   const mine = rows.filter((r) => r.team_id && r.team_name && r.team_color);
-  if (!mine.length) return null;
+  // Once is a hiccup if it was read before; the next read is seconds away.
+  const failed = fails >= (read ? 2 : 1);
+  if (!mine.length) return failed && !read && !initial && eventIds.length > 0 ? <LoadFailed className={className} /> : null;
   return (
     <div className={`space-y-4 ${className}`} aria-live="polite">
       {mine.map((r) => (
-        <TeamCard key={r.event_id} row={r} showEvent={rows.length > 1} />
+        <TeamCard key={r.event_id} row={r} showEvent={rows.length > 1} link={read ? "known" : failed ? "failed" : "loading"} />
       ))}
+      {failed && read && <p className="text-center text-sm text-fg-2">Not updating right now. Reload if your team or link looks old.</p>}
     </div>
   );
 }
 
-export function TeamCard({ row, showEvent }: { row: MyTeam; showEvent: boolean }) {
+/** `link`: whether row.url has been read yet (no link yet and "couldn't find out" are different things). */
+export function TeamCard({ row, showEvent, link = "known" }: { row: MyTeam; showEvent: boolean; link?: "known" | "loading" | "failed" }) {
   const color = row.team_color!;
   const label = teamLabel(row.team_name!);
   const chip = { backgroundColor: color, color: textOn(color) };
@@ -115,10 +131,12 @@ export function TeamCard({ row, showEvent }: { row: MyTeam; showEvent: boolean }
             <PhoneLinkHint />
             <p className="text-center text-xs text-fg-3">Opens Roblox. This link is only for {label}.</p>
           </div>
+        ) : link === "failed" ? (
+          <LoadFailed />
         ) : (
           <p className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-bg-2/60 px-4 py-3 text-sm font-semibold text-fg-2">
             <Hourglass aria-hidden="true" className="size-4 animate-pulse text-maize" />
-            Your server link is coming
+            {link === "loading" ? "Loading your server link…" : "Your server link is coming"}
           </p>
         )}
       </div>

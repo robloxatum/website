@@ -13,6 +13,7 @@ import { JoinGamePanel } from "@/components/events/JoinGame";
 import { SignOutButton } from "@/components/push/SignOutButton";
 import { CategoryBadge } from "@/components/ui/Primitives";
 import { button } from "@/components/ui/styles";
+import { holdPopups } from "@/lib/popup-hold";
 import { formatDate, formatTime } from "@/lib/time";
 import type { CheckinEvent, CheckinResult, CheckinStatus } from "@/lib/types";
 
@@ -125,7 +126,11 @@ export function ResultScreen({
     const d = dialog.current;
     if (d && !d.open) d.showModal();
     headingRef.current?.focus();
-    return () => d?.close();
+    const release = holdPopups();
+    return () => {
+      release();
+      d?.close();
+    };
   }, []);
 
   return (

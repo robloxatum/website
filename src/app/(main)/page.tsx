@@ -132,7 +132,7 @@ async function UpcomingEvents({ beside }: { beside: boolean }) {
   const three = beside ? "sm:grid-cols-2 xl:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-3";
   const cols = shown.length === 1 ? "" : shown.length === 2 ? "sm:grid-cols-2" : three;
   return (
-    <ul className={`grid gap-4 ${cols}`}>
+    <ul className={`grid grid-cols-1 gap-4 ${cols}`}>
       {shown.map((event) => (
         <li key={event.id}>
           <EventCard event={event} layout={shown.length === 1 ? "wide" : "card"} alignTitles={shown.length > 1} />

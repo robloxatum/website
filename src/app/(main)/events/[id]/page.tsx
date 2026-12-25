@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUpRight, CalendarDays, Clock3, MapPin, QrCode, Users } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CalendarDays, CircleCheck, Clock3, Gamepad2, MapPin, QrCode, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -16,6 +16,7 @@ import { coverFor } from "@/lib/event-covers";
 import { isCheckInTime } from "@/lib/event-day";
 import { eventStatus, getEventLists, getPublicEvent } from "@/lib/events";
 import { flyerOf, flyerUrl } from "@/lib/flyers";
+import { getMemberNav } from "@/lib/member-nav";
 import type { PublicEvent } from "@/lib/types";
 import { coverPreviewImage, pageMetadata } from "@/lib/metadata";
 import { resolveLocation } from "@/lib/locations";
@@ -261,19 +262,36 @@ function CheckInButton({ status, primary }: { status: string; primary: boolean }
   );
 }
 
+/** Instead of the check-in button, for someone who already is. */
+function CheckedIn() {
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <p className="flex min-h-11 items-center justify-center gap-2 font-semibold text-fg">
+        <CircleCheck aria-hidden="true" className="size-5 text-ok" />
+        You&apos;re checked in
+      </p>
+      <Link href="/play" className={button({ size: "lg" })}>
+        <Gamepad2 aria-hidden="true" />
+        Play
+      </Link>
+    </div>
+  );
+}
+
 /**
  * Under the details: RSVP is the yellow action until event day; from 2 hours
  * before the start until the end, "Check in" is, with RSVP next to it in
- * outline (one yellow button at a time). Nothing once the event is over or cancelled.
+ * outline (one yellow button at a time). Already checked in: Play instead. Nothing once the event is over or cancelled.
  */
 async function PrimaryActions({ event }: { event: PublicEvent }) {
   const status = await currentStatus(event);
   if (status === "completed" || status === "cancelled") return null;
   const eventDay = await checkInTime(event);
+  const checkedIn = (await getMemberNav()).checkedIn.some((e) => e.id === event.id);
   return (
     <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start lg:col-start-1" data-testid="primary-actions">
-      {eventDay && <CheckInButton status={status} primary />}
-      <RsvpToggle event={event} primary={!eventDay} />
+      {checkedIn ? <CheckedIn /> : eventDay && <CheckInButton status={status} primary />}
+      <RsvpToggle event={event} primary={!eventDay && !checkedIn} />
     </div>
   );
 }
@@ -283,10 +301,11 @@ async function EventActions({ event }: { event: PublicEvent }) {
   const status = await currentStatus(event);
   const over = status === "completed" || status === "cancelled";
   const eventDay = !over && (await checkInTime(event));
+  const checkedIn = !over && (await getMemberNav()).checkedIn.some((e) => e.id === event.id);
   return (
     // Wraps to a second row when the buttons don't fit side by side (e.g. tablets).
     <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-      {!over && !eventDay && <CheckInButton status={status} primary={false} />}
+      {!over && !eventDay && !checkedIn && <CheckInButton status={status} primary={false} />}
       {!over && <AddToCalendar event={event} full="phone" />}
       <CalendarButton />
     </div>

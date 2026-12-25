@@ -1,16 +1,27 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useActionState, useId, useTransition } from "react";
+import { useActionState, useId, useRef, useTransition } from "react";
 import { button, field, label } from "@/components/ui/styles";
 import { attemptForm, CHECK_FIRST } from "@/lib/attempt";
 import { submitKeepingFields } from "@/lib/form-submit";
 import { WHEEL_NAME_MAX } from "@/lib/raffle";
 import { createRaffleWheel, type RaffleFormState } from "../actions";
 
-/** Name a prize, make its wheel. */
-export function RaffleCreateForm({ eventId }: { eventId: string }) {
-  const [state, action, pending] = useActionState<RaffleFormState, FormData>(attemptForm(createRaffleWheel.bind(null, eventId), CHECK_FIRST), {});
+const createCarefully = (eventId: string, prev: RaffleFormState, formData: FormData) =>
+  attemptForm(createRaffleWheel.bind(null, eventId), CHECK_FIRST)(prev, formData);
+
+/** Name a prize, make its wheel. `wheelIds`: the event's wheels so far. */
+export function RaffleCreateForm({ eventId, wheelIds }: { eventId: string; wheelIds: string[] }) {
+  // The wheels there were at a try that got no answer, sent along with the next one (see createRaffleWheel).
+  const unanswered = useRef<string | null>(null);
+  const [state, action, pending] = useActionState<RaffleFormState, FormData>(async (prev, formData) => {
+    if (unanswered.current !== null) formData.set("known", unanswered.current);
+    else unanswered.current = wheelIds.join(",");
+    const result = await createCarefully(eventId, prev, formData);
+    if (result.error !== CHECK_FIRST) unanswered.current = null;
+    return result;
+  }, {});
   const [, startSubmit] = useTransition();
   const id = useId();
   return (

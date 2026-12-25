@@ -7,9 +7,11 @@ import { PresenceCards } from "@/components/presence/PresenceCard";
 import { LiveQuestions } from "@/components/questions/LiveQuestions";
 import { HideWhenOnTeam } from "@/components/teams/HideWhenOnTeam";
 import { MyTeams } from "@/components/teams/MyTeams";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { Skeleton } from "@/components/ui/Primitives";
 import { button, card, container } from "@/components/ui/styles";
-import { getProfile } from "@/lib/auth";
+import { getProfile, getUser } from "@/lib/auth";
+import { getMyTeams } from "@/lib/my-teams";
 import { createClient } from "@/lib/supabase/server";
 import { formatTime } from "@/lib/time";
 import type { EventState } from "@/lib/types";
@@ -54,6 +56,7 @@ const RECENT_MS = 12 * 60 * 60 * 1000;
 
 async function PlayContent() {
   const profile = await getProfile(); // request-time (reads the session)
+  if (!profile && (await signInUnknown())) return <LoadFailed />;
   if (!profile) {
     return (
       <NeedCheckin
@@ -73,17 +76,21 @@ async function PlayContent() {
   // team's own server link) replaces the event's Game servers card.
   const supabase = await createClient();
   const { now, since } = recently();
-  const [{ data }, { data: teams }] = await Promise.all([
+  const [{ data, error }, teams] = await Promise.all([
     supabase
       .from("attendance")
       .select("events!inner(id, title, starts_at, ends_at, state)")
       .eq("user_id", profile.id)
       .gt("events.ends_at", since)
       .returns<CheckedInEvent[]>(),
-    supabase.rpc("my_event_teams"),
+    getMyTeams(),
   ]);
-  const teamRows = (Array.isArray(teams) ? teams : []) as { event_id: string; team_id: string | null }[];
-  const onTeam = new Set(teamRows.filter((t) => t.team_id).map((t) => t.event_id));
+  // Never "You need to check in" to someone who has: that's only true if it was read.
+  if (error) {
+    console.error("Failed to load Play", error.message);
+    return <LoadFailed />;
+  }
+  const onTeam = new Set((teams ?? []).filter((t) => t.team_id).map((t) => t.event_id));
   const recent = (data ?? [])
     .map((r) => r.events)
     .filter((e): e is NonNullable<CheckedInEvent["events"]> => !!e)
@@ -144,6 +151,14 @@ async function PlayContent() {
       ))}
     </ul>
   );
+}
+
+/** No profile, but not because they're signed out: it couldn't be read. */
+async function signInUnknown() {
+  const user = await getUser();
+  if (!user) return false;
+  const { error } = await (await createClient()).from("profiles").select("id").eq("id", user.id).maybeSingle();
+  return !!error;
 }
 
 /** The clock, read once per request. */

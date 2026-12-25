@@ -6,6 +6,7 @@ import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { WordCloud } from "@/components/questions/WordCloud";
 import { button } from "@/components/ui/styles";
 import { projectorAnswers } from "@/lib/live-questions";
+import { readAnswers } from "@/lib/panel-reads";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 
@@ -37,7 +38,7 @@ export function AnswersClient({ eventId, eventTitle, initial }: { eventId: strin
   const reload = useRefresh(
     useCallback(async (isNewest) => {
       const supabase = await loadClient();
-      const { data: q } = await supabase
+      const { data: q, error } = await supabase
         .from("event_questions")
         .select("id, text, is_open")
         .eq("event_id", eventId)
@@ -45,11 +46,12 @@ export function AnswersClient({ eventId, eventTitle, initial }: { eventId: strin
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle<{ id: string; text: string; is_open: boolean }>();
+      // Couldn't read it: keep what's on screen (only a real answer can say there's no question).
+      if (error) throw new Error(`question: ${error.message}`);
       if (!isNewest()) return;
       if (!q) return setQuestion(null);
-      const { data } = await supabase.rpc("list_question_answers", { p_question_id: q.id });
-      if (!Array.isArray(data) || !isNewest()) return;
-      setQuestion({ ...q, ...projectorAnswers(data) });
+      const answers = await readAnswers(supabase, q.id);
+      if (isNewest()) setQuestion({ ...q, ...projectorAnswers(answers) });
     }, [eventId]),
   );
 

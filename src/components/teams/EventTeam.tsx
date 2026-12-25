@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { button, card } from "@/components/ui/styles";
 import { connectionMessage } from "@/lib/attempt";
+import { watchAnswer } from "@/lib/no-answer";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { joinError, parseTeamsToJoin, teamLabel, type MyTeam, type TeamsToJoin, type TeamToJoin } from "@/lib/teams";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
@@ -49,7 +50,7 @@ export function EventTeam({ eventId, children }: { eventId: string; children: Re
       let problem: string | null = null;
       try {
         const supabase = await loadClient();
-        const { error } = await supabase.rpc("join_event_team", { p_event_id: eventId, p_team_id: team?.id ?? null });
+        const { error } = await watchAnswer(Promise.resolve(supabase.rpc("join_event_team", { p_event_id: eventId, p_team_id: team?.id ?? null })));
         // No code: the request never got an answer.
         if (error) problem = error.code ? joinError(error.hint) : "No connection. Try again.";
       } catch (e) {

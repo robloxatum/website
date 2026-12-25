@@ -8,6 +8,7 @@ import { CategoryBadge, StatusPill } from "@/components/ui/Primitives";
 import { button, card } from "@/components/ui/styles";
 import { isCheckinOpen } from "@/lib/checkin-state";
 import { defaultEventTab } from "@/lib/event-tabs";
+import { eventVersion } from "@/lib/event-version";
 import { eventStatus } from "@/lib/events";
 import { uploadedCoverOf } from "@/lib/event-covers";
 import { flyerOf } from "@/lib/flyers";
@@ -89,7 +90,7 @@ export function ManageEventView({
       <EventConsole
         eventId={event.id}
         state={event.state}
-        initialFlags={{ checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, checkin_reopened_until: event.checkin_reopened_until, ends_at: event.ends_at }}
+        initialFlags={{ state: event.state, checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, checkin_reopened_until: event.checkin_reopened_until, ends_at: event.ends_at }}
         initialCount={attendees.length}
         defaultTab={defaultEventTab(event, isCheckinOpen(event))}
         saved={saved}
@@ -362,6 +363,7 @@ export function ManageEventView({
                   <EventForm
                     defaults={{
                       id: event.id,
+                      version: eventVersion(event),
                       title: event.title,
                       location: event.location,
                       description: event.description,

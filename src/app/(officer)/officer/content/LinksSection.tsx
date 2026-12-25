@@ -138,7 +138,7 @@ function LinksForm({
                     maxLength={LIMITS.blurb}
                     onChange={(e) => list.update(i, { blurb: e.target.value })}
                     className={field}
-                    placeholder="Hang out, find teammates, play together"
+                    placeholder="Hang out and play"
                   />
                 </div>
               </div>

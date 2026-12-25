@@ -1,12 +1,12 @@
 "use client";
 
 import { Hand, Square, UserX, X } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useState, useTransition, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, useTransition, type ReactNode } from "react";
 import { button, field, label as labelStyle } from "@/components/ui/styles";
 import { attempt } from "@/lib/attempt";
-import { clock, parsePresence, ROLL_CALL_DEFAULT, ROLL_CALL_MINUTES, type PresenceOverview } from "@/lib/presence";
-import { loadClient } from "@/lib/supabase/client-lazy";
-import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
+import { clock, ROLL_CALL_DEFAULT, ROLL_CALL_MINUTES, type PresenceOverview } from "@/lib/presence";
+import { usePanel } from "@/lib/read-panel";
+import { useLiveTopics } from "@/lib/use-live-topics";
 import { clearRollCall, endRollCall, markNoAnswerLeft, setPresence, startRollCall } from "../actions";
 
 type Presence = PresenceOverview & { eventId: string; reload: () => Promise<void> };
@@ -15,13 +15,7 @@ const PresenceContext = createContext<Presence | null>(null);
 /** Who is still at the event, live, for the Teams tab and the attendance list. */
 export function PresenceProvider({ eventId, initial, children }: { eventId: string; initial: PresenceOverview; children: ReactNode }) {
   const [presence, setData] = useState(initial);
-  const reload = useRefresh(
-    useCallback(async (isNewest) => {
-      const supabase = await loadClient();
-      const { data, error } = await supabase.rpc("event_presence_overview", { p_event_id: eventId });
-      if (!error && isNewest()) setData(parsePresence(data));
-    }, [eventId]),
-  );
+  const reload = usePanel("presence", eventId, setData);
   useLiveTopics([`presence:${eventId}`, `rollcall:${eventId}`], () => void reload());
   return <PresenceContext value={{ ...presence, eventId, reload }}>{children}</PresenceContext>;
 }

@@ -23,6 +23,6 @@ export async function loadPresenterBase(eventId: string): Promise<PresenterBase 
     code: data.code,
     checkinUrl: data.code ? `${base}/checkin?code=${data.code}` : `${base}/checkin`,
     initialCount: count ?? 0,
-    initialFlags: { checkin_open: data.event.checkin_open, checkin_reopened: data.event.checkin_reopened, checkin_reopened_until: data.event.checkin_reopened_until, ends_at: data.event.ends_at },
+    initialFlags: { state: data.event.state, checkin_open: data.event.checkin_open, checkin_reopened: data.event.checkin_reopened, checkin_reopened_until: data.event.checkin_reopened_until, ends_at: data.event.ends_at },
   };
 }

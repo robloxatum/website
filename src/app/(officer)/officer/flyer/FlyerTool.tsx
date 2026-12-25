@@ -240,7 +240,7 @@ export function FlyerTool({
                 maxLength={60}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="e.g. flyer-winter27 or diag-board"
+                placeholder="e.g. flyer-winter27"
                 aria-describedby="flyer-label-help"
                 className={field}
               />

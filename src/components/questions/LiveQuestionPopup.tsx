@@ -10,6 +10,7 @@ import { RollCallCard } from "@/components/presence/RollCallCard";
 import { attempt } from "@/lib/attempt";
 import type { OpenPoll } from "@/lib/live-polls";
 import { ANSWER_MAX, counter, type OpenQuestion } from "@/lib/live-questions";
+import { usePopupsHeld } from "@/lib/popup-hold";
 import type { MyPresence } from "@/lib/presence";
 import { dropOldPicks, quizAnswerSeen, wasQuizAnswerSeen } from "@/lib/quiz-picks";
 import { loadClient } from "@/lib/supabase/client-lazy";
@@ -120,7 +121,9 @@ export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
       polls.find((p) => !p.voted && !p.revealed && !dismissedPolls.has(pollKey(p))) ??
       polls.find((p) => p.revealed && p.voted && !dismissedPolls.has(pollKey(p))) ??
       null);
-  const currentKey = call ? `r:${callKey(call)}` : question ? `q:${question.question_id}` : poll ? `p:${pollKey(poll)}` : null;
+  // The result of a check-in stays on screen until they leave it.
+  const held = usePopupsHeld();
+  const currentKey = held ? null : call ? `r:${callKey(call)}` : question ? `q:${question.question_id}` : poll ? `p:${pollKey(poll)}` : null;
 
   // Open as a modal (focus moves in, Esc works, the page behind is inert); close when it goes away.
   useEffect(() => {

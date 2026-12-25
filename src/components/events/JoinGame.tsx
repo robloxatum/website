@@ -3,6 +3,7 @@
 import { Ban, Gamepad2, Hourglass, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { EventTeam } from "@/components/teams/EventTeam";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { button } from "@/components/ui/styles";
 import type { GameServer } from "@/lib/game-links";
 import { loadClient } from "@/lib/supabase/client-lazy";
@@ -34,6 +35,8 @@ export function JoinGamePanel({ eventId, startsAt, endsAt, className = "", ended
           {state.servers.some((s) => !s.is_full) && <PhoneLinkHint />}
           <p className="text-center text-xs text-fg-3">Opens Roblox. Only share it with people at the event.</p>
         </div>
+      ) : state.status === "failed" ? (
+        <LoadFailed />
       ) : (
         <p
           className={`flex items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-bg-2/60 px-4 py-3 text-sm font-semibold text-fg-2 ${

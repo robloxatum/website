@@ -36,7 +36,7 @@ export function RaffleSection({ eventId, wheels }: { eventId: string; wheels: Ra
           wheels.map((w) => <WheelCard key={w.id} eventId={eventId} wheel={w} />)
         )}
         <div className={`${card} p-5`}>
-          <RaffleCreateForm eventId={eventId} />
+          <RaffleCreateForm eventId={eventId} wheelIds={wheels.map((w) => w.id)} />
         </div>
       </div>
     </section>

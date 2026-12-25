@@ -1,7 +1,9 @@
 "use client";
 
 import { TriangleAlert } from "lucide-react";
-import { useActionState, useRef, useState, useTransition } from "react";
+import { useActionState, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useLeaveGuard } from "@/lib/use-leave-guard";
+import { watchAnswer } from "@/lib/no-answer";
 import { submitKeepingFields } from "@/lib/form-submit";
 import { Alert } from "@/components/ui/Alert";
 import { button, card, field, label } from "@/components/ui/styles";
@@ -29,6 +31,8 @@ import { FlyerField } from "./FlyerField";
 
 type Defaults = {
   id?: string;
+  /** The details this form was filled in from (eventVersion()). */
+  version?: string;
   title?: string;
   location?: string;
   description?: string;
@@ -110,7 +114,7 @@ async function saveWithImages(prev: EventFormState, formData: FormData): Promise
     formData.set(`${kind}_height`, String(result.upload.height));
   }
 
-  const result = await saveEvent(prev, formData); // redirects on success
+  const result = await watchAnswer(saveEvent(prev, formData)); // redirects on success
   if (result?.error) await cleanUp(); // not saved: don't leave files behind
   return result;
 }
@@ -122,10 +126,49 @@ function plusHours(local: string, hours: number) {
   return d.toISOString().slice(0, 16);
 }
 
-const saveCarefully = attemptForm(saveWithImages, CHECK_FIRST);
+const saveCarefully = attemptForm(saveWithImages, CHECK_FIRST, 90_000);
 
+/**
+ * The event's details may change while this is open (another officer, or
+ * "Extend 30 min" on this page). Untouched, the form shows the new ones.
+ * Edited, it keeps what was typed and the version it started from, so saving
+ * says that somebody else changed the event instead of undoing their change.
+ */
 export function EventForm({ defaults = {} }: { defaults?: Defaults }) {
-  const [state, action, pending] = useActionState<EventFormState, FormData>(saveCarefully, {});
+  const [version, setVersion] = useState(defaults.version);
+  const [round, setRound] = useState(0);
+  const [touched, setTouched] = useState<"no" | "yes" | "saving">("no");
+  if (defaults.version !== version && touched !== "yes") {
+    // Our own save, or nothing typed to lose: start again from what's saved.
+    setVersion(defaults.version);
+    setRound((r) => r + 1);
+    setTouched("no");
+  }
+  const isNew = !defaults.id;
+  useLeaveGuard(isNew && touched === "yes"); // a new event only exists here
+  // Next keeps a page you leave mounted but hidden. Start over by then: the next
+  // new event is another one, with its own text and id.
+  useLayoutEffect(
+    () => () => {
+      if (!isNew) return;
+      setRound((r) => r + 1);
+      setTouched("no");
+    },
+    [isNew],
+  );
+  return <Fields key={round} defaults={defaults} version={version} onTouched={setTouched} />;
+}
+
+function Fields({ defaults, version, onTouched }: { defaults: Defaults; version?: string; onTouched: (state: "yes" | "saving") => void }) {
+  // A new event's id: the same on every try (see saveEvent).
+  const newId = useRef<string | null>(null);
+  const [state, action, pending] = useActionState<EventFormState, FormData>(async (prev, formData) => {
+    onTouched("saving");
+    if (!defaults.id) formData.set("new_id", (newId.current ??= crypto.randomUUID()));
+    const result = await saveCarefully(prev, formData);
+    onTouched("yes"); // refused (a save that worked redirects)
+    return result;
+  }, {});
   const endsRef = useRef<HTMLInputElement>(null);
   const [, startSubmit] = useTransition();
   const startsRef = useRef<HTMLInputElement>(null);
@@ -142,16 +185,17 @@ export function EventForm({ defaults = {} }: { defaults?: Defaults }) {
 
   return (
     // Keeps what was typed (and chosen images) when the save is refused.
-    <form action={action} onSubmit={(e) => {
+    <form action={action} onChange={() => onTouched("yes")} onSubmit={(e) => {
         const warning = checkTimes();
         if (warning && !window.confirm(`${warning}\n\nSave these times anyway?`)) return e.preventDefault();
         submitKeepingFields(e, action, startSubmit);
       }} className={`${card} min-w-0 space-y-5 p-5 sm:p-6`}>
       {defaults.id && <input type="hidden" name="id" value={defaults.id} />}
+      {version && <input type="hidden" name="version" value={version} />}
 
       <div>
         <label htmlFor="title" className={label}>Title</label>
-        <input id="title" name="title" required maxLength={120} defaultValue={defaults.title} className={field} placeholder="Scripting Workshop: Tweens" />
+        <input id="title" name="title" required maxLength={120} defaultValue={defaults.title} className={field} placeholder="Scripting Workshop" />
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">

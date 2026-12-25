@@ -6279,6 +6279,20 @@ do $$ declare a text; b text; begin
 end $$;
 reset role;
 
+-- Check-in opening or closing (or the event's state changing) is sent live, empty, to officers only.
+do $$ declare v_event uuid; n int; begin
+  insert into public.events (title, starts_at, ends_at) values ('Live flags', now(), now() + interval '1 hour') returning id into v_event;
+  delete from realtime.messages where topic = 'attendance:' || v_event;
+  update public.events set title = 'Live flags!' where id = v_event;
+  select count(*) into n from realtime.messages where topic = 'attendance:' || v_event and event = 'flags';
+  assert n = 0, 'live flags: a new title sends nothing';
+  update public.events set checkin_open = true where id = v_event;
+  update public.events set state = 'cancelled' where id = v_event;
+  select count(*) into n from realtime.messages where topic = 'attendance:' || v_event and event = 'flags' and private and payload - 'id' = '{}'::jsonb;
+  assert n = 2, format('live flags: one private, empty message per change (got %s)', n);
+  assert not has_function_privilege('authenticated', 'private.broadcast_checkin_flags()', 'execute'), 'live flags: members can''t call it';
+end $$;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

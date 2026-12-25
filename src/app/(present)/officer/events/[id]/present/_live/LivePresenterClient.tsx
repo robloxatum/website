@@ -3,7 +3,7 @@
 import { BarChart3, Eye, EyeOff, Lightbulb, Lock, MessageCircleQuestion, Star } from "lucide-react";
 import { useCallback, useRef, useState, useTransition } from "react";
 import { pollAction } from "@/app/(officer)/officer/actions";
-import { useCheckinFlags } from "@/app/(officer)/officer/_components/CheckinControls";
+import { offText, useCheckinFlags } from "@/app/(officer)/officer/_components/CheckinControls";
 import { PollResults } from "@/components/polls/PollResults";
 import { checkinHost, checkinUrlWith, useCheckinLive, useCheckinQr, useRotatingCode, useWakeLock } from "@/components/present/checkin-live";
 import { CodeTiles } from "@/components/present/CodeTiles";
@@ -15,6 +15,7 @@ import { button } from "@/components/ui/styles";
 import { attempt } from "@/lib/attempt";
 import { kindLabel, starLabel, type PollResultRow } from "@/lib/live-polls";
 import { ANSWER_MAX, projectorAnswers } from "@/lib/live-questions";
+import { readAnswers, readPollResults } from "@/lib/panel-reads";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import { loadProjectorPoll, type ProjectorPoll } from "../../polls/[pollId]/load";
@@ -58,15 +59,15 @@ export function LivePresenterClient({ base, item }: { base: PresenterBase; item:
       if (item.type === "question") {
         const question = await loadPresenterQuestion(supabase, eventId, item.id);
         // Answers are read only while results are on screen, and only Shown ones are used.
-        const rows = question && shownRef.current ? (await supabase.rpc("list_question_answers", { p_question_id: item.id })).data : null;
+        const rows = question && shownRef.current ? await readAnswers(supabase, item.id) : null;
         if (!isNewest()) return;
-        setState({ type: "question", question, cloud: Array.isArray(rows) ? projectorAnswers(rows).cloud : null });
+        setState({ type: "question", question, cloud: rows && projectorAnswers(rows).cloud });
       } else {
         const poll = await loadProjectorPoll(supabase, eventId, item.id);
         // Counts are read only while they're on screen.
-        const rows = poll && shownRef.current ? (await supabase.rpc("event_poll_results", { p_poll_id: item.id })).data : null;
+        const rows = poll && shownRef.current ? await readPollResults(supabase, item.id) : null;
         if (!isNewest()) return;
-        setState({ type: "poll", poll, results: Array.isArray(rows) ? (rows as PollResultRow[]) : null });
+        setState({ type: "poll", poll, results: rows });
       }
     }, [eventId, item.type, item.id]),
   );
@@ -149,7 +150,7 @@ export function LivePresenterClient({ base, item }: { base: PresenterBase; item:
 
 /** The check-in QR and code (or "Check-in closed"), how to answer, and the count. */
 function CheckinSide({ base, countHidden }: { base: PresenterBase; countHidden: boolean }) {
-  const { setFlags, isOpen } = useCheckinFlags(base.eventId, base.initialFlags);
+  const { flags, setFlags, isOpen } = useCheckinFlags(base.eventId, base.initialFlags);
   const { count, bump } = useCheckinLive(base.eventId, base.initialCount, setFlags);
   const code = useRotatingCode(base.eventId, base.code);
   const checkinUrl = checkinUrlWith(base.checkinUrl, code);
@@ -165,9 +166,9 @@ function CheckinSide({ base, countHidden }: { base: PresenterBase; countHidden: 
           {qr ? <img src={qr} alt={`QR code for ${checkinUrl}`} className="aspect-square w-full [image-rendering:pixelated]" /> : <div className="aspect-square w-full" />}
         </div>
       ) : (
-        <p className="flex shrink-0 items-center gap-2 rounded-2xl bg-maize px-3 py-2 font-display text-base font-extrabold whitespace-nowrap text-navy sm:gap-3 sm:px-5 sm:py-4 sm:text-2xl xl:text-3xl">
+        <p className="flex shrink-0 items-center gap-2 rounded-2xl bg-maize px-3 py-2 font-display text-base font-extrabold text-navy sm:gap-3 sm:px-5 sm:py-4 sm:text-2xl xl:text-3xl">
           <Lock aria-hidden="true" className="size-5 sm:size-8" />
-          Check-in closed
+          {offText(flags.state) ?? "Check-in closed"}
         </p>
       )}
 

@@ -115,6 +115,8 @@
   }
   body {
     @apply bg-bg text-fg font-sans antialiased;
+    /* A long link or word breaks onto the next line instead of widening the page. */
+    overflow-wrap: break-word;
   }
   /* Browsers size a fieldset to its widest content by default, so one long
      word (a truncated founder name) widened the whole editor past a phone screen. */
