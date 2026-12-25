@@ -56,7 +56,7 @@ async function JoinLanding() {
   const [links, { whatWeDo }] = await Promise.all([getCommunityLinks(), getJoinContent()]);
   const chats = links.filter((l) => ["groupme", "discord"].includes(linkPlatform(l.url) ?? ""));
   return (
-    <div className={`${container} max-w-2xl! pt-6 sm:pt-10`}>
+    <div className={`${container} max-w-2xl! pt-4 sm:pt-10`}>
       <InAppBrowserSteps />
       {/* Short: who we are, what we do, the next event, join. */}
       <JoinBanner className="mb-5" />
@@ -72,12 +72,12 @@ async function JoinLanding() {
             ]}
           />
         )}
-        <BrandIcon className="size-12 sm:size-14" alt="" />
+        <BrandIcon className="size-10 sm:size-14" alt="" />
         <h1 className="mt-3 text-3xl leading-tight text-fg sm:text-4xl">
           Join <span className="text-maize">Roblox at UM</span>
         </h1>
         <p className="mt-2 text-base leading-relaxed text-fg-2 sm:text-lg">{pitch}</p>
-        <p className="mt-1 text-base font-semibold text-fg sm:text-lg">No experience needed. Never opened Roblox Studio? Perfect.</p>
+        <p className="mt-1 text-base font-semibold text-fg sm:text-lg">No experience needed.</p>
         <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold text-fg">
           <span className="inline-flex items-center gap-1.5"><CircleCheck aria-hidden="true" className="size-4 text-ok" />Free</span>
           <span className="inline-flex items-center gap-1.5"><CircleCheck aria-hidden="true" className="size-4 text-ok" />All U-M students</span>
@@ -85,19 +85,19 @@ async function JoinLanding() {
       </section>
 
       {whatWeDo.length > 0 && (
-        <section aria-labelledby="what" className="mt-5">
+        <section aria-labelledby="what" className="mt-4 sm:mt-5">
           <h2 id="what" className="sr-only">What we do</h2>
           <JoinWhatWeDo items={whatWeDo} />
         </section>
       )}
 
-      <div className="mt-5">
+      <div className="mt-4 sm:mt-5">
         <Suspense fallback={<div className={`h-[82px] ${card}`} />}>
           <NextEvent />
         </Suspense>
       </div>
 
-      <section aria-label="Join actions" className="mt-5 space-y-3">
+      <section aria-label="Join actions" className="mt-4 space-y-3 sm:mt-5">
         <SignUp />
         {chats.length > 0 && <ClubLinkButtons links={chats} />}
       </section>

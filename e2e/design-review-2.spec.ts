@@ -139,6 +139,13 @@ test("Join page is short: what we do, the next event, sign up, then GroupMe and 
   const tops = [];
   for (const l of order) tops.push((await box(l)).y);
   expect(tops).toEqual([...tops].sort((a, b) => a - b));
+  // On a small phone the Join button is on the first screen, clear of the bottom bar.
+  if (isPhone(page)) {
+    await page.setViewportSize({ width: 375, height: 667 });
+    const bar = (await box(page.getByRole("navigation").filter({ visible: true }).last())).y;
+    const b = await box(join);
+    expect(b.y + b.height).toBeLessThanOrEqual(bar);
+  }
   await expect(main.getByRole("link", { name: /Instagram|LinkedIn|Maize Pages/ })).toHaveCount(0);
   await expect(main.locator("details")).toHaveCount(0);
   // Two phone screens at most, footer included.

@@ -456,7 +456,7 @@ function TeamCard({
           <button type="button" aria-expanded={open} aria-controls={`${id}-body`} onClick={onToggle} className="flex min-h-14 w-full items-center gap-2.5 pr-2 pl-4 text-left text-lg font-bold text-fg hover:text-maize">
             <Swatch color={team.color} />
             <span className="min-w-0 flex-1 truncate">{name}</span>
-            {!team.url && <span className="shrink-0 text-xs font-normal text-fg-3">No link</span>}
+            {!team.url && !open && <span className="shrink-0 text-xs font-normal text-fg-3">No link</span>}
             {size}
             <ChevronDown aria-hidden="true" className={`size-5 shrink-0 text-fg-3 transition-transform ${open ? "rotate-180" : ""}`} />
           </button>
@@ -692,7 +692,7 @@ function PersonDialog({
           {!gone && (
             <div role="group" aria-label={`Move ${name}`} className="space-y-2 border-t border-line/60 pt-3">
               <p className="font-semibold text-fg">{team ? "Move to" : "Put on"}</p>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid gap-2 sm:grid-cols-2">
                 {teams
                   .filter((t) => t.id !== team?.id)
                   .map((t) => (
