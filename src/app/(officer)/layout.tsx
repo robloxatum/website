@@ -14,6 +14,11 @@ async function ForOfficers({ children }: { children: React.ReactNode }) {
   return (await getProfile())?.is_officer ? children : null;
 }
 
+/** The owner's has the activity log too. */
+async function Nav({ Of }: { Of: typeof OfficerSidebar }) {
+  return <Of owner={(await getProfile())?.is_owner ?? false} />;
+}
+
 /** Officer portal: sidebar on desktop, bottom nav on phones. Each page checks officer status. */
 export default function OfficerLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -21,20 +26,20 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
       <SkipLink />
       <SiteHeader solid />
       <div className={`${container} max-w-7xl! flex-1 lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10`}>
-        <aside className="hidden pt-10 lg:block">
+        <div className="hidden pt-10 lg:block">
           <Suspense fallback={null}>
             <ForOfficers>
-              <OfficerSidebar />
+              <Nav Of={OfficerSidebar} />
             </ForOfficers>
           </Suspense>
-        </aside>
+        </div>
         <main id="main" tabIndex={-1} className="min-w-0 outline-none pt-6 pb-tab-bar lg:pt-10 lg:pb-16">
           {children}
         </main>
       </div>
       <Suspense fallback={null}>
         <ForOfficers>
-          <OfficerBottomNav />
+          <Nav Of={OfficerBottomNav} />
         </ForOfficers>
       </Suspense>
     </div>

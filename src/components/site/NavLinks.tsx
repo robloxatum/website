@@ -33,7 +33,7 @@ function useHydrated() {
 }
 
 /** Same, for navs that take other props too. */
-function withPathnameProps<P extends { pathname: string | null }>(Nav: (props: P) => React.ReactNode) {
+export function withPathnameProps<P extends { pathname: string | null }>(Nav: (props: P) => React.ReactNode) {
   type Props = Omit<P, "pathname">;
   function Live(props: Props) {
     // A nav that streams in late (the phone tab bar waits for the session and
@@ -177,7 +177,7 @@ export function HeaderCheckIn({ events, outline = false }: { events: CheckedInEv
             )}
           </Link>
         ) : (
-          // Signed out (outline): icon-only between md and lg, so Sign in + Sign up fit beside it at 768px.
+          // Signed out (outline): icon-only between md and lg, so Sign in + Join fit beside it at 768px.
           <Link
             href="/checkin"
             title="Check In"
@@ -193,9 +193,9 @@ export function HeaderCheckIn({ events, outline = false }: { events: CheckedInEv
 }
 
 /**
- * Signed out: a plain "Sign in" for returning members and a yellow "Sign up"
- * (the /join page). Neither on /join or /login, which have their own sign-in /
- * sign-up buttons. Those are static routes, so the pathname is known in the
+ * Signed out: a plain "Sign in" for returning members and a yellow "Join"
+ * (the /join page). Neither on /join or /login, which have their own sign-in
+ * buttons. Those are static routes, so the pathname is known in the
  * first HTML there; on dynamic routes it streams in, and both show meanwhile.
  */
 export const SignedOutActions = withPathname(function SignedOutActionsInner({ pathname }: { pathname: string | null }) {
@@ -210,16 +210,15 @@ export const SignedOutActions = withPathname(function SignedOutActionsInner({ pa
         Sign in
       </Link>
       <Link href="/join" className={button({ size: "sm" })}>
-        Sign up
+        Join
       </Link>
     </div>
   );
 });
 
 /* ---------------------------------------------------------------------------
- * Desktop header nav. The server renders the signed-out nav (with Join) until
- * the session is known, so nothing shifts for signed-out visitors; Join is
- * last, so for members it drops off without moving the rest.
+ * Desktop header nav, the same signed in or out. (Signed out, the yellow Join
+ * button is on the right.)
  * ------------------------------------------------------------------------- */
 
 // Tighter padding between md and lg so all five fit at 768px with room to spare
@@ -229,19 +228,12 @@ const navLink = (active: boolean) =>
     active ? "text-fg" : "text-fg-2 hover:text-fg"
   }`;
 
-export const DesktopNav = withPathnameProps(function DesktopNavInner({
-  pathname,
-  member,
-}: {
-  pathname: string | null;
-  member: boolean;
-}) {
+export const DesktopNav = withPathname(function DesktopNavInner({ pathname }: { pathname: string | null }) {
   const items = [
     { href: "/", label: "Home" },
     { href: "/events", label: "Events" },
     { href: "/about", label: "About" },
     { href: "/links", label: "Links" },
-    ...(member ? [] : [{ href: "/join", label: "Join" }]),
   ];
   return (
     <nav aria-label="Main" className="hidden h-full items-stretch gap-0.5 md:flex lg:gap-1">
@@ -266,7 +258,7 @@ export const DesktopNav = withPathnameProps(function DesktopNavInner({
 /* ---------------------------------------------------------------------------
  * Phone bottom tab bar (hidden from md up). Renders as signed out (SIGNED_OUT)
  * until the session is known. Five tabs, Check In / Play in the middle.
- * Signed out: Home, Events, Check In, About, Join (Sign in / Sign up are in the
+ * Signed out: Home, Events, Check In, About, Join (Sign in / Join are in the
  * header). Members: Home, Events, Check In, Links, Account.
  * ------------------------------------------------------------------------- */
 
@@ -345,7 +337,7 @@ export const MobileTabBar = withPathnameProps(function MobileTabBarInner({
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-line/70 bg-bg-2/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-line/70 bg-bg-2/95 pb-[env(safe-area-inset-bottom)] backdrop-blur in-app:hidden md:hidden"
     >
       <ul className="mx-auto grid max-w-lg grid-cols-5">
         <li><Tab href="/" label="Home" icon={Home} pathname={pathname} /></li>
@@ -369,7 +361,7 @@ export const MobileTabBar = withPathnameProps(function MobileTabBarInner({
             <li><Tab href="/profile" label="Account" icon={UserRound} pathname={pathname} /></li>
           </>
         ) : (
-          // Signed out: Sign in / Sign up are in the header, so no Account tab.
+          // Signed out: Sign in is in the header, so no Account tab.
           <>
             <li><Tab href="/about" label="About" icon={Info} pathname={pathname} /></li>
             <li><Tab href="/join" label="Join" icon={UserPlus} pathname={pathname} /></li>

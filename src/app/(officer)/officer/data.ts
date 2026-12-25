@@ -1,4 +1,5 @@
 import "server-only";
+import type { AuditAction } from "@/lib/activity";
 import { sortServers, type GameServer } from "@/lib/game-links";
 import { PANEL_READS, type Panel, type PanelData } from "@/lib/panel-reads";
 import { parsePresence } from "@/lib/presence";
@@ -56,11 +57,7 @@ export async function getAttendees(eventId: string) {
 export type AuditRow = {
   id: number;
   at: string;
-  action:
-    | "checkin_removed" | "manual_entry_removed" | "manual_entry_added" | "raffle_win_skipped"
-    | "officer_added" | "officer_removed" | "role_changed" | "account_deleted"
-    | "members_exported" | "attendance_exported" | "backup_exported"
-    | "marked_here" | "marked_left" | "mark_cleared" | "no_answers_marked_left";
+  action: AuditAction;
   actor: string | null;
   member: string | null;
   uniqname: string | null;
@@ -77,10 +74,10 @@ export type AuditRow = {
 
 export const AUDIT_PAGE = 100;
 
-/** One event's log, or everything (null), newest first. Owner only (owner_audit_log() refuses anyone else). */
-export async function getAuditLog(eventId: string | null, before: number | null = null): Promise<AuditRow[]> {
+/** One event's log, or everything (null), newest first; only some `actions` if given. Owner only (owner_audit_log() refuses anyone else). */
+export async function getAuditLog(eventId: string | null, before: number | null = null, actions: AuditAction[] | null = null): Promise<AuditRow[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("owner_audit_log", { p_event_id: eventId, p_before: before, p_limit: AUDIT_PAGE });
+  const { data, error } = await supabase.rpc("owner_audit_log", { p_event_id: eventId, p_before: before, p_limit: AUDIT_PAGE, ...(actions && { p_actions: actions }) });
   if (error) console.error("Failed to load the activity log", error.message);
   return (data ?? []) as AuditRow[];
 }
