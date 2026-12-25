@@ -129,3 +129,17 @@ test("two officers edit the same event: the second save doesn't undo the first",
   expect(pageErrors).toEqual([]);
   await other.close();
 });
+
+test("live popups wait until the check-in result is closed", async ({ page }) => {
+  const event = await createEvent({ open: true });
+  await officerRpc("ask_event_question", { p_event_id: event.id, p_text: "Best map?" });
+  const member = await createUser();
+  await signIn(page, member, `/checkin?code=${event.code}`);
+  await expect(page.getByRole("heading", { name: "You're checked in!" })).toBeVisible();
+  await page.waitForTimeout(3000);
+  const popup = page.getByRole("dialog", { name: "Best map?" });
+  await expect(popup).toBeHidden();
+  await expect(page.getByRole("heading", { name: "You're checked in!" })).toBeVisible();
+  await page.getByRole("link", { name: "Go to Play" }).click();
+  await expect(popup).toBeVisible();
+});
