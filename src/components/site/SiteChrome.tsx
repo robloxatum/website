@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { InstallBar } from "@/components/install/InstallBar";
+import { LiveQuestions } from "@/components/questions/LiveQuestions";
 import { getActiveAnnouncement } from "@/lib/announcements";
 import { getEventLists } from "@/lib/events";
 import { getMemberNav } from "@/lib/member-nav";
@@ -26,6 +27,9 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
       {/* Signed-out tabs until the session is known, so signed-out visitors see no shift. */}
       <Suspense fallback={<MobileTabBar nav={SIGNED_OUT} />}>
         <MemberTabBar />
+      </Suspense>
+      <Suspense fallback={null}>
+        <LiveQuestions />
       </Suspense>
     </div>
   );

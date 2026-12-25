@@ -105,7 +105,7 @@ test("visitor: story, the founding milestone and the founders; reached from home
   // Current on /about either way.
   const nav = page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
   if (test.info().project.name === "desktop") {
-    await expect(nav.getByRole("link")).toHaveText(["Home", "Events", "About", "Links", "Join"]);
+    await expect(nav.getByRole("link")).toHaveText(["Home", "Events", "About", "Links"]); // Join is the header's button
   } else {
     await expect(nav.getByRole("link")).toHaveText(["Home", "Events", "Check In", "About", "Join"]);
   }

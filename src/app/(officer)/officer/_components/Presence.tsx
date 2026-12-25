@@ -26,7 +26,11 @@ export function usePresence(): Presence {
   return presence;
 }
 
-/** Here / Left for one person. Tapping the one that's on undoes it. */
+/**
+ * Here / Left for one person. Checked in and nobody has said otherwise counts
+ * as here; after a roll call, someone who hasn't answered is neither. Tapping a
+ * mark that's on undoes it.
+ */
 export function PresenceButtons({ userId, name, onChanged }: { userId: string; name: string; onChanged?: () => Promise<void> }) {
   const { eventId, states, reload } = usePresence();
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +39,7 @@ export function PresenceButtons({ userId, name, onChanged }: { userId: string; n
   if (!state) return null; // deleted account, or not loaded yet
 
   const set = (status: "here" | "left") => {
+    if (status === "here" && state === "unknown") return; // already counts as here
     setError(null);
     start(async () => {
       const res = await attempt(() => setPresence(eventId, userId, state === status ? null : status));
@@ -43,7 +48,7 @@ export function PresenceButtons({ userId, name, onChanged }: { userId: string; n
     });
   };
   const option = (status: "here" | "left", label: string) => {
-    const on = state === status;
+    const on = state === status || (status === "here" && state === "unknown");
     return (
       <button
         type="button"

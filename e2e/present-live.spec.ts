@@ -216,6 +216,7 @@ test("single-choice poll: options; Show results → bars with count and %, live;
   // Closed, then deleted, while on screen.
   await rpc("close_event_poll", { p_poll_id: pollId });
   await expect(main.getByText("Closed", { exact: true })).toBeVisible();
+  await expect(main.getByText("Answer on your phone:")).toHaveCount(0); // nothing left to answer
   await rpc("delete_event_poll", { p_poll_id: pollId });
   await expect(main.getByRole("heading", { level: 1, name: "This poll was removed" })).toBeVisible();
   await expect(resultsToggle(page)).toBeDisabled();

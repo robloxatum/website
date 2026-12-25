@@ -1,7 +1,7 @@
 import { getProfile } from "@/lib/auth";
 import { csvResponse, toCsv } from "@/lib/csv";
 import { isUuid } from "@/lib/events";
-import { formatDateTime } from "@/lib/time";
+import { exportDate, exportDateTime } from "@/lib/time";
 import { type AttendeeRow, exportNotLogged, getAttendees, getOfficerEvent, getRsvps, logExport } from "../../../data";
 
 export async function GET(_request: Request, ctx: RouteContext<"/officer/events/[id]/attendance.csv">) {
@@ -29,13 +29,13 @@ export async function GET(_request: Request, ctx: RouteContext<"/officer/events/
     ...attendees.map((a) => [
       ...person(a.profiles),
       "Yes",
-      formatDateTime(a.checked_in_at), // for a manual entry, when it was added
+      exportDateTime(a.checked_in_at), // for a manual entry, when it was added
       a.is_manual ? "Yes" : "No",
       rsvped.has(a.user_id) ? "Yes" : "No",
     ]),
     ...rsvps.filter((r) => !checkedIn.has(r.user_id)).map((r) => [...person(r.profiles), "No", "", "", "Yes"]),
   ]);
-  const date = data.event.starts_at.slice(0, 10);
+  const date = exportDate(data.event.starts_at);
   if (!(await logExport("attendance", id))) return exportNotLogged();
   return csvResponse(csv, `attendance-${date}-${data.event.title}.csv`);
 }

@@ -6,6 +6,7 @@ import { JoinBanner } from "@/components/art/Art";
 import { CubeCluster } from "@/components/art/Cubes";
 import { FaqList, JoinWhatWeDo } from "@/components/content/SiteContent";
 import { GoogleButton } from "@/components/GoogleButton";
+import { InAppBrowserSteps } from "@/components/InAppBrowserNotice";
 import { BrandIcon } from "@/components/Logo";
 import { ClubLinkButtons } from "@/components/ui/ClubLinkButtons";
 import { NextEventRow } from "@/components/ui/EventCards";
@@ -55,6 +56,7 @@ async function JoinLanding() {
   const [links, { faq, whatWeDo }] = await Promise.all([getCommunityLinks(), getJoinContent()]);
   return (
     <div className={`${container} max-w-2xl! pt-6 sm:pt-10`}>
+      <InAppBrowserSteps />
       {/* Above the fold on a phone: who we are, next event, join actions. */}
       <JoinBanner className="mb-5" />
       <section className="relative">
@@ -170,7 +172,7 @@ async function NextEvent() {
 function SignUp() {
   return (
     <div>
-      <GoogleButton next="/join/done" label="Sign up with umich" />
+      <GoogleButton next="/join/done" label="Join with umich" />
       <p className="mt-2 text-center text-sm text-fg-2">After that, RSVP and check-in take one tap.</p>
       <p className="mt-1 text-center text-sm text-fg-2">
         Already a member?{" "}

@@ -3,6 +3,7 @@
 import { Crown, Download, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "@/components/ui/Avatar";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { TitleBadge } from "@/components/ui/TitleBadge";
 import { button, card, field, label } from "@/components/ui/styles";
 import { officerName } from "@/lib/names";
@@ -55,23 +56,12 @@ function ClearNickname({ m, className = "" }: { m: MemberRow; className?: string
   );
 }
 
-/** Opens the role picker: owners only (the database enforces it too), never on owners. */
-function ChangeRoleButton({ m, canManage, onClick }: { m: MemberRow; canManage: boolean; onClick: () => void }) {
+/** Opens "Manage": owners only (the database enforces it too), never on owners. */
+function ManageButton({ m, canManage, onClick }: { m: MemberRow; canManage: boolean; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void }) {
   if (!canManage || m.is_owner || m.deactivated_at) return null;
   return (
-    <button type="button" onClick={onClick} className={button({ variant: "secondary", size: "sm" })}>
-      Change role<span className="sr-only"> for {officerName(m)}</span>
-    </button>
-  );
-}
-
-/** Opens the confirm step: owners only (the database enforces it too), never on owners. */
-function DeleteAccountButton({ m, canDelete, onClick }: { m: MemberRow; canDelete: boolean; onClick: () => void }) {
-  if (!canDelete || m.is_owner || m.deactivated_at) return null;
-  return (
-    <button type="button" onClick={onClick} className={button({ variant: "ghost", size: "sm" })}>
-      <Trash2 aria-hidden="true" />
-      Delete account<span className="sr-only"> for {officerName(m)}</span>
+    <button type="button" aria-haspopup="dialog" onClick={onClick} className={button({ variant: "secondary", size: "sm" })}>
+      Manage<span className="sr-only"> {officerName(m)}</span>
     </button>
   );
 }
@@ -84,11 +74,12 @@ export function MembersTable({
   /** Each member with their Roblox headshot URL (null: initial-letter icon). */
   members: (MemberRow & { avatar: string | null })[];
   currentUserId: string;
-  /** Owners only: shows Change role and Delete account. */
+  /** Owners only: shows Manage (change role, delete account). */
   canManageOfficers: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("attendance");
+  const [managing, setManaging] = useState<MemberRow | null>(null);
   const [deleting, setDeleting] = useState<MemberRow | null>(null);
   const [changing, setChanging] = useState<MemberRow | null>(null);
   const [deletedName, setDeletedName] = useState<string | null>(null);
@@ -98,6 +89,19 @@ export function MembersTable({
   useEffect(() => {
     if (deletedName && !deleting) status.current?.focus();
   }, [deletedName, deleting]);
+
+  // Manage, and what it leads to, give focus back to the button it came from.
+  const manageButton = useRef<HTMLButtonElement>(null);
+  const manage = (m: MemberRow, from: HTMLButtonElement) => {
+    manageButton.current = from;
+    setManaging(m);
+  };
+  const busy = !!(managing || changing || deleting);
+  useEffect(() => {
+    if (busy || !manageButton.current) return;
+    if (!deletedName) manageButton.current.focus();
+    manageButton.current = null;
+  }, [busy, deletedName]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -157,6 +161,42 @@ export function MembersTable({
       <p ref={status} role="status" tabIndex={-1} className={deletedName ? "text-sm font-semibold text-ok" : "sr-only"}>
         {deletedName && `${deletedName}'s account is deleted. Their name and attendance stay.`}
       </p>
+      <ConfirmDialog
+        open={!!managing}
+        title={managing && `Manage ${officerName(managing)}`}
+        onCancel={() => setManaging(null)}
+        actions={
+          <div className="grid w-full gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setChanging(managing);
+                setManaging(null);
+              }}
+              className={button({ variant: "secondary", full: true })}
+            >
+              <ShieldCheck aria-hidden="true" />
+              Change role
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (managing) openDelete(managing);
+                setManaging(null);
+              }}
+              className={button({ variant: "danger", full: true })}
+            >
+              <Trash2 aria-hidden="true" />
+              Delete account
+            </button>
+            <button type="button" onClick={() => setManaging(null)} className={button({ variant: "ghost", full: true })}>
+              Cancel
+            </button>
+          </div>
+        }
+      >
+        {managing && <p>{managing.uniqname}@umich.edu</p>}
+      </ConfirmDialog>
       {changing && <ChangeRoleDialog key={changing.id} member={changing} onClose={() => setChanging(null)} />}
       {deleting && (
         <DeleteAccountDialog
@@ -205,8 +245,7 @@ export function MembersTable({
                   <td className="px-4 py-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <RoleBadge m={m} />
-                      <ChangeRoleButton m={m} canManage={canManageOfficers} onClick={() => setChanging(m)} />
-                      <DeleteAccountButton m={m} canDelete={canManageOfficers} onClick={() => openDelete(m)} />
+                      <ManageButton m={m} canManage={canManageOfficers} onClick={(e) => manage(m, e.currentTarget)} />
                     </div>
                   </td>
                 </tr>
@@ -250,8 +289,7 @@ export function MembersTable({
                 <div className="flex flex-wrap items-center gap-2">
                   <ClearNickname m={m} />
                   <RoleBadge m={m} />
-                  <ChangeRoleButton m={m} canManage={canManageOfficers} onClick={() => setChanging(m)} />
-                  <DeleteAccountButton m={m} canDelete={canManageOfficers} onClick={() => openDelete(m)} />
+                  <ManageButton m={m} canManage={canManageOfficers} onClick={(e) => manage(m, e.currentTarget)} />
                 </div>
               </div>
             </li>

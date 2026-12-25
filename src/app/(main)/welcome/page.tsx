@@ -32,7 +32,7 @@ async function WelcomeForm({ searchParams }: { searchParams: PageProps<"/welcome
   const next = safeNext(typeof params.next === "string" ? params.next : null);
 
   const user = await getUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(`/welcome?next=${next}`)}`);
+  if (!user) redirect(`/login?next=${encodeURIComponent(`/welcome?next=${encodeURIComponent(next)}`)}`);
 
   const profile = await getProfile();
   if (!profile) {

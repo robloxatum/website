@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { JoinGamePanel } from "@/components/events/JoinGame";
 import { PresenceCards } from "@/components/presence/PresenceCard";
-import { LiveQuestions } from "@/components/questions/LiveQuestions";
+import { EventTeam } from "@/components/teams/EventTeam";
 import { HideWhenOnTeam } from "@/components/teams/HideWhenOnTeam";
 import { MyTeams } from "@/components/teams/MyTeams";
 import { LoadFailed } from "@/components/ui/LoadFailed";
@@ -41,9 +41,6 @@ export default function PlayPage() {
           <PlayContent />
         </Suspense>
         <PresenceCards />
-        <Suspense>
-          <LiveQuestions />
-        </Suspense>
       </div>
     </div>
   );
@@ -137,17 +134,21 @@ async function PlayContent() {
   return (
     <ul className="space-y-4">
       {events.map((e) => (
-        <HideWhenOnTeam key={e.id} eventId={e.id} initiallyOnTeam={onTeam.has(e.id)}>
-          <li className={`${card} space-y-4 p-5`} data-testid="event-servers">
-            <div>
-              <p className="font-display text-xl font-bold text-fg">{e.title}</p>
-              <p className="text-sm text-fg-2">
-                {formatTime(e.starts_at)} – {formatTime(e.ends_at)}
-              </p>
+        <li key={e.id} className="space-y-4">
+          <HideWhenOnTeam eventId={e.id} initiallyOnTeam={onTeam.has(e.id)}>
+            <div className={`${card} space-y-4 p-5`} data-testid="event-servers">
+              <div>
+                <p className="font-display text-xl font-bold text-fg">{e.title}</p>
+                <p className="text-sm text-fg-2">
+                  {formatTime(e.starts_at)} – {formatTime(e.ends_at)}
+                </p>
+              </div>
+              <JoinGamePanel eventId={e.id} startsAt={e.starts_at} endsAt={e.ends_at} ended={<p className="font-semibold text-fg-2">This event has ended. Thanks for coming!</p>} />
             </div>
-            <JoinGamePanel eventId={e.id} startsAt={e.starts_at} endsAt={e.ends_at} ended={<p className="font-semibold text-fg-2">This event has ended. Thanks for coming!</p>} />
-          </li>
-        </HideWhenOnTeam>
+          </HideWhenOnTeam>
+          {/* People who came late pick a team here. */}
+          <EventTeam eventId={e.id} pickerOnly />
+        </li>
       ))}
     </ul>
   );

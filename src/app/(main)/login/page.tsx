@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { GoogleButton } from "@/components/GoogleButton";
+import { InAppBrowserSteps } from "@/components/InAppBrowserNotice";
 import { BrandIcon } from "@/components/Logo";
 import { Alert } from "@/components/ui/Alert";
 import { Skeleton } from "@/components/ui/Primitives";
@@ -30,7 +31,8 @@ const errors: Record<string, { title: string; body: string }> = {
 
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
-    <div className={`${container} max-w-md! pt-10`}>
+    <div className={`${container} max-w-md! pt-10 in-app:pt-6`}>
+      <InAppBrowserSteps />
       <BrandIcon className="size-14" alt="" />
       <h1 className="mt-4 text-4xl text-fg">Sign in</h1>
       <div className="mt-6">

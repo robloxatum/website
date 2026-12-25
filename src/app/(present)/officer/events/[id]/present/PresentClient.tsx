@@ -9,7 +9,6 @@ import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { ProgressBar } from "@/components/ui/Primitives";
 import { button } from "@/components/ui/styles";
 import { useGameServers } from "@/lib/use-game-servers";
-import { GameServersControl } from "@/app/(officer)/officer/_components/GameServersControl";
 import type { CheckinFlags } from "@/app/(officer)/officer/actions";
 import { offText, statusText, useCheckinFlags } from "@/app/(officer)/officer/_components/CheckinControls";
 
@@ -41,11 +40,12 @@ export function PresentClient({
   // themselves are never loaded or shown here.
   const game = useGameServers(eventId, startsAt, flags.ends_at, false);
   const countHidden = useHideCount();
-  // H toggles the count (not while typing, e.g. in the game-server form).
+  // H toggles the count.
   useKeyShortcut("h", useCallback(() => writeHideCount(!countHidden), [countHidden]));
   useWakeLock();
 
   const host = checkinHost(checkinUrl);
+  const toggleLabel = pending ? "Saving…" : isOpen ? "Close check-in" : ended ? "Reopen check-in" : "Open check-in";
 
   // Cancelled or archived (maybe just now, by another officer): no code, QR or buttons that can't work.
   const off = offText(flags.state);
@@ -65,25 +65,37 @@ export function PresentClient({
     <ProjectorShell
       exitHref={`/officer/events/${eventId}`}
       actions={
-        // Phones: icon only (the label stays for screen readers).
-        <button
-          type="button"
-          onClick={() => writeHideCount(!countHidden)}
-          aria-keyshortcuts="h"
-          title={`${countHidden ? "Show" : "Hide"} count (H)`}
-          className={button({ variant: "secondary", size: "sm", className: "max-sm:w-11 max-sm:px-0" })}
-        >
-          {countHidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
-          <span className="max-sm:sr-only">{countHidden ? "Show count" : "Hide count"}</span>
-        </button>
+        // Officers' buttons live up here, off the part the room reads. Phones: icons only (the labels stay for screen readers).
+        <>
+          <button
+            type="button"
+            onClick={toggle}
+            disabled={pending}
+            title={toggleLabel}
+            className={button({ variant: isOpen ? "secondary" : "primary", size: "sm", className: "max-sm:w-11 max-sm:px-0" })}
+          >
+            {isOpen ? <Lock aria-hidden="true" /> : <LockOpen aria-hidden="true" />}
+            <span className="max-sm:sr-only">{toggleLabel}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => writeHideCount(!countHidden)}
+            aria-keyshortcuts="h"
+            title={`${countHidden ? "Show" : "Hide"} count (H)`}
+            className={button({ variant: "secondary", size: "sm", className: "max-sm:w-11 max-sm:px-0" })}
+          >
+            {countHidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+            <span className="max-sm:sr-only">{countHidden ? "Show count" : "Hide count"}</span>
+          </button>
+        </>
       }
     >
       <h1 className="mt-2 shrink-0 text-center text-2xl leading-tight text-fg sm:mt-4 sm:text-5xl">{title}</h1>
+      {error && <p role="alert" className="mt-2 shrink-0 text-center font-semibold text-bad">{error}</p>}
 
       {/* The QR takes whatever is left (phones: above the code and count;
-          wide screens: beside them), sized to the smaller side. If the
-          game-server form makes it all too tall, this area scrolls (the top
-          bar with Exit doesn't). Wide screens: the code and count scale with
+          wide screens: beside them), sized to the smaller side. If it's all
+          too tall, this area scrolls (the top bar with Exit doesn't). Wide screens: the code and count scale with
           the height (cqh), up to their full projector size. */}
       <div className="mt-3 flex min-h-0 flex-1 flex-col items-center gap-4 overflow-y-auto sm:mt-6 lg:flex-row lg:gap-12 lg:[container-type:size]">
         <div className="flex min-h-40 w-full flex-1 items-center justify-center [container-type:size] lg:h-full">
@@ -136,32 +148,25 @@ export function PresentClient({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-center gap-2 sm:flex-col">
-            <p
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-semibold ${
-                isOpen ? "border-ok/50 bg-ok/10 text-ok" : "border-line bg-bg-2 text-fg-2"
-              }`}
-            >
-              {statusText(flags, isOpen, ended)}
-            </p>
-            <button type="button" onClick={toggle} disabled={pending} className={button({ variant: isOpen ? "secondary" : "primary" })}>
-              {isOpen ? <Lock aria-hidden="true" /> : <LockOpen aria-hidden="true" />}
-              {pending ? "…" : isOpen ? "Close check-in" : ended ? "Reopen check-in" : "Open check-in"}
-            </button>
-            {error && <p role="alert" className="w-full font-semibold text-bad">{error}</p>}
-          </div>
+          <p
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-semibold ${
+              isOpen ? "border-ok/50 bg-ok/10 text-ok" : "border-line bg-bg-2 text-fg-2"
+            }`}
+          >
+            {statusText(flags, isOpen, ended)}
+          </p>
 
-          {/* Game servers: a count only, never the links. Hidden once the event is over. */}
+          {/* Where the game links are, and how many are up: never the links. Hidden once the event is over. */}
           {game.status !== "ended" && (
-            <div className="flex w-full max-w-md flex-col items-center gap-2 border-t border-line/60 pt-3 sm:gap-3 sm:pt-6 lg:pt-[min(1.5rem,2.5cqh)]">
+            <div className="w-full max-w-md space-y-1 border-t border-line/60 pt-3 sm:pt-6 lg:pt-[min(1.5rem,2.5cqh)]">
               <p className="font-display text-base font-bold text-fg sm:text-2xl lg:text-[min(1.5rem,3.5cqh)]">
                 On your laptop: <span className="text-maize">{host.replace(/\/checkin$/, "")}/play</span>
               </p>
-              <GameServersControl
-                eventId={eventId}
-                onProjector
-                summary={game.status === "live" ? { live: game.servers.length, full: game.servers.filter((s) => s.is_full).length } : null}
-              />
+              {game.status === "live" && (
+                <p className="text-sm font-semibold text-ok sm:text-lg lg:text-[min(1.125rem,2.6cqh)]">
+                  {game.servers.length === 1 ? "The game link is up" : `${game.servers.length} game servers are up`}
+                </p>
+              )}
             </div>
           )}
         </div>

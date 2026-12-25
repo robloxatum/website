@@ -1,17 +1,44 @@
 "use client";
 
 import { ArrowUpRight, Check, Compass, Copy, ExternalLink } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { button, card } from "@/components/ui/styles";
-import { type InAppBrowser, openInBrowserHref } from "@/lib/in-app-browser";
+import { detectInAppBrowser, type InAppBrowser, openInBrowserHref } from "@/lib/in-app-browser";
+
+const noSubscribe = () => () => {};
+
+/** The in-app browser we're in (Instagram, GroupMe, ...), or null. Null on the server. */
+export function useInAppBrowser() {
+  const ua = useSyncExternalStore(noSubscribe, () => navigator.userAgent, () => "");
+  return detectInAppBrowser(ua);
+}
 
 /**
- * Shown instead of the Google button inside Instagram, GroupMe, Discord, ...
+ * First thing on pages with a sign-in button: how to open the page in a real
+ * browser. Only inside another app; nothing in an ordinary browser. While it
+ * shows, the phone tab bar is out of the way (data-in-app, see globals.css), so
+ * the steps are all on the first screen.
+ */
+export function InAppBrowserSteps() {
+  const inApp = useInAppBrowser();
+  const shown = !!inApp;
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const root = document.documentElement;
+    root.dataset.inApp = "";
+    return () => void delete root.dataset.inApp;
+  }, [shown]);
+  // Room above for the arrow.
+  return inApp ? <div className="pt-10 pb-6"><InAppBrowserNotice browser={inApp} /></div> : null;
+}
+
+/**
+ * Goes with the missing Google button inside Instagram, GroupMe, Discord, ...
  * Google blocks sign-in there. One version for every app and phone, naming no
  * browser: use the app's menu to open the page in the browser, or copy the link.
  * Android also gets a button that hands the page to the default browser.
  */
-export function InAppBrowserNotice({ browser }: { browser: InAppBrowser }) {
+function InAppBrowserNotice({ browser }: { browser: InAppBrowser }) {
   const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
   const url = typeof window === "undefined" ? "" : window.location.href;
   const open = url ? openInBrowserHref(url, browser.os) : null;
@@ -39,18 +66,13 @@ export function InAppBrowserNotice({ browser }: { browser: InAppBrowser }) {
         <ArrowUpRight className="size-5" strokeWidth={2.75} />
       </div>
 
-      <div className="flex items-start gap-3">
+      <div className="flex items-center gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-maize/15">
           <Compass aria-hidden="true" className="size-5 text-maize" />
         </span>
-        <div>
-          <h2 id="in-app-title" className="text-lg text-fg">
-            Open this page in your browser to sign in
-          </h2>
-          <p className="mt-1 text-sm text-fg-2">
-            You&apos;re in an app&apos;s built-in browser, and Google doesn&apos;t allow signing in here.
-          </p>
-        </div>
+        <h2 id="in-app-title" className="text-lg text-fg">
+          Open this page in your browser to sign in
+        </h2>
       </div>
 
       <ol aria-label="How to open this page in your browser" className="space-y-2 rounded-xl border border-maize/40 bg-maize/10 p-4 text-fg">
@@ -65,6 +87,9 @@ export function InAppBrowserNotice({ browser }: { browser: InAppBrowser }) {
           <span>Sign in with your umich account there.</span>
         </li>
       </ol>
+      <p className="text-sm text-fg-2">
+        You&apos;re in an app&apos;s built-in browser, and Google doesn&apos;t allow signing in here.
+      </p>
 
       {open && (
         <a href={open} className={button({ size: "lg", full: true })}>

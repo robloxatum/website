@@ -5,7 +5,7 @@ import { cloudOrder, wordCloud } from "@/lib/word-cloud";
  * many answers use them. For projector views: the answers view and the live
  * presenter. Plain text only.
  */
-export function WordCloud({ texts, empty = "Words from the answers you show appear here." }: { texts: string[]; empty?: string }) {
+export function WordCloud({ texts, empty = "Words from the answers will show up here." }: { texts: string[]; empty?: string }) {
   const words = cloudOrder(wordCloud(texts));
   if (words.length === 0) {
     return <p className="mt-6 text-center text-lg text-fg-2 sm:mt-10 sm:text-3xl">{empty}</p>;

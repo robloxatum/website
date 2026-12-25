@@ -23,6 +23,29 @@ test("a member RSVPs and un-RSVPs; it sticks across reloads", async ({ page }) =
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
 });
 
+test("signing in to RSVP saves the RSVP, once: for a member, and for a first-timer through /welcome", async ({ page }) => {
+  const event = await createEvent({ startMin: 60 * 24 * 3, endMin: 60 * 24 * 3 + 120 });
+  await page.goto(`/events/${event.id}`);
+  const href = (await page.getByRole("link", { name: "RSVP with umich" }).getAttribute("href"))!;
+  const next = new URL(href, page.url()).searchParams.get("next")!; // where sign-in sends them back to
+  const toggle = page.getByRole("button", { name: /I.m going|You.re going/ });
+
+  await signIn(page, await createUser(), next);
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(new RegExp(`/events/${event.id}$`)); // the address is clean again
+  // Changing their mind sticks: a reload doesn't RSVP again.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+  await signIn(page, await createUser({ onboarded: false, fullName: "Fia First" }), next);
+  await expect(page).toHaveURL(/\/welcome\?next=/);
+  await page.getByRole("button", { name: "Let's go" }).click();
+  await expect(page).toHaveURL(new RegExp(`/events/${event.id}$`));
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+});
+
 test("RSVP counts show only to officers; the CSV includes RSVP'd no-shows", async ({ page, browser }) => {
   const event = await createEvent({ open: true, capacity: 20 });
   const came = await createUser({ fullName: "Cara Came" });

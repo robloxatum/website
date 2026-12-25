@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { OfficersOnly } from "@/components/OfficersOnly";
 import { getOfficer } from "@/lib/auth";
@@ -33,5 +33,7 @@ async function PresentPoll({ params }: { params: PageProps<"/officer/events/[id]
   if (!base) notFound();
   // A deleted poll still opens (it says so) rather than a 404.
   const poll = await loadProjectorPoll(await createClient(), id, pollId);
+  // Voting is over: nothing to answer, so straight to the results.
+  if (poll?.status === "closed") redirect(`/officer/events/${id}/polls/${pollId}`);
   return <LivePresenterClient base={base} item={{ type: "poll", id: pollId, initial: poll }} />;
 }

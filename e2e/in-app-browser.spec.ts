@@ -34,7 +34,7 @@ for (const agent of AGENTS) {
     for (const path of ["/login", "/join"]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { name: "Open this page in your browser to sign in" })).toBeVisible();
-      await expect(page.getByRole("button", { name: /Sign (in|up) with/ })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /(Sign in|Join) with/ })).toHaveCount(0);
       expect(await page.locator("a[href*='google'], form[action*='google']").count(), path).toBe(0);
 
       // The same step everywhere, with the arrow in the top-right corner (where
@@ -47,6 +47,11 @@ for (const agent of AGENTS) {
       const box = (await arrow.boundingBox())!;
       expect(box.y).toBeLessThan(100);
       expect(box.x + box.width).toBeGreaterThan(page.viewportSize()!.width - 40);
+      // The steps are on the first screen of a small phone, with no bottom bar over them.
+      await page.setViewportSize({ width: 375, height: 560 });
+      await expect(page.getByRole("list", { name: "How to open this page in your browser" })).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("link", { name: "Check In", exact: true }).filter({ visible: true })).toHaveCount(0);
+      await page.setViewportSize({ width: 390, height: 844 });
       const header = (await page.locator("header").first().boundingBox())!;
       expect(box.y, "arrow is below the header").toBeGreaterThanOrEqual(header.y + header.height);
 

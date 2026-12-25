@@ -107,7 +107,7 @@ export function AnswersClient({ eventId, eventTitle, initial }: { eventId: strin
           <WordCloud texts={question?.cloud ?? []} />
         ) : answers.length === 0 ? (
           <p className="mt-6 text-center text-lg text-fg-2 sm:mt-10 sm:text-3xl">
-            {question ? "Answers you tap Show on appear here." : "Ask one from the event page."}
+            {question ? "Answers will show up here." : "The next one will show up here."}
           </p>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3" aria-label="Answers on screen" aria-live="polite">

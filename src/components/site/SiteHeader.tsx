@@ -18,13 +18,11 @@ export function SiteHeader({ solid = false }: { solid?: boolean }) {
       {/* Tighter between md and lg so the full nav fits at 768px, signed in or out. */}
       <div className={`${container} flex h-16 items-center gap-3 lg:gap-6`}>
         <Link href="/" className="flex min-h-11 shrink-0 items-center rounded-md" aria-label="Roblox at UM home">
-          {/* Smaller on phones and tablets, so Sign in + Sign up (and the full nav from md) fit beside it. */}
+          {/* Smaller on phones and tablets, so Sign in + Join (and the full nav from md) fit beside it. */}
           <Wordmark tone="white" className="h-5 w-auto sm:h-7 md:max-lg:h-6" />
         </Link>
+        <DesktopNav />
         {/* Fallbacks are the signed-out header, so nothing shifts for signed-out visitors. */}
-        <Suspense fallback={<DesktopNav member={false} />}>
-          <MemberDesktopNav />
-        </Suspense>
         <div className="ml-auto flex items-center gap-2">
           <Suspense fallback={<SignedOutActions />}>
             <AccountActions />
@@ -41,13 +39,7 @@ export function SiteHeader({ solid = false }: { solid?: boolean }) {
   );
 }
 
-/** Members don't get "Join" in the nav. */
-async function MemberDesktopNav() {
-  const { member } = await getMemberNav();
-  return <DesktopNav member={member} />;
-}
-
-/** Check In, or Play while checked in to a live event. Signed out: outline, so Sign up is the one yellow button. */
+/** Check In, or Play while checked in to a live event. Signed out: outline, so Join is the one yellow button. */
 async function MemberCheckIn() {
   const { member, checkedIn } = await getMemberNav();
   return <HeaderCheckIn events={checkedIn} outline={!member} />;

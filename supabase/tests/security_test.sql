@@ -6178,6 +6178,8 @@ do $$ declare r record; begin
   assert r.actor = 'K User 2' and r.event_title = 'Code night' and r.members = array['K User 3 (kuser3)', 'K User 4 (kuser4)', 'K User 5 (kuser5)'], 'log: everyone who was marked';
   assert (select count(*) from public.owner_audit_log(pg_temp.k_event())) = 6, 'log: one event''s rows';
   assert not exists (select 1 from public.owner_audit_log(null, r.id) x where x.id >= r.id), 'log: older pages';
+  assert (select array_agg(distinct x.action order by x.action) from public.owner_audit_log(null, null, 200, array['members_exported', 'marked_left']) x) = array['marked_left', 'members_exported'],
+    'log: only the types asked for';
   assert (select count(*) from public.owner_event_audit_log(pg_temp.k_event())) = 0, 'log: the older reader still gives only removals';
 end $$;
 reset role;

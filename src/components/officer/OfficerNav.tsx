@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowLeft, BarChart3, CalendarDays, Ellipsis, FilePenLine, LayoutDashboard, Megaphone, QrCode, Users } from "lucide-react";
+import { ArrowLeft, BarChart3, CalendarDays, Ellipsis, FilePenLine, History, LayoutDashboard, Megaphone, QrCode, Users } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { withPathname } from "@/components/site/NavLinks";
+import { withPathnameProps } from "@/components/site/NavLinks";
 
 const ITEMS = [
   { href: "/officer", label: "Dashboard", icon: LayoutDashboard, exact: true },
@@ -13,7 +13,10 @@ const ITEMS = [
   { href: "/officer/flyer", label: "Flyer QR", icon: QrCode },
   { href: "/officer/announcement", label: "Announce", icon: Megaphone },
   { href: "/officer/content", label: "Site content", icon: FilePenLine },
+  { href: "/officer/activity", label: "Activity log", icon: History, owner: true },
 ] as const;
+type Props = { pathname: string | null; owner: boolean };
+const itemsFor = (owner: boolean) => ITEMS.filter((i) => owner || !("owner" in i));
 
 function active(pathname: string | null, href: string, exact?: boolean) {
   if (!pathname) return false;
@@ -21,11 +24,11 @@ function active(pathname: string | null, href: string, exact?: boolean) {
 }
 
 /** Desktop sidebar (mockup: Dashboard / Events / Members). */
-export const OfficerSidebar = withPathname(function OfficerSidebarInner({ pathname }) {
+export const OfficerSidebar = withPathnameProps(function OfficerSidebarInner({ pathname, owner }: Props) {
   return (
     <nav aria-label="Officer" className="sticky top-24 space-y-1">
       <p className="mb-3 px-3 text-xs font-semibold tracking-[0.22em] text-fg-3 uppercase">Officer portal</p>
-      {ITEMS.map((item) => {
+      {itemsFor(owner).map((item) => {
         const on = active(pathname, item.href, "exact" in item);
         const Icon = item.icon;
         return (
@@ -53,9 +56,8 @@ export const OfficerSidebar = withPathname(function OfficerSidebarInner({ pathna
 });
 
 /** On the phone tab bar, these sit under "More" so the bar keeps 5 roomy tabs. */
-const MORE = new Set<string>(["/officer/flyer", "/officer/announcement", "/officer/content"]);
+const MORE = new Set<string>(["/officer/flyer", "/officer/announcement", "/officer/content", "/officer/activity"]);
 const TABS = ITEMS.filter((i) => !MORE.has(i.href));
-const MORE_ITEMS = ITEMS.filter((i) => MORE.has(i.href));
 
 const tabClass = (on: boolean) =>
   `relative flex min-h-16 w-full flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors duration-150 ${
@@ -72,9 +74,10 @@ function TabMark({ on }: { on: boolean }) {
 }
 
 /** Phone bottom nav for the officer portal. */
-export const OfficerBottomNav = withPathname(function OfficerBottomNavInner({ pathname }) {
+export const OfficerBottomNav = withPathnameProps(function OfficerBottomNavInner({ pathname, owner }: Props) {
   const [open, setOpen] = useState(false);
-  const moreOn = MORE_ITEMS.some((i) => active(pathname, i.href));
+  const moreItems = itemsFor(owner).filter((i) => MORE.has(i.href));
+  const moreOn = moreItems.some((i) => active(pathname, i.href));
   const close = () => setOpen(false);
   return (
     <>
@@ -118,7 +121,7 @@ export const OfficerBottomNav = withPathname(function OfficerBottomNavInner({ pa
                 id="officer-more"
                 className="absolute right-2 bottom-full mb-2 w-48 overflow-hidden rounded-xl border border-line/70 bg-surface p-1 shadow-lift"
               >
-                {MORE_ITEMS.map((item) => {
+                {moreItems.map((item) => {
                   const on = active(pathname, item.href);
                   const Icon = item.icon;
                   return (

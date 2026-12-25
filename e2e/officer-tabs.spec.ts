@@ -40,7 +40,7 @@ test("tabs: one section at a time, kept in the URL, with typed text and the way 
   // Refreshing, and coming back from the projector, keep the tab.
   await page.reload();
   await expect(raffle).toBeVisible();
-  await raffle.getByRole("link", { name: "Open the Plushie wheel on the projector" }).click();
+  await raffle.getByRole("link", { name: "Open wheel Plushie on the projector" }).click();
   await page.getByRole("link", { name: "Exit" }).click();
   await expect(page).toHaveURL(new RegExp(`/officer/events/${event.id}\\?tab=raffle$`));
   await expect(raffle).toBeVisible();
@@ -53,7 +53,7 @@ test("Open wheel comes first on a wheel; Delete is smaller and well away from it
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=raffle`);
   const wheel = page.getByRole("article", { name: "Plushie" });
   const [open, rename, del] = await Promise.all(
-    [wheel.getByRole("link", { name: /^Open the/ }), wheel.getByRole("button", { name: /^Rename/ }), wheel.getByRole("button", { name: /^Delete/ })].map(async (l) => (await l.boundingBox())!),
+    [wheel.getByRole("link", { name: /^Open wheel/ }), wheel.getByRole("button", { name: /^Rename/ }), wheel.getByRole("button", { name: /^Delete/ })].map(async (l) => (await l.boundingBox())!),
   );
   expect(open.y + open.height).toBeLessThan(rename.y);
   expect(del.y - (open.y + open.height)).toBeGreaterThan(40);
@@ -105,17 +105,17 @@ test("closing check-in updates the bar; a new check-in shows up in the attendanc
   await expect(page.getByText("Check-in closed", { exact: true })).toBeVisible();
 });
 
-test("phones: Attendance and Details are under After; before an event, Details opens first", async ({ page }) => {
+test("phones: Attendance and Details are under Manage; before an event, Details opens first", async ({ page }) => {
   const live = await createEvent({ open: true });
   const later = await createEvent({ startMin: 60 * 24, endMin: 60 * 26 });
   await signIn(page, SEEDED.officer, `/officer/events/${live.id}`);
   if (isPhone(page)) {
-    await expect(tab(page, /attendance|details/i).filter({ visible: true })).toHaveCount(1); // After, by its full name
-    await tab(page, /^After/).click();
+    await expect(tab(page, /attendance|details/i).filter({ visible: true })).toHaveCount(1); // Manage, by its full name
+    await tab(page, /^Manage/).click();
     await expect(page.getByRole("heading", { name: /^Attendance/ })).toBeVisible();
-    await page.getByRole("navigation", { name: "After the event" }).getByRole("link", { name: "Details" }).click();
+    await page.getByRole("navigation", { name: "Manage the event" }).getByRole("link", { name: "Details" }).click();
   } else {
-    await expect(tab(page, /^After/)).toHaveCount(0);
+    await expect(tab(page, /^Manage/)).toHaveCount(0);
     await tab(page, /^Details/).click();
   }
   await expect(page.getByRole("heading", { name: "Edit details" })).toBeVisible();

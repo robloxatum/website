@@ -59,10 +59,9 @@ function WheelCard({ eventId, wheel }: { eventId: string; wheel: RaffleWheelRow 
         <Link
           href={`/officer/events/${eventId}/raffle/${wheel.id}`}
           className={button({ size: "lg", className: "max-sm:w-full" })}
-          aria-label={`Open the ${wheel.name} wheel on the projector`}
         >
           <MonitorPlay aria-hidden="true" />
-          Open wheel
+          Open wheel<span className="sr-only"> {wheel.name} on the projector</span>
         </Link>
       </div>
       {wheel.raffle_draws.length === 0 ? (

@@ -1,8 +1,8 @@
 "use client";
 
-import { BarChart3, Eye, MonitorPlay, Play, Plus, Presentation, Square, Trash2, TriangleAlert, X } from "lucide-react";
+import { BarChart3, ChevronDown, Eye, MonitorPlay, Play, Plus, Presentation, Square, Trash2, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useId, useState, useTransition } from "react";
+import { useActionState, useId, useRef, useState, useTransition } from "react";
 import { PollResults } from "@/components/polls/PollResults";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { button, card, field, label } from "@/components/ui/styles";
@@ -28,8 +28,8 @@ import type { EventPollRow } from "../data";
  * Live polls on the officer event page: create one (a draft), Open it (one
  * open poll per event), see how many voted, Reveal a quiz's answer, Close (then
  * the results show, from 5 voters; or while voting with Show results live),
- * Delete. "Present results" opens the projector view, where results stay
- * hidden until you show them there.
+ * Delete. "Present" puts the poll on the projector, where results stay hidden
+ * until you show them there; once it's closed, "Present results" opens on them.
  *
  * Results are counts only: nothing here has (or could get) who voted, or who
  * picked what. Everything is rendered as plain text.
@@ -43,8 +43,6 @@ export function LivePollsPanel({ eventId, initial }: { eventId: string; initial:
   useLiveTopics([`poll-results:${eventId}`], () => void reload());
 
   const open = polls.find((p) => p.status === "open") ?? null;
-  // Open first, then newest first.
-  const list = open ? [open, ...polls.filter((p) => p !== open)] : polls;
 
   return (
     <section aria-labelledby="polls-title">
@@ -55,18 +53,54 @@ export function LivePollsPanel({ eventId, initial }: { eventId: string; initial:
       <SectionIntro about="live polls" summary="Members vote in a popup, anonymously.">
         Create a poll, then Open it: members checked in to this event get a popup to vote (once each). Votes are anonymous,
         even to officers. Results show when voting closes, if at least 5 people voted; turn on Show results live first to see
-        them during voting (voters are told). Results reach the projector only if you open Present results.
+        them during voting (voters are told). On the projector they stay hidden until you tap Show results, or open Present
+        results after closing.
       </SectionIntro>
 
+      {/* The open poll, then the form (folded away once there are polls), then the rest. */}
       <div className="space-y-4">
-        <div className={`${card} p-5`}>
-          <CreatePollForm eventId={eventId} onCreated={reload} />
-        </div>
-        {list.map((p) => (
-          <PollCard key={p.id} eventId={eventId} poll={p} otherOpen={!!open && open.id !== p.id} onChanged={reload} />
-        ))}
+        {open && <PollCard key={open.id} eventId={eventId} poll={open} otherOpen={false} onChanged={reload} />}
+        <NewPoll eventId={eventId} startOpen={initial.length === 0} onCreated={reload} />
+        {polls
+          .filter((p) => p !== open)
+          .map((p) => (
+            <PollCard key={p.id} eventId={eventId} poll={p} otherOpen={!!open} onChanged={reload} />
+          ))}
       </div>
     </section>
+  );
+}
+
+/** "New poll": opens the form. Folded again after each poll made, with focus back here; what's typed stays while it's folded. */
+function NewPoll({ eventId, startOpen, onCreated }: { eventId: string; startOpen: boolean; onCreated: () => Promise<void> }) {
+  const [open, setOpen] = useState(startOpen);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  return (
+    <div className={card}>
+      <button
+        ref={toggle}
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((o) => !o)}
+        className="flex min-h-14 w-full items-center gap-2.5 rounded-2xl px-5 text-left font-semibold text-fg hover:text-maize"
+      >
+        <Plus aria-hidden="true" className="size-5 text-maize" />
+        New poll
+        <ChevronDown aria-hidden="true" className={`ml-auto size-5 text-fg-3 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      <div id={id} hidden={!open} className="px-5 pb-5">
+        <CreatePollForm
+          eventId={eventId}
+          onCreated={async () => {
+            await onCreated();
+            setOpen(false);
+            toggle.current?.focus();
+          }}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -100,7 +134,6 @@ function PollFields({ state, action, pending }: { state: PollFormState; action: 
 
   return (
     <form action={action} className="space-y-4" aria-label="Create poll">
-      <h3 className="text-base font-bold text-fg">Create poll</h3>
       <div>
         <label htmlFor={`${id}-q`} className={label}>
           Poll question
@@ -293,15 +326,18 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
           </h3>
         </div>
         <span className="flex flex-wrap justify-end gap-2">
-          {/* Full screen: the poll and its options beside the check-in QR; results only when you choose. */}
-          <Link href={`/officer/events/${eventId}/present/poll/${poll.id}`} className={button({ size: "sm" })}>
-            <Presentation aria-hidden="true" />
-            Present
-          </Link>
-          <Link href={`/officer/events/${eventId}/polls/${poll.id}`} className={button({ variant: "secondary", size: "sm" })}>
-            <MonitorPlay aria-hidden="true" />
-            Present results
-          </Link>
+          {/* Full screen. Until it's closed: the poll beside the check-in QR, results only when you choose. Closed: its results. */}
+          {poll.status === "closed" ? (
+            <Link href={`/officer/events/${eventId}/polls/${poll.id}`} className={button({ size: "sm" })}>
+              <MonitorPlay aria-hidden="true" />
+              Present results
+            </Link>
+          ) : (
+            <Link href={`/officer/events/${eventId}/present/poll/${poll.id}`} className={button({ size: "sm" })}>
+              <Presentation aria-hidden="true" />
+              Present
+            </Link>
+          )}
           <DeletePoll poll={poll} onDeleted={onChanged} />
         </span>
       </div>
