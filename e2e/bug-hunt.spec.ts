@@ -406,3 +406,40 @@ test("a member who opens the officer pages gets no officer tabs, and who to ask"
   await signIn(page, SEEDED.officer, "/officer");
   await expect(page.getByRole("navigation", { name: "Officer" }).filter({ visible: true })).toHaveCount(1);
 });
+
+test("on a phone, hints in the boxes fit and the whole Location box opens the map", async ({ page, context }) => {
+  test.slow();
+  await page.setViewportSize({ width: 375, height: 740 });
+  const event = await createEvent({ open: true, location: "BBB 1670" });
+  await signIn(page, SEEDED.owner, "/officer");
+  const urls = ["/officer/members", "/officer/announcement", "/officer/content", "/officer/events/new", "/officer/flyer", ...["teams", "polls", "questions", "raffle", "attendance", "details", "checkin"].map((t) => `/officer/events/${event.id}?tab=${t}`)];
+  for (const url of urls) {
+    await page.goto(url);
+    await expect(page.locator("h1").first()).toBeVisible();
+    await page.waitForTimeout(300);
+    for (const name of ["Post a link", "Set up teams", "Add attendee"]) {
+      const open = page.getByRole("button", { name }).filter({ visible: true });
+      if (await open.count()) await open.click();
+    }
+    const cut = await page.evaluate(() => {
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      return [...document.querySelectorAll<HTMLInputElement>("input[placeholder]")]
+        .filter((i) => i.offsetWidth)
+        .filter((i) => {
+          const s = getComputedStyle(i);
+          ctx.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+          return ctx.measureText(i.placeholder).width > i.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+        })
+        .map((i) => i.placeholder);
+    });
+    expect(cut, url).toEqual([]);
+  }
+
+  await page.goto(`/events/${event.id}`);
+  const map = page.getByRole("link", { name: /^Map/ });
+  await context.route(/google\.com/, (r) => r.fulfill({ body: "map" }));
+  const box = (await page.locator("dl > div").filter({ has: map }).boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  const [opened] = await Promise.all([context.waitForEvent("page"), page.mouse.click(box.x + box.width - 12, box.y + 12)]);
+  expect(opened.url()).toMatch(/google/);
+});

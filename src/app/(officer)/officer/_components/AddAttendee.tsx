@@ -126,7 +126,7 @@ export function AddAttendee({ eventId, eventTitle }: { eventId: string; eventTit
                     value={query}
                     maxLength={50}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Name, nickname or uniqname"
+                    placeholder="Name or uniqname"
                     className={`${field} pl-10`}
                   />
                 </div>

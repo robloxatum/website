@@ -62,7 +62,7 @@ export function AnnouncementForm({ current }: { current: Current }) {
             value={link}
             onChange={(e) => setLink(e.target.value)}
             className={field}
-            placeholder="/events, or a roblox.com / umich.edu link"
+            placeholder="/events or a full link"
             aria-describedby="link-help"
           />
           <p id="link-help" className="mt-1.5 text-sm text-fg-3">

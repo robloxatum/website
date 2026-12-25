@@ -112,7 +112,7 @@ function PollFields({ state, action, pending }: { state: PollFormState; action: 
           onChange={(e) => setQuestion(e.target.value)}
           required
           maxLength={POLL_QUESTION_MAX}
-          placeholder="Which game should we play next?"
+          placeholder="Which game is next?"
           autoComplete="off"
           className={field}
           aria-describedby={`${id}-q-count`}

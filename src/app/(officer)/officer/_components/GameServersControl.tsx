@@ -244,7 +244,7 @@ function ServerForm({
           autoCapitalize="none"
           spellCheck={false}
           defaultValue={initial?.url}
-          placeholder="https://www.roblox.com/share?code=…"
+          placeholder="https://www.roblox.com/…"
           // On the projector, mask what's pasted so the room never sees the link.
           className={`${field} ${masked ? "[-webkit-text-security:disc]" : ""}`}
           aria-describedby={`${id}-help`}
@@ -263,7 +263,7 @@ function ServerForm({
           maxLength={GAME_LABEL_MAX}
           autoComplete="off"
           defaultValue={initial?.label}
-          placeholder={placeholderLabel ? `${placeholderLabel}, Team Red, Overflow…` : undefined}
+          placeholder={placeholderLabel ? `${placeholderLabel} or Team Red` : undefined}
           className={field}
         />
       </div>
@@ -277,7 +277,7 @@ function ServerForm({
           maxLength={SERVER_HOST_MAX}
           autoComplete="off"
           defaultValue={initial?.host ?? ""}
-          placeholder="Roblox display name or server name"
+          placeholder="Roblox display name"
           className={field}
           aria-describedby={`${id}-host-help`}
         />

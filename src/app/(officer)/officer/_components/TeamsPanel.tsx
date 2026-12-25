@@ -461,7 +461,7 @@ function TeamCard({
               autoCapitalize="none"
               spellCheck={false}
               autoFocus
-              placeholder="https://www.roblox.com/share?code=…"
+              placeholder="https://www.roblox.com/…"
               className={field}
             />
             <p className="text-xs text-fg-3">roblox.com links only. Only {name}&apos;s members see it, while the event is on. Leave empty to clear.</p>
@@ -469,7 +469,7 @@ function TeamCard({
               <label htmlFor={`${id}-host`} className={labelStyle}>
                 Server host <span className="font-normal text-fg-3">(optional)</span>
               </label>
-              <input id={`${id}-host`} name="host" defaultValue={team.host ?? ""} maxLength={SERVER_HOST_MAX} autoComplete="off" placeholder="Roblox display name or server name" className={field} />
+              <input id={`${id}-host`} name="host" defaultValue={team.host ?? ""} maxLength={SERVER_HOST_MAX} autoComplete="off" placeholder="Roblox display name" className={field} />
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="submit" disabled={pending} className={button({ size: "sm" })}>
@@ -767,7 +767,7 @@ function AddToTeam({ eventId, eventTitle, teams, onDone }: { eventId: string; ev
                 value={query}
                 maxLength={50}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Name, nickname or uniqname"
+                placeholder="Name or uniqname"
                 className={`${field} pl-10`}
               />
             </div>
