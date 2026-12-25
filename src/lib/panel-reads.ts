@@ -7,6 +7,7 @@ import type { EventPollRow, EventQuestionRow } from "@/app/(officer)/officer/dat
 import type { CheckinFlags } from "@/app/(officer)/officer/actions";
 import type { Answer } from "./live-questions";
 import { POLL_COLUMNS, type PollResultRow } from "./live-polls";
+import { parseProjectorPayload, parseProjectorStatus, type ProjectorPayload, type ProjectorStatus } from "./projector";
 import { parsePresence, type PresenceOverview } from "./presence";
 import { parseOverview, type TeamsOverview } from "./teams";
 
@@ -16,6 +17,10 @@ export type PanelData = {
   questions: EventQuestionRow[];
   polls: EventPollRow[];
   checkin: { count: number; flags: CheckinFlags | null };
+  /** What the projector shows. */
+  projector: ProjectorPayload | null;
+  /** What officers' screens say about it. */
+  "projector-status": ProjectorStatus;
 };
 export type Panel = keyof PanelData;
 
@@ -67,6 +72,10 @@ export const PANEL_READS: { [P in Panel]: (supabase: SupabaseClient, eventId: st
     );
     return Promise.all((polls ?? []).map(async (p) => ({ ...p, results: await readPollResults(supabase, p.id) })));
   },
+
+  projector: async (supabase, eventId) => parseProjectorPayload(must("projector", await supabase.rpc("projector_view", { p_event_id: eventId }))),
+
+  "projector-status": async (supabase, eventId) => parseProjectorStatus(must("projector status", await supabase.rpc("projector_status", { p_event_id: eventId }))),
 
   checkin: async (supabase, eventId) => {
     const [attendance, event] = await Promise.all([

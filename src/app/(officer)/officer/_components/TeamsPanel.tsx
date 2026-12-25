@@ -25,6 +25,7 @@ import {
 } from "@/lib/teams";
 import { useFocusBack } from "@/lib/use-focus-back";
 import { atEvent } from "@/lib/presence";
+import { ShowOnProjector } from "./Projector";
 import { PresenceButtons, RollCallControl, usePresence } from "./Presence";
 import { SectionIntro } from "./SectionIntro";
 import { useLiveTopics } from "@/lib/use-live-topics";
@@ -223,6 +224,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
                 <MonitorPlay aria-hidden="true" />
                 Present teams
               </Link>
+              <ShowOnProjector view="teams" name="teams" />
             </div>
 
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-6">

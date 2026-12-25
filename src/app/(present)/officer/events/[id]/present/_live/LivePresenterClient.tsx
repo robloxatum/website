@@ -1,19 +1,19 @@
 "use client";
 
-import { BarChart3, Eye, EyeOff, Lightbulb, Lock, MessageCircleQuestion, Star } from "lucide-react";
+import { BarChart3, Eye, EyeOff, Lightbulb, MessageCircleQuestion } from "lucide-react";
 import { useCallback, useRef, useState, useTransition } from "react";
 import { pollAction } from "@/app/(officer)/officer/actions";
 import { offText, useCheckinFlags } from "@/app/(officer)/officer/_components/CheckinControls";
 import { PollResults } from "@/components/polls/PollResults";
-import { checkinHost, checkinUrlWith, useCheckinLive, useCheckinQr, useRotatingCode, useWakeLock } from "@/components/present/checkin-live";
-import { CodeTiles } from "@/components/present/CodeTiles";
+import { useCheckinLive, useRotatingCode, useWakeLock } from "@/components/present/checkin-live";
 import { FitBox } from "@/components/present/FitBox";
+import { CheckinStrip, ITEM_COLUMN, itemTitle as title, Kicker, Options } from "@/components/present/LiveParts";
 import { useHideCount, useKeyShortcut, writeHideCount } from "@/components/present/hide-count";
 import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { PackedWordCloud } from "@/components/questions/PackedWordCloud";
 import { button } from "@/components/ui/styles";
 import { attempt } from "@/lib/attempt";
-import { kindLabel, starLabel, type PollResultRow } from "@/lib/live-polls";
+import { kindLabel, type PollResultRow } from "@/lib/live-polls";
 import { ANSWER_MAX, projectorAnswers } from "@/lib/live-questions";
 import { readAnswers, readPollResults } from "@/lib/panel-reads";
 import { loadClient } from "@/lib/supabase/client-lazy";
@@ -149,87 +149,22 @@ export function LivePresenterClient({ base, item }: { base: PresenterBase; item:
   );
 }
 
-/** The check-in QR and code (or "Check-in closed"), how to answer (until the question or poll is `over`), and the count. */
+/** The check-in side, live. */
 function CheckinSide({ base, countHidden, over }: { base: PresenterBase; countHidden: boolean; over: boolean }) {
   const { flags, setFlags, isOpen } = useCheckinFlags(base.eventId, base.initialFlags);
   const { count, bump } = useCheckinLive(base.eventId, base.initialCount, setFlags);
   const code = useRotatingCode(base.eventId, base.code);
-  const checkinUrl = checkinUrlWith(base.checkinUrl, code);
-  const qr = useCheckinQr(checkinUrl);
-  const open = isOpen && !!code;
-  const host = checkinHost(base.checkinUrl);
-
   return (
-    <div className="flex items-center gap-3 sm:flex-col sm:gap-5 sm:text-center">
-      {open ? (
-        <div className="w-24 shrink-0 rounded-xl bg-white p-1 shadow-[0_20px_60px_-30px_rgb(0_0_0/0.8)] sm:w-full sm:max-w-[22rem] sm:rounded-3xl sm:p-3">
-          {/* eslint-disable-next-line @next/next/no-img-element -- local data: URL */}
-          {qr ? <img src={qr} alt={`QR code for ${checkinUrl}`} className="aspect-square w-full [image-rendering:pixelated]" /> : <div className="aspect-square w-full" />}
-        </div>
-      ) : (
-        <p className="flex shrink-0 items-center gap-2 rounded-2xl bg-maize px-3 py-2 font-display text-base font-extrabold text-navy sm:gap-3 sm:px-5 sm:py-4 sm:text-2xl xl:text-3xl">
-          <Lock aria-hidden="true" className="size-5 sm:size-8" />
-          {offText(flags.state) ?? "Check-in closed"}
-        </p>
-      )}
-
-      <div className="flex min-w-0 flex-col gap-1.5 sm:items-center sm:gap-4">
-        {open && code && (
-          <CodeTiles
-            code={code}
-            className="gap-1.5 sm:gap-2"
-            tileClassName="size-8 rounded-md text-xl shadow-[0_3px_0_0_#8a6f05] sm:size-16 sm:rounded-xl sm:text-5xl sm:shadow-[0_6px_0_0_#8a6f05]"
-          />
-        )}
-        <p className="text-xs leading-snug text-fg-2 sm:text-xl" data-testid="presenter-directions">
-          {over ? (
-            <>
-              Check in at <span className="font-bold break-words text-maize">{host}</span>.
-            </>
-          ) : (
-            <>
-              <span className="font-semibold text-fg">Answer on your phone:</span> open <span className="font-bold break-words text-maize">{host}</span>.{" "}
-              Already checked in? It pops up automatically.
-            </>
-          )}
-        </p>
-        {/* Hidden: gone from the page, like on the Present page. */}
-        {!countHidden && (
-          <p className="text-xs text-fg-2 sm:text-2xl" aria-live="polite" data-testid="checkin-count">
-            <span key={bump} className="inline-block animate-pop font-display font-extrabold text-maize">
-              {count}
-            </span>{" "}
-            checked in
-          </p>
-        )}
-      </div>
-    </div>
+    <CheckinStrip
+      code={isOpen ? code : null}
+      checkinUrl={base.checkinUrl}
+      closedText={offText(flags.state) ?? "Check-in closed"}
+      count={countHidden ? null : count}
+      bump={bump}
+      over={over}
+    />
   );
 }
-
-/** The small line over the title: event, kind and state. */
-function Kicker({ eventTitle, kind, status }: { eventTitle: string; kind: string; status: "Open" | "Closed" | "Not open yet" | null }) {
-  return (
-    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-2 sm:text-2xl">
-      <span>
-        {eventTitle} <span className="text-fg-3">· {kind}</span>
-      </span>
-      {status && (
-        <span
-          className={`rounded-full border px-2.5 py-0.5 text-xs font-bold sm:px-3 sm:text-lg ${
-            status === "Open" ? "border-ok/50 bg-ok/10 text-ok" : status === "Closed" ? "border-bad/50 bg-bad/10 text-bad" : "border-line bg-bg-2 text-fg-2"
-          }`}
-        >
-          {status}
-        </span>
-      )}
-    </p>
-  );
-}
-
-/** The title: a step smaller while results are on, to give them the room. */
-const title = (shown: boolean) =>
-  `mt-1 font-display text-2xl leading-tight font-extrabold break-words text-maize sm:mt-2 ${shown ? "sm:text-4xl xl:text-5xl" : "sm:text-5xl xl:text-6xl"}`;
 
 function Removed({ what, Icon }: { what: string; Icon: typeof MessageCircleQuestion }) {
   return (
@@ -240,7 +175,6 @@ function Removed({ what, Icon }: { what: string; Icon: typeof MessageCircleQuest
   );
 }
 
-const ITEM_COLUMN = "flex-1 border-line/60 max-sm:border-t max-sm:pt-3 sm:h-full sm:border-l sm:pl-10";
 
 function QuestionHeader({ question, shown, eventTitle }: { question: PresenterQuestion; shown: boolean; eventTitle: string }) {
   return (
@@ -281,7 +215,7 @@ function PollSide({ state, shown, eventTitle, reload }: { state: Extract<State, 
       <h1 className={title(shown)}>{poll.question}</h1>
       <div className="mt-3 sm:mt-8" data-testid="presenter-body">
         {!shown ? (
-          <Options poll={poll} />
+          <Options kind={poll.kind} options={poll.options} />
         ) : !state.results ? (
           <Loading />
         ) : (
@@ -314,30 +248,6 @@ function PollSide({ state, shown, eventTitle, reload }: { state: Extract<State, 
         )}
       </div>
     </div>
-  );
-}
-
-/** The options with no counts. A quiz's correct option is never marked here. Rating: 1–5 stars. */
-function Options({ poll }: { poll: ProjectorPoll }) {
-  return (
-    <ul className="grid gap-1.5 sm:grid-cols-2 sm:gap-4" aria-label="Options">
-      {poll.options.map((o) => (
-        <li
-          key={o.id}
-          className="flex items-center justify-center rounded-2xl border border-line bg-surface px-3 py-2 text-center font-display text-lg leading-snug font-extrabold break-words text-fg sm:rounded-3xl sm:px-6 sm:py-5 sm:text-4xl"
-        >
-          {poll.kind === "rating" ? (
-            <span role="img" aria-label={starLabel(o.position)} className="inline-flex text-maize">
-              {Array.from({ length: o.position }, (_, i) => (
-                <Star key={i} aria-hidden="true" className="size-6 fill-current sm:size-10" />
-              ))}
-            </span>
-          ) : (
-            <span className="min-w-0">{o.text}</span>
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }
 

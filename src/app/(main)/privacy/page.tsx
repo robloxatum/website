@@ -94,7 +94,8 @@ export default function PrivacyPage() {
           </p>
           <p>
             It&apos;s kept with Supabase (database and sign-in) and Vercel (the website and cookie-free page-visit
-            counts). Our cookies only keep you signed in.
+            counts). Our cookies only keep you signed in, or keep a
+            projector screen paired with an event.
           </p>
         </Section>
 

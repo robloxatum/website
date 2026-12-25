@@ -11,6 +11,7 @@ import { isEventTab, type EventTabId } from "@/lib/event-tabs";
 import type { OfficerEvent } from "@/lib/types";
 import type { CheckinFlags } from "../actions";
 import { CapacityMeter } from "./CapacityMeter";
+import { ProjectorBar, ProjectorProvider } from "./Projector";
 import { CheckinToggleView, useCheckinFlags } from "./CheckinControls";
 
 export type EventTab = { id: EventTabId; label: string; icon: ReactNode; count?: number; content: ReactNode };
@@ -89,6 +90,7 @@ export function EventConsole({
 
   return (
     <LiveContext value={{ ...live, count }}>
+      <ProjectorProvider eventId={eventId}>
       <div ref={top} className="scroll-mt-[calc(4rem+env(safe-area-inset-top,0px))]" />
       {/* Not sticky on very short screens (a phone on its side), where it would cover most of the page. */}
       <div className="z-20 -mx-4 border-b border-line/70 bg-bg px-4 pt-2 [@media(min-height:500px)]:sticky [@media(min-height:500px)]:top-[calc(4rem+env(safe-area-inset-top,0px))]">
@@ -133,6 +135,7 @@ export function EventConsole({
       </div>
 
       <StaleNotice />
+      {state === "active" && <ProjectorBar />}
 
       {/* Phones: the two sections under "Manage". */}
       {inManage && (
@@ -164,6 +167,7 @@ export function EventConsole({
           {t.content}
         </div>
       ))}
+      </ProjectorProvider>
     </LiveContext>
   );
 }

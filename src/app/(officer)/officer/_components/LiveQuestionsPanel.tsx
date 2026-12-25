@@ -10,6 +10,7 @@ import { usePanel } from "@/lib/read-panel";
 import { formatTime } from "@/lib/time";
 import { useLiveTopics } from "@/lib/use-live-topics";
 import { askQuestion, closeQuestion, deleteQuestion, setAnswerShown, type AskFormState } from "../actions";
+import { QuestionOnProjector } from "./Projector";
 import { SectionIntro } from "./SectionIntro";
 import type { EventQuestionRow } from "../data";
 
@@ -186,6 +187,9 @@ function OpenQuestion({ eventId, question, onChanged }: { eventId: string; quest
             </span>
           )}
         </span>
+      </div>
+      <div className="px-5 pb-4">
+        <QuestionOnProjector questionId={question.id} text={question.text} />
       </div>
       <div className="border-t border-line/50">
         <AnswerList answers={question.answers} onChanged={onChanged} />
