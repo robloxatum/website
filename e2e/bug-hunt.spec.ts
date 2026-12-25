@@ -334,3 +334,22 @@ test("creating an event or a wheel again after a lost reply doesn't make a secon
   expect(await wheels()).toBe(2);
   ignoreFailedRequests(pageErrors);
 });
+
+test("RSVP saved but the reply was lost: the button shows what was saved", async ({ page, pageErrors }) => {
+  const event = await createEvent({ startMin: 4000, endMin: 4120 });
+  await signIn(page, await createUser(), `/events/${event.id}`);
+  const toggle = page.getByRole("button", { name: /I.m going|You.re going/ });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await page.route("**/rest/v1/event_rsvps**", async (route) => {
+    if (route.request().method() === "GET") return route.fallback();
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("No connection. Try again.")).toHaveCount(0);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  expect((await admin.from("event_rsvps").select("event_id").eq("event_id", event.id)).data).toEqual([]);
+  ignoreFailedRequests(pageErrors);
+});
