@@ -77,9 +77,9 @@ async function JoinLanding() {
           Join <span className="text-maize">Roblox at UM</span>
         </h1>
         <p className="mt-2 text-base leading-relaxed text-fg-2 sm:text-lg">{pitch}</p>
+        <p className="mt-1 text-base font-semibold text-fg sm:text-lg">No experience needed. Never opened Roblox Studio? Perfect.</p>
         <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold text-fg">
           <span className="inline-flex items-center gap-1.5"><CircleCheck aria-hidden="true" className="size-4 text-ok" />Free</span>
-          <span className="inline-flex items-center gap-1.5"><CircleCheck aria-hidden="true" className="size-4 text-ok" />No experience needed</span>
           <span className="inline-flex items-center gap-1.5"><CircleCheck aria-hidden="true" className="size-4 text-ok" />All U-M students</span>
         </p>
       </section>

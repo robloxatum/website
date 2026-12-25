@@ -126,7 +126,9 @@ test("Join page is short: what we do, the next event, sign up, then GroupMe and 
   await expect.poll(() => helper.evaluate((el) => getComputedStyle(el).fontSize)).toBe("14px");
   await expect.poll(() => helper.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(169, 190, 208)"); // fg-2
 
+  await expect(main.getByText(/no experience needed/i)).toHaveCount(1); // once
   const order = [
+    main.getByText(/^No experience needed/),
     main.getByText("Game Nights", { exact: true }),
     main.locator("a[href^='/events/']"),
     join,
