@@ -93,3 +93,39 @@ test("projector screens keep the poll and question on screen when the connection
   await expect(pages[2].getByText("This question was removed")).toBeVisible({ timeout: 20_000 });
   ignoreFailedRequests(pageErrors);
 });
+
+test("two officers edit the same event: the second save doesn't undo the first", async ({ page, browser, pageErrors }, testInfo) => {
+  test.slow();
+  const event = await createEvent({ title: "Shared Event", startMin: 600, endMin: 720 });
+  const other = await browser.newContext({ ...testInfo.project.use });
+  const second = await other.newPage();
+  const details = `/officer/events/${event.id}?tab=details`;
+  await signIn(page, SEEDED.officer, details);
+  await signIn(second, SEEDED.owner, details);
+  await expect(second.getByLabel("Title")).toHaveValue("Shared Event");
+
+  await second.getByLabel("Location").fill("DOW 2020");
+  await page.getByLabel("Title").fill("Renamed Event");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved!")).toBeVisible();
+  await second.getByRole("button", { name: "Save changes" }).click();
+  await expect(second.getByText("Someone else changed this event")).toBeVisible();
+  await expect(second.getByLabel("Location")).toHaveValue("DOW 2020");
+  const row = async () => (await admin.from("events").select("title, location").eq("id", event.id).single()).data;
+  expect(await row()).toEqual({ title: "Renamed Event", location: "BBB 1670" });
+
+  await second.reload();
+  await expect(second.getByLabel("Title")).toHaveValue("Renamed Event");
+  await second.getByLabel("Location").fill("DOW 2020");
+  await second.getByRole("button", { name: "Save changes" }).click();
+  await expect(second.getByText("Saved!")).toBeVisible();
+  expect(await row()).toEqual({ title: "Renamed Event", location: "DOW 2020" });
+
+  // Saving twice in a row on one page isn't a conflict with yourself. Neither is check-in opening.
+  await admin.from("events").update({ checkin_open: true }).eq("id", event.id);
+  await second.getByLabel("Location").fill("DOW 3030");
+  await second.getByRole("button", { name: "Save changes" }).click();
+  await expect.poll(row).toEqual({ title: "Renamed Event", location: "DOW 3030" });
+  expect(pageErrors).toEqual([]);
+  await other.close();
+});

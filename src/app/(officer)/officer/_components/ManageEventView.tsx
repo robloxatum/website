@@ -8,6 +8,7 @@ import { CategoryBadge, StatusPill } from "@/components/ui/Primitives";
 import { button, card } from "@/components/ui/styles";
 import { isCheckinOpen } from "@/lib/checkin-state";
 import { defaultEventTab } from "@/lib/event-tabs";
+import { eventVersion } from "@/lib/event-version";
 import { eventStatus } from "@/lib/events";
 import { uploadedCoverOf } from "@/lib/event-covers";
 import { flyerOf } from "@/lib/flyers";
@@ -362,6 +363,7 @@ export function ManageEventView({
                   <EventForm
                     defaults={{
                       id: event.id,
+                      version: eventVersion(event),
                       title: event.title,
                       location: event.location,
                       description: event.description,

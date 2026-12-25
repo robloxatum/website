@@ -29,6 +29,8 @@ import { FlyerField } from "./FlyerField";
 
 type Defaults = {
   id?: string;
+  /** The details this form was filled in from (eventVersion()). */
+  version?: string;
   title?: string;
   location?: string;
   description?: string;
@@ -124,8 +126,32 @@ function plusHours(local: string, hours: number) {
 
 const saveCarefully = attemptForm(saveWithImages, CHECK_FIRST);
 
+/**
+ * The event's details may change while this is open (another officer, or
+ * "Extend 30 min" on this page). Untouched, the form shows the new ones.
+ * Edited, it keeps what was typed and the version it started from, so saving
+ * says that somebody else changed the event instead of undoing their change.
+ */
 export function EventForm({ defaults = {} }: { defaults?: Defaults }) {
-  const [state, action, pending] = useActionState<EventFormState, FormData>(saveCarefully, {});
+  const [version, setVersion] = useState(defaults.version);
+  const [round, setRound] = useState(0);
+  const [touched, setTouched] = useState<"no" | "yes" | "saving">("no");
+  if (defaults.version !== version && touched !== "yes") {
+    // Our own save, or nothing typed to lose: start again from what's saved.
+    setVersion(defaults.version);
+    setRound((r) => r + 1);
+    setTouched("no");
+  }
+  return <Fields key={round} defaults={defaults} version={version} onTouched={setTouched} />;
+}
+
+function Fields({ defaults, version, onTouched }: { defaults: Defaults; version?: string; onTouched: (state: "yes" | "saving") => void }) {
+  const [state, action, pending] = useActionState<EventFormState, FormData>(async (prev, formData) => {
+    onTouched("saving");
+    const result = await saveCarefully(prev, formData);
+    onTouched("yes"); // refused (a save that worked redirects)
+    return result;
+  }, {});
   const endsRef = useRef<HTMLInputElement>(null);
   const [, startSubmit] = useTransition();
   const startsRef = useRef<HTMLInputElement>(null);
@@ -142,12 +168,13 @@ export function EventForm({ defaults = {} }: { defaults?: Defaults }) {
 
   return (
     // Keeps what was typed (and chosen images) when the save is refused.
-    <form action={action} onSubmit={(e) => {
+    <form action={action} onChange={() => onTouched("yes")} onSubmit={(e) => {
         const warning = checkTimes();
         if (warning && !window.confirm(`${warning}\n\nSave these times anyway?`)) return e.preventDefault();
         submitKeepingFields(e, action, startSubmit);
       }} className={`${card} min-w-0 space-y-5 p-5 sm:p-6`}>
       {defaults.id && <input type="hidden" name="id" value={defaults.id} />}
+      {version && <input type="hidden" name="version" value={version} />}
 
       <div>
         <label htmlFor="title" className={label}>Title</label>
