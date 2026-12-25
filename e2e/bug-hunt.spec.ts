@@ -443,3 +443,106 @@ test("on a phone, hints in the boxes fit and the whole Location box opens the ma
   const [opened] = await Promise.all([context.waitForEvent("page"), page.mouse.click(box.x + box.width - 12, box.y + 12)]);
   expect(opened.url()).toMatch(/google/);
 });
+
+test("cancel, restore, archive and delete an event from its page", async ({ page, browser }) => {
+  test.slow();
+  const event = await createEvent({ title: "Buttons Night", open: true });
+  const came = await createUser();
+  expect(await checkInAs(came, event.code)).toBe("ok");
+  const visitor = await browser.newPage();
+  const details = `/officer/events/${event.id}?tab=details`;
+  const state = async () => (await admin.from("events").select("state, checkin_open").eq("id", event.id).single()).data;
+  await signIn(page, SEEDED.officer, details);
+  const press = async (name: string) => {
+    if (name !== "Restore event") page.once("dialog", (d) => d.accept());
+    await page.getByRole("button", { name }).click();
+  };
+
+  // Said no: nothing changes.
+  page.once("dialog", (d) => d.dismiss());
+  await page.getByRole("button", { name: "Cancel event" }).click();
+  expect(await state()).toEqual({ state: "active", checkin_open: true });
+
+  await press("Cancel event");
+  await expect(page.getByRole("button", { name: "Restore event" })).toBeVisible();
+  expect(await state()).toEqual({ state: "cancelled", checkin_open: false });
+  await expect(async () => {
+    await visitor.goto(`/events/${event.id}`);
+    await expect(visitor.getByText("This event is cancelled.")).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 12_000 });
+  await expect(visitor.getByTestId("primary-actions")).toHaveCount(0);
+
+  await press("Restore event");
+  await expect(page.getByRole("button", { name: "Cancel event" })).toBeVisible();
+  expect(await state()).toEqual({ state: "active", checkin_open: false });
+
+  await press("Archive event");
+  await expect(page.getByRole("button", { name: "Restore event" })).toBeVisible();
+  await expect(async () => {
+    await visitor.goto(`/events/${event.id}`);
+    await expect(visitor.getByText("Buttons Night")).toHaveCount(0, { timeout: 1000 });
+  }).toPass({ timeout: 12_000 });
+  // Somebody came: it can't be deleted, and their attendance is still there.
+  await expect(page.getByRole("button", { name: "Delete event" })).toHaveCount(0);
+  await expect(page.getByText("This event can't be deleted")).toBeVisible();
+  expect((await admin.from("attendance").select("user_id").eq("event_id", event.id)).data).toHaveLength(1);
+  await visitor.close();
+
+  // Nobody came: it can.
+  const empty = await createEvent({ title: "Empty Night" });
+  await page.goto(`/officer/events/${empty.id}?tab=details`);
+  await press("Delete event");
+  await expect(page).toHaveURL(/\/officer$/);
+  expect((await admin.from("events").select("id").eq("id", empty.id)).data).toEqual([]);
+});
+
+test("the owner removes a real check-in with a reason, then adds the member back", async ({ page }) => {
+  const event = await createEvent({ open: true });
+  const member = await createUser({ fullName: "Mina Mistake" });
+  expect(await checkInAs(member, event.code)).toBe("ok");
+  const rows = async () => (await admin.from("attendance").select("is_manual").eq("event_id", event.id)).data;
+  await signIn(page, SEEDED.owner, `/officer/events/${event.id}?tab=attendance`);
+  await page.getByRole("button", { name: "Remove Mina Mistake" }).click();
+  const dialog = page.getByRole("dialog", { name: /Remove Mina Mistake/ });
+  await dialog.getByLabel("Reason").fill("no");
+  await dialog.getByRole("button", { name: "Remove check-in" }).click();
+  await expect(dialog.getByText("Give a reason")).toBeVisible();
+  expect(await rows()).toHaveLength(1);
+  await dialog.getByLabel("Reason").fill("Checked in for a friend");
+  await dialog.getByRole("button", { name: "Remove check-in" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove Mina Mistake" })).toHaveCount(0);
+  expect(await rows()).toEqual([]);
+
+  await page.getByRole("button", { name: "Add attendee" }).click();
+  await page.getByLabel("Search members").fill(member.uniqname);
+  await page.getByRole("button", { name: /^Pick Mina Mistake/ }).click();
+  await page.getByRole("button", { name: "Mark attended" }).click();
+  await expect(page.getByText("Marked Mina M. as attended.")).toBeVisible();
+  expect(await rows()).toEqual([{ is_manual: true }]);
+});
+
+test("game links with and without a server host: what officers post is what members see", async ({ page, browser }) => {
+  const event = await createEvent({ open: true });
+  const member = await createUser();
+  expect(await checkInAs(member, event.code)).toBe("ok");
+  const phone = await browser.newPage();
+  await signIn(phone, member, "/play");
+  await expect(phone.getByText("Waiting for the game link…")).toBeVisible();
+
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=checkin`);
+  await page.getByRole("button", { name: "Post a link" }).click();
+  const url = (n: number) => `https://www.roblox.com/share?code=${String(n).repeat(8)}&type=Server`;
+  await page.getByLabel("Roblox private server link").fill(url(1));
+  await page.getByRole("button", { name: "Add server" }).click();
+  await expect(phone.getByRole("link", { name: /Join the game/ })).toHaveAttribute("href", url(1));
+  await expect(phone.getByText(/You should be in/)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Add a server" }).click();
+  await page.getByLabel("Roblox private server link").fill(url(2));
+  await page.getByLabel("Server host").fill("BlueBuilder");
+  await page.getByRole("button", { name: "Add server" }).click();
+  await expect(page.getByText("Host: BlueBuilder")).toBeVisible();
+  await expect(phone.getByText(/You should be in BlueBuilder/)).toBeVisible();
+  await phone.close();
+});
