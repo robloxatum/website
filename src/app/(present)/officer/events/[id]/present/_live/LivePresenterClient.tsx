@@ -76,6 +76,7 @@ export function LivePresenterClient({ base, item }: { base: PresenterBase; item:
   useWakeLock();
 
   const removed = state.type === "question" ? !state.question : !state.poll;
+  const over = state.type === "question" ? !state.question?.is_open : state.poll?.status === "closed" || !state.poll;
   const toggleResults = useCallback(() => {
     if (removed) return;
     shownRef.current = !shownRef.current;
@@ -122,7 +123,7 @@ export function LivePresenterClient({ base, item }: { base: PresenterBase; item:
       {/* Phones: the check-in strip above the item. Wider: two columns, check-in the narrower. */}
       <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 sm:mt-6 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,2.4fr)] sm:grid-rows-[minmax(0,1fr)] sm:gap-10">
         <FitBox className="shrink-0 max-sm:max-h-[26%] sm:h-full" testId="presenter-checkin">
-          <CheckinSide base={base} countHidden={countHidden} />
+          <CheckinSide base={base} countHidden={countHidden} over={over} />
         </FitBox>
         {state.type === "question" && state.question && shown ? (
           // The word cloud fills the column under the title (it packs itself to fit).
@@ -132,7 +133,7 @@ export function LivePresenterClient({ base, item }: { base: PresenterBase; item:
             </FitBox>
             <div className="mt-3 min-h-0 flex-1 sm:mt-6" data-testid="presenter-body">
               {state.cloud ? (
-                <PackedWordCloud texts={state.cloud} seed={state.question.id} empty="Tap Show on answers to put their words here." />
+                <PackedWordCloud texts={state.cloud} seed={state.question.id} empty="Words from the answers will show up here." />
               ) : (
                 <Loading />
               )}
@@ -148,8 +149,8 @@ export function LivePresenterClient({ base, item }: { base: PresenterBase; item:
   );
 }
 
-/** The check-in QR and code (or "Check-in closed"), how to answer, and the count. */
-function CheckinSide({ base, countHidden }: { base: PresenterBase; countHidden: boolean }) {
+/** The check-in QR and code (or "Check-in closed"), how to answer (until the question or poll is `over`), and the count. */
+function CheckinSide({ base, countHidden, over }: { base: PresenterBase; countHidden: boolean; over: boolean }) {
   const { flags, setFlags, isOpen } = useCheckinFlags(base.eventId, base.initialFlags);
   const { count, bump } = useCheckinLive(base.eventId, base.initialCount, setFlags);
   const code = useRotatingCode(base.eventId, base.code);
@@ -181,8 +182,16 @@ function CheckinSide({ base, countHidden }: { base: PresenterBase; countHidden: 
           />
         )}
         <p className="text-xs leading-snug text-fg-2 sm:text-xl" data-testid="presenter-directions">
-          <span className="font-semibold text-fg">Answer on your phone:</span> open <span className="font-bold break-words text-maize">{host}</span>.{" "}
-          Already checked in? It pops up automatically.
+          {over ? (
+            <>
+              Check in at <span className="font-bold break-words text-maize">{host}</span>.
+            </>
+          ) : (
+            <>
+              <span className="font-semibold text-fg">Answer on your phone:</span> open <span className="font-bold break-words text-maize">{host}</span>.{" "}
+              Already checked in? It pops up automatically.
+            </>
+          )}
         </p>
         {/* Hidden: gone from the page, like on the Present page. */}
         {!countHidden && (
@@ -251,7 +260,7 @@ function QuestionSide({ state, shown, eventTitle }: { state: Extract<State, { ty
       <QuestionHeader question={q} shown={shown} eventTitle={eventTitle} />
       <div className="mt-3 sm:mt-8" data-testid="presenter-body">
         <p className="rounded-3xl border border-line bg-surface px-5 py-4 text-center font-display text-xl font-extrabold text-fg sm:px-8 sm:py-8 sm:text-4xl">
-          Type your answer on your phone (up to {ANSWER_MAX} characters)
+          {q.is_open ? <>Type your answer on your phone (up to {ANSWER_MAX} characters)</> : "Answers are closed. Thanks!"}
         </p>
       </div>
     </div>

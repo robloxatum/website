@@ -78,7 +78,7 @@ test("officer asks → member answers in the popup → officer sees it live → 
   const projector = await browser.newPage();
   await signIn(projector, SEEDED.officer, `/officer/events/${event.id}/answers`);
   await expect(projector.getByRole("heading", { level: 1, name: "What should we build next?" })).toBeVisible();
-  await expect(projector.getByText("Answers you tap Show on appear here.")).toBeVisible();
+  await expect(projector.getByText("Answers will show up here.")).toBeVisible();
   const onScreen = projector.getByRole("list", { name: "Answers on screen" });
   await answers.getByRole("listitem").filter({ hasText: "An obby" }).getByRole("button", { name: "Show" }).click();
   await expect(onScreen.getByText("An obby <b>with lava</b>", { exact: true })).toBeVisible();

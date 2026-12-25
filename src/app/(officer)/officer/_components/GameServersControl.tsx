@@ -14,26 +14,16 @@ type Result = Promise<{ error?: string }>;
  * The event's live game servers (Roblox private server links): add several,
  * label them, reorder them, mark one full, edit or remove them. Checked-in
  * members see them live while the event is on.
- *
- * `onProjector`: the Present page is on a big screen, so links are NEVER
- * rendered there. It only gets a count (`summary`) and can add a server with
- * the paste box masked.
  */
-export function GameServersControl(
-  props:
-    | { eventId: string; servers: GameServer[]; onProjector?: false }
-    | { eventId: string; onProjector: true; summary: { live: number; full: number } | null },
-) {
-  const { eventId } = props;
+export function GameServersControl({ eventId, servers }: { eventId: string; servers: GameServer[] }) {
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const addButton = useFocusBack(adding);
 
-  const servers = props.onProjector ? null : props.servers;
-  const live = props.onProjector ? (props.summary?.live ?? 0) : props.servers.length;
-  const full = props.onProjector ? (props.summary?.full ?? 0) : props.servers.filter((s) => s.is_full).length;
+  const live = servers.length;
+  const full = servers.filter((s) => s.is_full).length;
   const atMax = live >= GAME_SERVERS_MAX;
 
   function run(action: () => Result, after?: () => void, lost?: string) {
@@ -66,7 +56,7 @@ export function GameServersControl(
         {atMax && <p className="text-sm text-fg-3">That’s the most servers ({GAME_SERVERS_MAX}) for one event.</p>}
       </div>
 
-      {servers && servers.length > 0 && (
+      {servers.length > 0 && (
         <ol className="divide-y divide-line/50 overflow-hidden rounded-xl border border-line/70" aria-label="Game servers, in the order members see them">
           {servers.map((s, i) =>
             editingId === s.id ? (
@@ -158,8 +148,7 @@ export function GameServersControl(
       {adding && (
         <ServerForm
           mode="add"
-          masked={props.onProjector}
-          placeholderLabel={servers ? defaultServerLabel(servers) : "Server name"}
+          placeholderLabel={defaultServerLabel(servers)}
           pending={pending}
           onCancel={() => setAdding(false)}
           onSubmit={(url, label, host) => run(() => addGameServer(eventId, url, label, host), () => setAdding(false), CHECK_FIRST)}
@@ -204,7 +193,6 @@ function IconButton({ label, disabled, onClick, children }: { label: string; dis
 function ServerForm({
   mode,
   initial,
-  masked = false,
   placeholderLabel,
   pending,
   onSubmit,
@@ -212,7 +200,6 @@ function ServerForm({
 }: {
   mode: "add" | "edit";
   initial?: GameServer;
-  masked?: boolean;
   placeholderLabel?: string;
   pending: boolean;
   onSubmit: (url: string, label: string, host: string) => void;
@@ -245,12 +232,11 @@ function ServerForm({
           spellCheck={false}
           defaultValue={initial?.url}
           placeholder="roblox.com/…"
-          // On the projector, mask what's pasted so the room never sees the link.
-          className={`${field} ${masked ? "[-webkit-text-security:disc]" : ""}`}
+          className={field}
           aria-describedby={`${id}-help`}
         />
         <p id={`${id}-help`} className="mt-1 text-xs text-fg-3">
-          roblox.com links only.{masked ? " Hidden on this screen." : ""} Only checked-in members see it, while the event is on.
+          roblox.com links only. Only checked-in members see it, while the event is on.
         </p>
       </div>
       <div>

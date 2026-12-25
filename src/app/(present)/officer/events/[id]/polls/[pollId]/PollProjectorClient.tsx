@@ -14,20 +14,21 @@ import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 import { loadProjectorPoll, type ProjectorPoll } from "./load";
 
 /**
- * Projector view for one poll: the question and its options. RESULTS ARE
- * HIDDEN until an officer taps Show results here (and again on every load),
- * so nothing reaches the screen by accident. Shown: a bar per option once voting is over
+ * Projector view for one poll: the question and its options. A closed poll
+ * opens on its results. Until then RESULTS ARE HIDDEN until an officer taps
+ * Show results here (and again on every load), so nothing reaches the screen by
+ * accident. Shown: a bar per option once voting is over
  * (or live, if the poll was set to), from 5 voters.
  * Quiz: Reveal answer turns the correct option green with a check.
  * Live: an empty "changed" on poll-results:<event id> (officers only), then a
  * re-read. Plain text only.
  */
-export function PollProjectorClient({ eventId, eventTitle, initial }: { eventId: string; eventTitle: string; initial: ProjectorPoll }) {
+export function PollProjectorClient({ eventId, eventTitle, initial, initialResults }: { eventId: string; eventTitle: string; initial: ProjectorPoll; initialResults: PollResultRow[] | null }) {
   const [poll, setPoll] = useState<ProjectorPoll | null>(initial);
-  const [results, setResults] = useState<PollResultRow[] | null>(null);
-  const [shown, setShown] = useState(false);
+  const [results, setResults] = useState(initialResults);
+  const [shown, setShown] = useState(initial.status === "closed");
   // What reload() reads (a click changes it before the re-render).
-  const shownRef = useRef(false);
+  const shownRef = useRef(shown);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -43,7 +44,7 @@ export function PollProjectorClient({ eventId, eventTitle, initial }: { eventId:
     }, [eventId, initial.id]),
   );
 
-  useLiveTopics([`poll-results:${eventId}`], () => void reload(), 10_000);
+  useLiveTopics([`poll-results:${eventId}`], () => void reload(), 10_000, initial.status === "closed" && !initialResults);
 
   // Keep the projector laptop's screen awake.
   useEffect(() => {
@@ -131,7 +132,7 @@ export function PollProjectorClient({ eventId, eventTitle, initial }: { eventId:
           {shown && results ? (
             <PollResults kind={poll.kind} rows={results} status={poll.status} live={poll.live_results} revealed={poll.revealed} big />
           ) : (
-            <Options poll={poll} />
+            <Options poll={poll} loading={shown} />
           )}
         </div>
       )}
@@ -140,7 +141,7 @@ export function PollProjectorClient({ eventId, eventTitle, initial }: { eventId:
 }
 
 /** The options without any counts (results hidden). A revealed quiz's answer is green with a check. */
-function Options({ poll }: { poll: ProjectorPoll }) {
+function Options({ poll, loading }: { poll: ProjectorPoll; loading: boolean }) {
   return (
     <>
       <ul className="grid gap-2 sm:grid-cols-2 sm:gap-4" aria-label="Options">
@@ -161,7 +162,8 @@ function Options({ poll }: { poll: ProjectorPoll }) {
         })}
       </ul>
       <p className="mt-4 text-center text-base text-fg-2 sm:mt-6 sm:text-2xl">
-        {poll.status === "draft" ? "Not open yet." : poll.status === "open" ? "Voting is open." : "Voting is closed."} Results are hidden.
+        {poll.status === "draft" ? "Not open yet." : poll.status === "open" ? "Voting is open." : "Voting is closed."}
+        {loading ? " Loading results…" : poll.status === "closed" && " Results are coming up."}
       </p>
     </>
   );

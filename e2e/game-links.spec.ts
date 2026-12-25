@@ -149,12 +149,14 @@ test("the present page counts live servers and never shows a link", async ({ pag
     { event_id: event.id, url: LINK_2, label: "Server 2", position: 1, is_full: true },
   ]);
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}/present`);
-  await expect(page.getByText("2 servers live")).toBeVisible();
+  await expect(page.getByText("2 game servers are up")).toBeVisible();
   await expect(page.getByText(/On your laptop: localhost:\d+\/play$/)).toBeVisible();
-  await expect(page.getByText("· 1 full")).toBeVisible();
+  // The room's screen: nothing for officers to edit on it.
+  await expect(page.getByRole("button", { name: /server|Post a link/ })).toHaveCount(0);
+  await expect(page.getByText("No game link yet")).toHaveCount(0);
   // A third server goes up elsewhere: the count follows live.
   await seed({ event_id: event.id, url: LINK_3, label: "Server 3", position: 2, is_full: false });
-  await expect(page.getByText("3 servers live")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("3 game servers are up")).toBeVisible({ timeout: 10_000 });
   const html = await page.content();
   for (const code of ["e2eaaa111", "e2ebbb222", "e2eccc333"]) expect(html).not.toContain(code);
 });

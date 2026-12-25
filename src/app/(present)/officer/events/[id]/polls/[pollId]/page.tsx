@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { OfficersOnly } from "@/components/OfficersOnly";
 import { getOfficer } from "@/lib/auth";
 import { isUuid } from "@/lib/events";
+import { readPollResults } from "@/lib/panel-reads";
 import { createClient } from "@/lib/supabase/server";
 import { loadProjectorPoll } from "./load";
 import { PollProjectorClient } from "./PollProjectorClient";
@@ -33,5 +34,7 @@ async function PollProjector({ params }: { params: PageProps<"/officer/events/[i
   if (!event) notFound();
   const poll = await loadProjectorPoll(supabase, event.id, pollId);
   if (!poll) notFound();
-  return <PollProjectorClient eventId={event.id} eventTitle={event.title} initial={poll} />;
+  // Closed: it opens on its results. (Not read here: the page reads them itself.)
+  const results = poll.status === "closed" ? await readPollResults(supabase, poll.id).catch(() => null) : null;
+  return <PollProjectorClient eventId={event.id} eventTitle={event.title} initial={poll} initialResults={results} />;
 }
