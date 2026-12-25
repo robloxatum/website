@@ -13,7 +13,7 @@ Next.js 16 (App Router, Cache Components) + Supabase (Postgres, Google auth, Rea
 | `src/app/(present)/officer/events/[id]/answers` | Projector view of live-question answers an officer tapped Show (officers) |
 | `src/app/auth/callback` | Google OAuth callback (re-checks umich.edu) |
 | `src/lib/` | Supabase clients, auth helpers, time formatting, links config |
-| `/officer/content` | Officers edit the community links, Join page FAQ / “What we do” and the home Featured panel (stored in the database). Fixed links (email, calendar, mailing list) are in `src/lib/links.ts` |
+| `/officer/content` | Officers edit the community links, the FAQ on /links, “What we do” and the home Featured panel (stored in the database). Fixed links (email, calendar, mailing list) are in `src/lib/links.ts` |
 | `supabase/migrations/` | Database schema, RLS policies and functions |
 | `supabase/tests/` | Security tests |
 

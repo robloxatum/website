@@ -55,7 +55,7 @@ function LinksForm({
     <SectionCard
       id="links"
       title="Links"
-      description="Community links on /links, the Join page, “You’re in!” and the footer, in this order. Links must be https. The officers’ email always shows last on /links."
+      description="Community links on /links, “You’re in!” and the footer, in this order. The Join page shows only GroupMe and Discord. Links must be https. The officers’ email always shows last on /links."
       edit={edit}
       error={state.error}
       saved={!!state.version}
@@ -74,7 +74,7 @@ function LinksForm({
             <ClubLinkButtons links={shown} withBlurb withEmail />
           </div>
           <div>
-            <PreviewLabel>Join page and “You’re in!”</PreviewLabel>
+            <PreviewLabel>“You’re in!”</PreviewLabel>
             {shown.length ? <ClubLinkButtons links={shown} /> : <p className="text-sm text-fg-3">No links shown.</p>}
           </div>
           <div>

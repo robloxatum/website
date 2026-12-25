@@ -81,7 +81,11 @@ test("roll call: the popup, the live count, and a draw with only who answered", 
   expect(await onTeams(event.id)).toEqual([people[0].id]);
 
   // An officer vouches for one; the other is marked as left with one tap.
-  await panel.getByRole("button", { name: /^Here: Ben Okafor/ }).click();
+  await panel.getByRole("button", { name: /^Ben Okafor/ }).click();
+  const person = page.getByRole("dialog", { name: /^Ben Okafor/ });
+  await person.getByRole("button", { name: /^Here: Ben Okafor/ }).click();
+  await expect(person.getByRole("button", { name: /^Here: Ben Okafor/ })).toHaveAttribute("aria-pressed", "true");
+  await person.getByRole("button", { name: "Close" }).click();
   await panel.getByRole("button", { name: "Assign newcomers (1)" }).click();
   await expect.poll(() => onTeams(event.id)).toEqual([people[0].id, people[1].id].sort());
   page.once("dialog", (d) => void d.accept());
@@ -175,6 +179,7 @@ test("server host: set on a game link and a team link, shown to who is checked i
   await officerRpc("shuffle_event_teams", { p_event_id: event.id });
   await page.goto(`/officer/events/${event.id}?tab=teams`);
   const panel = page.getByRole("region", { name: "Teams" });
+  await panel.getByRole("button", { name: "Open all teams" }).click();
   const mine = panel.getByRole("listitem").filter({ hasText: "Hugo Diaz" }).filter({ has: page.getByRole("button", { name: /^Add link/ }) });
   await mine.getByRole("button", { name: /^Add link/ }).click();
   await panel.getByLabel(/^Private server link for/).fill(LINK);

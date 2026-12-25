@@ -1,6 +1,6 @@
 // 14. The About page (/about): story and milestones (edited on /officer/content)
 //     and the founders (in code, src/content/founders.ts) with full-body Roblox
-//     avatars looked up server-side; linked from the header, the footer, /join and home
+//     avatars looked up server-side; linked from the header, the footer, /links and home
 //     (home's "Our story" section shows the founders too).
 import type { Browser, Page } from "@playwright/test";
 import { admin, SEEDED } from "./support/db";
@@ -73,7 +73,7 @@ test("founders: in order, name and role, full-body avatars (initials when Roblox
   await expect(page.getByText(/vaillex|yayy_drpepper|finestbuilds|noblemaxx/i)).toHaveCount(0);
 });
 
-test("visitor: story, the founding milestone and the founders; reached from home, /join and the footer", async ({ page, browser }) => {
+test("visitor: story, the founding milestone and the founders; reached from home, /links and the footer", async ({ page, browser }) => {
   // Saved through the editor, which refreshes the cached page (the reset above
   // only changed the database).
   const story = `E2E story ${Date.now()}: a few students who loved Roblox.`;
@@ -111,7 +111,7 @@ test("visitor: story, the founding milestone and the founders; reached from home
   }
   await expect(nav.getByRole("link", { name: "About" })).toHaveAttribute("aria-current", "page");
   await expect(page.locator("footer").getByRole("link", { name: "About" })).toHaveAttribute("href", "/about");
-  await page.goto("/join");
+  await page.goto("/links");
   await page.getByRole("link", { name: "Meet the founders" }).click();
   await expect(page).toHaveURL(/\/about#founders$/);
   await expect(page.getByRole("heading", { name: "Founders" })).toBeInViewport();
@@ -124,7 +124,7 @@ test("regression: 'Meet the founders' lands on the founders even when the page i
     if (route.request().headers()["rsc"]) await new Promise((r) => setTimeout(r, 2500));
     await route.continue().catch(() => {});
   });
-  await page.goto("/join");
+  await page.goto("/links");
   await page.getByRole("link", { name: "Meet the founders" }).click();
   await expect(page).toHaveURL(/\/about#founders$/);
   await expect(page.getByRole("heading", { name: "Founders" })).toBeInViewport();

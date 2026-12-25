@@ -6,12 +6,12 @@
 //     teammates as "First L.", its link) on Play and Check In, live; new
 //     check-ins are auto-assigned and stay balanced under load; the push says
 //     the team and never carries the link.
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { createECDH, randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { decrypt } from "http_ece";
 import { admin, attendanceCount, checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname, type TestUser } from "./support/db";
-import { expect, expectAccessible, signIn, test } from "./support/fixtures";
+import { expect, expectAccessible, expectLayoutOk, isPhone, signIn, test } from "./support/fixtures";
 
 type Person = { user_id: string; full_name: string; is_officer?: boolean };
 type Overview = {
@@ -42,6 +42,13 @@ async function rpc(fn: string, args: Record<string, unknown>) {
 
 const NAMES = ["Ada Lovelace", "Ben Okafor", "Cleo Park", "Dev Shah", "Eva Rossi", "Finn Murphy", "Gia Tran", "Hugo Diaz"];
 
+const openTeams = (panel: Locator) => panel.getByRole("button", { name: "Open all teams" }).click();
+/** Taps someone's name in `where`, then a team (or "Remove from team") in their dialog. */
+async function move(page: Page, where: Locator, name: string, to: string | RegExp) {
+  await where.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+  await page.getByRole("dialog", { name }).getByRole("button", { name: to }).click();
+}
+
 test("officer: set up, randomly assign (balanced, no officers), rename, links, move, remove, newcomers, reshuffle, lock", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "officer tools: desktop");
   const event = await createEvent({ open: true, title: "Tournament Night" });
@@ -70,6 +77,7 @@ test("officer: set up, randomly assign (balanced, no officers), rename, links, m
   expect(o.unassigned.map((p) => p.full_name)).toEqual(["Oscar Officer"]);
 
   // Rename.
+  await openTeams(panel);
   await teams.getByRole("button", { name: "Rename Team Red" }).click();
   await panel.getByLabel("Name for Team Red").fill("  Dragons ");
   await panel.getByRole("button", { name: "Save name" }).click();
@@ -90,11 +98,11 @@ test("officer: set up, randomly assign (balanced, no officers), rename, links, m
   // Move someone from Blue to Green, then take someone off Green.
   o = await overview(event.id);
   const blueOne = o.teams[1].members[0].full_name;
-  await teams.getByRole("listitem", { name: "Team Blue", exact: true }).getByLabel(`Move ${blueOne}`).selectOption({ label: "Team Green" });
+  await move(page, teams.getByRole("listitem", { name: "Team Blue", exact: true }), blueOne, /^Team Green/);
   const green = teams.getByRole("listitem", { name: "Team Green", exact: true });
   await expect(green.getByLabel("3 members")).toBeVisible();
   await expect(green.getByText(blueOne)).toBeVisible();
-  await green.getByLabel(`Move ${blueOne}`).selectOption({ label: "Remove from team" });
+  await move(page, green, blueOne, "Remove from team");
   await expect(panel.getByRole("heading", { name: "Not on a team (2)" })).toBeVisible();
 
   // Assign newcomers: only the member (officers left out), to the smallest team (Blue, now 1).
@@ -151,6 +159,7 @@ test("team limits: set and clear a limit (12/20), “N people don’t fit”, Mo
     await c.getByRole("button", { name: "Save limit" }).click();
   };
 
+  await openTeams(panel);
   // Limits by hand: Red 2, Blue 3, Green 2 = room for 7 of the 8 members (officers not included yet).
   await expect(red.getByText("No size limit")).toBeVisible();
   await setLimit("Red", "2");
@@ -182,13 +191,13 @@ test("team limits: set and clear a limit (12/20), “N people don’t fit”, Mo
     asked = d.message();
     void d.dismiss();
   });
-  await blue.getByLabel(`Move ${mover}`).selectOption({ label: "Team Red (2/2, full)" });
+  await move(page, blue, mover, "Team Red 2/2 full");
   await expect.poll(() => asked).toBe("Red is full (2/2). Move anyway?");
   await page.waitForTimeout(400);
   expect(sizes(await overview(event.id))).toEqual([2, 3, 2]);
   // Move anyway: Red goes over its limit, and says so.
   page.once("dialog", (d) => void d.accept());
-  await blue.getByLabel(`Move ${mover}`).selectOption({ label: "Team Red (2/2, full)" });
+  await move(page, blue, mover, "Team Red 2/2 full");
   await expect(red.getByLabel("3 of 2 places, over the limit")).toHaveText("3/2");
   await expect(red.getByText(mover)).toBeVisible();
   await expect(red.getByText("Limit 2 (over)")).toBeVisible();
@@ -201,7 +210,7 @@ test("team limits: set and clear a limit (12/20), “N people don’t fit”, Mo
   };
   page.on("dialog", countDialog);
   const waiting = (await overview(event.id)).unassigned.find((p) => !p.is_officer)!.full_name;
-  await panel.getByLabel(`Move ${waiting}`).selectOption({ label: "Team Blue (2/3)" });
+  await move(page, panel, waiting, "Team Blue 2/3");
   await expect(blue.getByLabel("3 of 3 places, full")).toBeVisible();
   page.off("dialog", countDialog);
   expect(dialogs).toBe(0);
@@ -317,6 +326,7 @@ test("owner: Add to team marks someone attended and puts them on the team in one
   await expect(panel.getByText("Mark Leo L. as attended Late Arrival Night and add them to Team Blue?")).toBeVisible();
   await panel.getByRole("button", { name: "Add to team" }).click();
   await expect(panel.getByRole("status")).toHaveText("Added Leo L. to Team Blue.");
+  await openTeams(panel);
   await expect(panel.getByRole("list", { name: "Teams" }).getByRole("listitem", { name: "Team Blue", exact: true }).getByText("Leo Latecomer")).toBeVisible();
   // It's a manual attendance entry, shown as such.
   expect(await attendanceCount(event.id)).toBe(2);
@@ -489,6 +499,53 @@ async function received(d: Device) {
   const list = (await res.json()) as { headers: IncomingMessage["headers"]; body: string }[];
   return list.map((r) => ({ raw: Buffer.from(r.body, "base64"), msg: JSON.parse(decrypt(Buffer.from(r.body, "base64"), { version: "aes128gcm", privateKey: d.ecdh, authSecret: d.auth }).toString()) }));
 }
+
+test("on a phone, 25 people on 5 teams are a short list; tapping someone moves them or marks them left", async ({ page }, testInfo) => {
+  const event = await createEvent({ open: true, title: "Short List Night" });
+  for (let i = 0; i < 25; i++) expect(await checkInAs(await createUser({ fullName: `Person Number${String(i).padStart(2, "0")}` }), event.code)).toBe("ok");
+  await rpc("set_event_team_count", { p_event_id: event.id, p_count: 5 });
+  await rpc("shuffle_event_teams", { p_event_id: event.id });
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=teams`);
+  const panel = page.getByRole("region", { name: "Teams" });
+  const card = (n: string) => panel.getByRole("list", { name: "Teams" }).getByRole("listitem", { name: `Team ${n}`, exact: true });
+  await expect(card("Red").getByRole("button", { name: /^Team Red/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(panel.getByText(/^Person Number/).filter({ visible: true })).toHaveCount(0);
+  if (isPhone(page)) expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(2000);
+  await page.screenshot({ path: testInfo.outputPath("teams-closed.png"), fullPage: true });
+
+  await card("Red").getByRole("button", { name: /^Team Red/ }).click();
+  await expect(card("Red").getByRole("button", { name: /^Person Number/ })).toHaveCount(5);
+  await expect(card("Blue").getByRole("button", { name: /^Person/ }).filter({ visible: true })).toHaveCount(0);
+  const red = (await overview(event.id)).teams[0].members.map((m) => m.full_name);
+
+  // By keyboard; Escape changes nothing and focus goes back to the person.
+  const first = card("Red").getByRole("button", { name: red[0] });
+  await first.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: red[0] });
+  await expect(dialog.getByText("On Team Red")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /^Team/ })).toHaveCount(4);
+  await expectAccessible(page, "a person's dialog");
+  await page.screenshot({ path: testInfo.outputPath("person.png") });
+  await page.keyboard.press("Escape");
+  await expect(first).toBeFocused();
+  await move(page, card("Red"), red[0], /^Team Blue/);
+  await expect(dialog).toHaveCount(0);
+  await expect(card("Blue").getByLabel("6 members")).toBeVisible();
+
+  // Left: off the team, and the dialog says so.
+  await card("Red").getByRole("button", { name: red[1] }).click();
+  const second = page.getByRole("dialog", { name: red[1] });
+  await second.getByRole("button", { name: /^Left:/ }).click();
+  await expect(second.getByText("Left the event")).toBeVisible();
+  await expect(second.getByRole("group", { name: /^Move/ })).toHaveCount(0);
+  await second.getByRole("button", { name: "Close" }).click();
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY"); // focus isn't lost with the row
+  await expect(card("Red").getByLabel("3 members")).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "Left (1)" })).toBeVisible();
+  await expectAccessible(page, "teams, one open");
+  await expectLayoutOk(page, "teams, one open");
+});
 
 test("push: “You're on Team …” to members who want it, never with the link", async ({ page }: { page: Page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "push: once");
