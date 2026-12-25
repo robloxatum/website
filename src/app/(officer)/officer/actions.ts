@@ -554,6 +554,8 @@ export type DrawResponse = {
   draw?: DrawResult;
   /** Who was on the wheel for this draw ("First L."), for the animation. */
   pool?: Entrant[];
+  /** The "not here" winner is off the wheel, even if nobody was drawn after. */
+  skipped?: boolean;
   error?: string;
 };
 
@@ -565,7 +567,7 @@ async function drawFrom(supabase: Supabase, wheelId: string, redraw: boolean): P
   const { data } = await supabase.rpc("raffle_entrants", { p_wheel_id: wheelId });
   const entrants = Array.isArray(data) ? (data as Entrant[]) : [];
   const { data: drawn, error } = await supabase
-    .rpc("draw_raffle_winner", { p_wheel_id: wheelId })
+    .rpc("spin_raffle_wheel", { p_wheel_id: wheelId })
     .maybeSingle<DrawResult>();
   if (error || !drawn) {
     if (/nobody left/i.test(error?.message ?? "")) {
@@ -574,15 +576,29 @@ async function drawFrom(supabase: Supabase, wheelId: string, redraw: boolean): P
     return { error: "Couldn't draw a winner. Please try again." };
   }
   const pool = entrants;
-  if (!pool.some((e) => e.user_id === drawn.user_id)) pool.push({ user_id: drawn.user_id, name: drawn.name });
+  if (!pool.some((e) => e.user_id === drawn.user_id)) {
+    // A saved winner is off the wheel already: put them back in name order.
+    pool.push({ user_id: drawn.user_id, name: drawn.name });
+    pool.sort((a, b) => a.name.localeCompare(b.name));
+  }
   return { draw: drawn, pool };
 }
 
-/** Spin: the server draws the winner; the projector only animates to it. */
-export async function drawRaffleWinner(wheelId: string): Promise<DrawResponse> {
+/**
+ * Spin: the server draws the winner; the projector only animates to it. If the
+ * last draw was saved but never shown (its reply got lost), that winner comes
+ * back instead. `shownDrawId`: the winner on the screen now.
+ */
+export async function drawRaffleWinner(wheelId: string, shownDrawId: string | null): Promise<DrawResponse> {
   await requireOfficerAction();
-  if (!isUuid(wheelId)) return { error: "Unknown wheel." };
-  return drawFrom(await createClient(), wheelId, false);
+  if (!isUuid(wheelId) || (shownDrawId !== null && !isUuid(shownDrawId))) return { error: "Unknown wheel." };
+  const supabase = await createClient();
+  if (shownDrawId) {
+    // The projector tells the database itself, but that can get lost too.
+    const { error } = await supabase.rpc("mark_raffle_draw_shown", { p_draw_id: shownDrawId });
+    if (error) return { error: "Couldn't draw a winner. Please try again." };
+  }
+  return drawFrom(supabase, wheelId, false);
 }
 
 /**
@@ -598,9 +614,11 @@ export async function skipAndRedraw(wheelId: string, drawId: string): Promise<Dr
   if (error) {
     // The database refuses once the "You won" notification has gone out.
     if (/already notified/i.test(error.message)) return { error: "This winner was already notified, so they can't be skipped." };
-    return { error: "Couldn't mark that draw as skipped. Please try again." };
+    // Skipped by a try whose reply got lost: go on to the draw.
+    const { data: draw } = await supabase.from("raffle_draws").select("status").eq("id", drawId).maybeSingle<{ status: string }>();
+    if (draw?.status !== "skipped") return { error: "Couldn't mark that draw as skipped. Please try again." };
   }
-  return drawFrom(supabase, wheelId, true);
+  return { ...(await drawFrom(supabase, wheelId, true)), skipped: true };
 }
 
 /** The winner's full name, when an officer clicks "First L." on the projector. */

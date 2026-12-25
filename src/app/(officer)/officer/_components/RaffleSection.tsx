@@ -87,7 +87,10 @@ function WheelCard({ eventId, wheel }: { eventId: string; wheel: RaffleWheelRow 
                   </td>
                   <td className="px-4 py-3">
                     {d.status === "won" ? (
-                      <span className="font-semibold text-ok">Won</span>
+                      <>
+                        <span className="font-semibold text-ok">Won</span>
+                        {!d.shown_at && <span className="block text-xs text-maize">Not shown yet: open the wheel</span>}
+                      </>
                     ) : (
                       <span className="text-fg-3">Skipped (not here)</span>
                     )}

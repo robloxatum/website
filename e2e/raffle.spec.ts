@@ -419,3 +419,77 @@ test("Epic mode with over 30 entrants: the name ticker follows the wheel and bot
   await expect(box).toHaveText(name);
   expect(await atPointer(page)).toBe(name);
 });
+
+/** The next spin reaches the server, but its reply never comes back. */
+async function loseNextReply(page: Page) {
+  let lost = false;
+  await page.route("**/raffle/**", async (r) => {
+    if (lost || !r.request().headers()["next-action"]) return r.fallback();
+    lost = true;
+    await r.fetch();
+    await r.abort("connectionreset");
+  });
+}
+
+test("a winner whose reply got lost is shown before anyone else is drawn, also after reopening the wheel", async ({ page, pageErrors }, testInfo) => {
+  const event = await createEvent({ open: true, title: "Lost Reply Night" });
+  const people = await Promise.all(["Ada", "Ben", "Cleo"].map((n) => createUser({ fullName: `${n} Lost` })));
+  for (const u of people) expect(await checkInAs(u, event.code)).toBe("ok");
+  const short = (id: string) => `${people.find((p) => p.id === id)!.fullName.split(" ")[0]} L.`;
+  const officer = await clientAs(await userByUniqname(SEEDED.officer));
+  const { data: wheelId } = await officer.rpc("create_raffle_wheel", { p_event_id: event.id, p_name: "Headset" });
+  const url = `/officer/events/${event.id}/raffle/${wheelId}`;
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page, SEEDED.officer, url);
+  const winner = page.getByRole("button", { name: /^(Ada|Ben|Cleo) L\.$/ });
+  const alert = page.getByRole("main").getByRole("alert");
+
+  // Lost on the first spin: the next one shows that winner, and draws nobody new.
+  await loseNextReply(page);
+  await page.getByRole("button", { name: "Spin", exact: true }).click();
+  await expect(alert).toHaveText("Connection lost. Try again: if a winner was already picked, you'll see them now.");
+  await expect.poll(async () => (await drawsOn(wheelId)).length).toBe(1);
+  const [first] = await drawsOn(wheelId);
+  await page.getByRole("button", { name: /^(Spin|Show winner)$/ }).click();
+  await expect(winner).toHaveText(short(first.winner_user_id));
+  expect(await drawsOn(wheelId)).toHaveLength(1);
+
+  // "Not here?" lost after it went through: trying again shows the replacement it drew.
+  await page.unrouteAll({ behavior: "wait" });
+  await loseNextReply(page);
+  await page.getByRole("button", { name: "Not here? Draw again" }).click();
+  await expect(alert).toContainText("Connection lost.");
+  await page.getByRole("button", { name: "Not here? Draw again" }).click();
+  await expect(winner).not.toHaveText(short(first.winner_user_id));
+  let draws = await drawsOn(wheelId);
+  expect(draws.map((d) => d.status)).toEqual(["skipped", "won"]);
+  await expect(winner).toHaveText(short(draws[1].winner_user_id));
+
+  // Lost, and the officer leaves: the event page says so, and the wheel shows them when it's opened again,
+  // even with nobody left in the draw.
+  await page.unrouteAll({ behavior: "wait" });
+  await loseNextReply(page);
+  await page.getByRole("button", { name: "Spin again" }).click();
+  await expect(alert).toContainText("Connection lost.");
+  await page.goto(`/officer/events/${event.id}?tab=raffle`);
+  const notShown = page.getByText("Not shown yet: open the wheel");
+  await expect(notShown).toBeVisible();
+  await notShown.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("raffle-not-shown-list.png") });
+  await page.goto(url);
+  await expect(page.getByTestId("entrant-count")).toHaveText("0");
+  await expect(alert).toHaveText("A winner was picked but never shown. Show them before the next spin.");
+  await page.screenshot({ path: testInfo.outputPath("raffle-show-winner.png") });
+  await page.getByRole("button", { name: "Show winner" }).click();
+  draws = await drawsOn(wheelId);
+  expect(draws.map((d) => d.status)).toEqual(["skipped", "won", "won"]);
+  await expect(winner).toHaveText(short(draws[2].winner_user_id));
+  await expect(alert).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Spin again" })).toBeDisabled();
+  await page.goto(`/officer/events/${event.id}?tab=raffle`);
+  await expect(page.getByRole("table", { name: "Draws on the Headset wheel" })).toBeVisible();
+  await expect(page.getByText("Not shown yet: open the wheel")).toHaveCount(0);
+
+  const rest = pageErrors.filter((e) => !/ERR_CONNECTION_RESET/.test(e));
+  pageErrors.splice(0, pageErrors.length, ...rest);
+});

@@ -2289,6 +2289,31 @@ begin
   assert (select array_agg(e.user_id order by e.user_id) from public.raffle_entrants(v_w2) e) = c_members,
     'raffle: a new wheel starts with everyone eligible';
 
+  -- A winner whose reply got lost: the same one comes back until shown, then someone else.
+  declare
+    v_w uuid := public.create_raffle_wheel(v_night, 'Lost reply');
+    v_a record;
+    v_b record;
+  begin
+    select * into v_a from public.spin_raffle_wheel(v_w);
+    assert (select shown_at from public.raffle_draws where id = v_a.draw_id) is null, 'raffle: a new spin is not shown yet';
+    select * into v_b from public.spin_raffle_wheel(v_w);
+    assert v_b.draw_id = v_a.draw_id and v_b.user_id = v_a.user_id and v_b.name = v_a.name, 'raffle: the unshown winner comes back';
+    assert (select count(*) from public.raffle_draws where wheel_id = v_w) = 1, 'raffle: nobody else was drawn meanwhile';
+    perform public.mark_raffle_draw_shown(v_a.draw_id);
+    select * into v_b from public.spin_raffle_wheel(v_w);
+    assert v_b.user_id <> v_a.user_id, 'raffle: once shown, the next spin draws someone else';
+    perform public.skip_raffle_draw(v_b.draw_id);
+    select * into v_b from public.spin_raffle_wheel(v_w);
+    perform public.mark_raffle_draw_shown(v_b.draw_id);
+    begin
+      perform public.spin_raffle_wheel(v_w);
+      raise exception 'FAIL raffle: spun an empty wheel';
+    exception when sqlstate 'P0001' then
+      assert sqlerrm = 'Nobody left to draw on this wheel', 'raffle: an empty wheel says so';
+    end;
+  end;
+
   -- [regression:raffle-no-exclude] M2: callers can't pass an exclude list; the server decides the pool.
   assert not exists (select 1 from pg_proc p where p.oid = 'public.draw_raffle_winner'::regproc and p.pronargs <> 1),
     'raffle: draw_raffle_winner takes only the wheel';
@@ -2344,9 +2369,9 @@ begin
     'raffle: full name is the profile name';
 
   -- Officers read the tables but can't write them directly.
-  assert (select count(*) from public.raffle_wheels where event_id = v_night) = 3, 'raffle: officers read wheels';
+  assert (select count(*) from public.raffle_wheels where event_id = v_night) = 4, 'raffle: officers read wheels';
   assert (select count(*) from public.raffle_draws d join public.raffle_wheels w on w.id = d.wheel_id where w.event_id = v_night)
-       = 6 + (select count(*) from public.raffle_draws where wheel_id = v_w4),
+       = 9 + (select count(*) from public.raffle_draws where wheel_id = v_w4),
     'raffle: officers read draws';
   begin
     update public.raffle_draws set status = 'won' where wheel_id = v_w2;
@@ -2523,6 +2548,14 @@ begin
     raise exception 'FAIL raffle: member skipped a draw';
   exception when insufficient_privilege then null; end;
   begin
+    perform public.spin_raffle_wheel(v_w1);
+    raise exception 'FAIL raffle: member spun a wheel';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.mark_raffle_draw_shown(v_draw);
+    raise exception 'FAIL raffle: member marked a draw shown';
+  exception when insufficient_privilege then null; end;
+  begin
     perform public.raffle_winner_full_name(v_draw);
     raise exception 'FAIL raffle: member read a winner''s full name';
   exception when insufficient_privilege then null; end;
@@ -2574,6 +2607,14 @@ begin
   begin
     perform public.skip_raffle_draw(v_draw);
     raise exception 'FAIL raffle: anon skipped a draw';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.spin_raffle_wheel(v_w1);
+    raise exception 'FAIL raffle: anon spun a wheel';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.mark_raffle_draw_shown(v_draw);
+    raise exception 'FAIL raffle: anon marked a draw shown';
   exception when insufficient_privilege then null; end;
   begin
     perform public.raffle_winner_full_name(v_draw);
