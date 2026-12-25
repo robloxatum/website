@@ -7,6 +7,7 @@ import { loadClient } from "./supabase/client-lazy";
 
 export type GameServersState =
   | { status: "loading" }
+  | { status: "failed" } // couldn't find out (it keeps trying)
   | { status: "waiting" } // nothing posted (or not readable yet, e.g. before the event starts)
   | { status: "live"; servers: GameServer[]; suggestedId: string | null }
   | { status: "ended" };
@@ -86,7 +87,12 @@ export function useGameServers(eventId: string, startsAt: string, endsAt: string
     // The member's place in the check-in order never changes: ask once.
     let order: number | null | undefined;
 
-    async function refetch() {
+    // Nothing read yet and it isn't coming: say so rather than "waiting".
+    const failed = () => !cancelled && setState((s) => (s.status === "loading" ? { status: "failed" } : s));
+    const slow = setTimeout(failed, 12_000);
+    const refetch = () => void read().catch(failed);
+
+    async function read() {
       if (cancelled) return;
       if (Date.now() >= endMs) return setState({ status: "ended" });
       const supabase = await client;
@@ -97,7 +103,7 @@ export function useGameServers(eventId: string, startsAt: string, endsAt: string
         .eq("event_id", eventId)
         .returns<(Partial<GameServer> & { id: string; is_full: boolean; position: number; created_at: string })[]>();
       if (cancelled) return;
-      if (error) return; // keep what we have; the poll tries again
+      if (error) return failed(); // keep what we have; the poll tries again
       if (!data.length) return setState({ status: "waiting" });
       const servers = sortServers(data).map((s) => ({ id: s.id, url: s.url ?? "", label: s.label ?? "", is_full: s.is_full, position: s.position, host: s.host ?? null }));
       let suggestedId: string | null = null;
@@ -112,23 +118,24 @@ export function useGameServers(eventId: string, startsAt: string, endsAt: string
       setState({ status: "live", servers, suggestedId });
     }
 
-    const unlisten = listenForChanges(eventId, () => void refetch());
-    void refetch();
+    const unlisten = listenForChanges(eventId, refetch);
+    refetch();
 
     const timers: ReturnType<typeof setTimeout>[] = [];
     const at = (iso: string, fn: () => void) => {
       const ms = new Date(iso).getTime() - Date.now();
       if (ms > 0 && ms < MAX_TIMEOUT) timers.push(setTimeout(fn, ms + 500));
     };
-    at(startsAt, () => void refetch()); // servers become readable when the event goes live
+    at(startsAt, refetch); // servers become readable when the event goes live
     at(endsAt, () => setState({ status: "ended" }));
 
-    const poll = setInterval(() => void refetch(), 30000);
-    const onFocus = () => document.visibilityState === "visible" && void refetch();
+    const poll = setInterval(refetch, 30000);
+    const onFocus = () => document.visibilityState === "visible" && refetch();
     document.addEventListener("visibilitychange", onFocus);
 
     return () => {
       cancelled = true;
+      clearTimeout(slow);
       timers.forEach(clearTimeout);
       clearInterval(poll);
       document.removeEventListener("visibilitychange", onFocus);

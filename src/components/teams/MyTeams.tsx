@@ -1,4 +1,5 @@
 import { getMemberNav } from "@/lib/member-nav";
+import { getMyTeams } from "@/lib/my-teams";
 import { MyTeamCards } from "./MyTeamCards";
 
 /**
@@ -9,5 +10,7 @@ import { MyTeamCards } from "./MyTeamCards";
 export async function MyTeams({ className = "" }: { className?: string }) {
   const nav = await getMemberNav(); // request-time (reads the session)
   if (!nav.member) return null;
-  return <MyTeamCards eventIds={nav.checkedIn.map((e) => e.id)} className={className} />;
+  // Never the links: they'd stay in the page's source after a move to another team.
+  const initial = (await getMyTeams())?.map((r) => ({ ...r, url: null, host: null })) ?? null;
+  return <MyTeamCards eventIds={nav.checkedIn.map((e) => e.id)} initial={initial} className={className} />;
 }

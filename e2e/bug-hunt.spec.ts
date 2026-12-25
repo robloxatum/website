@@ -194,3 +194,25 @@ test("long links and unbroken text wrap on phones: event page and announcement",
   await expect(page.getByText("Cleared.")).toBeVisible();
   await admin.from("events").delete().eq("id", event.id);
 });
+
+test("Play is never blank when its data can't load", async ({ page, pageErrors }) => {
+  test.slow();
+  const event = await createEvent({ open: true });
+  const [onTeam, noTeam] = [await createUser(), await createUser()];
+  for (const m of [onTeam, noTeam]) expect(await checkInAs(m, event.code)).toBe("ok");
+  const { data: team, error } = await admin.from("event_teams").insert({ event_id: event.id, name: "Red", color: "#dc2626", position: 0 }).select("id").single();
+  expect(error).toBeNull();
+  expect((await admin.from("event_team_members").insert({ event_id: event.id, user_id: onTeam.id, team_id: team!.id })).error).toBeNull();
+
+  await blockDatabase(page);
+  await signIn(page, onTeam, "/play");
+  await expect(page.getByTestId("my-team")).toBeVisible();
+  await expect(page.getByTestId("my-team").getByText("Couldn't load.")).toBeVisible({ timeout: 20_000 });
+  await signIn(page, noTeam, "/play");
+  const alert = page.getByRole("main").getByRole("alert").filter({ hasText: "Couldn't load." });
+  await expect(alert).toBeVisible({ timeout: 20_000 });
+  await page.unroute(DB);
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Waiting for the game link…")).toBeVisible();
+  ignoreFailedRequests(pageErrors);
+});
