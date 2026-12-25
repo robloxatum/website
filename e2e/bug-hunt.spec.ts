@@ -1,6 +1,7 @@
 // 36. The fixes from the December bug hunt: screens that stay truthful on a bad
 //     connection, two officers at once, and pages that hold long text.
 import type { Page } from "@playwright/test";
+import { PANEL_READS } from "../src/lib/panel-reads";
 import { admin, checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname } from "./support/db";
 import { expect, expectAccessible, signIn, test } from "./support/fixtures";
 
@@ -55,9 +56,33 @@ test("officer panels keep working when the browser can't reach the database, and
 
 test("the live panel data is for officers only", async ({ page }) => {
   const event = await createEvent({ open: true });
-  await signIn(page, SEEDED.member, "/");
-  expect((await page.request.get(`/officer/events/${event.id}/live?panel=teams`)).status()).toBe(403);
+  // Something to find in every panel, and a member who's checked in to the event.
+  const member = await createUser({ fullName: "Secret Attendee" });
+  expect(await checkInAs(member, event.code)).toBe("ok");
+  await officerRpc("ask_event_question", { p_event_id: event.id, p_text: "Best map?" });
+  await officerRpc("create_event_poll", { p_event_id: event.id, p_question: "Pizza?", p_kind: "single", p_options: ["Yes", "No"], p_max_picks: null, p_correct: null });
+  const panels = ["presence", "teams", "questions", "polls", "checkin"] as const;
+  const read = (panel: string) => page.request.get(`/officer/events/${event.id}/live?panel=${panel}`);
+  const refused = async (who: string) => {
+    for (const panel of panels) {
+      const res = await read(panel);
+      expect(res.status(), `${who}: ${panel}`).toBe(403);
+      expect(await res.text(), `${who}: ${panel}`).toBe("Officers only");
+    }
+  };
+  await refused("signed out");
+  await signIn(page, member, "/");
+  await refused("member");
+
+  // The database refuses the same reads by itself: the route's check isn't all there is.
+  const asMember = await clientAs(member);
+  for (const panel of ["presence", "teams"] as const) await expect(PANEL_READS[panel](asMember, event.id), panel).rejects.toThrow();
+  const { data: polls } = await asMember.from("event_polls").select("id").eq("event_id", event.id);
+  const { data: questions } = await asMember.from("event_questions").select("id").eq("event_id", event.id);
+  expect([polls ?? [], questions ?? []]).toEqual([[], []]);
+
   await signIn(page, SEEDED.officer, "/");
+  for (const panel of panels) expect((await read(panel)).status(), panel).toBe(200);
   const ok = await page.request.get(`/officer/events/${event.id}/live?panel=checkin`);
   expect(ok.headers()["cache-control"]).toContain("no-store");
   expect((await ok.json()).flags.checkin_open).toBe(true);
