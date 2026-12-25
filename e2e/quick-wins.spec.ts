@@ -24,18 +24,27 @@ async function refreshLists(browser: Browser, id: string) {
   await officer.close();
 }
 
+/** In batches: hundreds of ids (late in a full run) are too long for one request. */
+async function updateEvents(ids: string[], patch: Record<string, unknown>) {
+  for (let i = 0; i < ids.length; i += 50) {
+    const { error } = await admin.from("events").update(patch).in("id", ids.slice(i, i + 50));
+    expect(error, "update events").toBeNull();
+  }
+}
+
 /** Only these events are on the public site while `run` runs; then the others are back. */
 async function withOnly(browser: Browser, ids: string[], run: () => Promise<void>) {
-  const { data } = await admin.from("events").select("id, state, checkin_open").neq("state", "archived").not("id", "in", `(${ids.join(",")})`);
+  const { data, error } = await admin.from("events").select("id, state, checkin_open").neq("state", "archived").not("id", "in", `(${ids.join(",")})`);
+  expect(error).toBeNull();
   const others = data as { id: string; state: string; checkin_open: boolean }[];
-  await admin.from("events").update({ state: "archived" }).in("id", others.map((e) => e.id));
   try {
+    await updateEvents(others.map((e) => e.id), { state: "archived" });
     await refreshLists(browser, ids[0]);
     await run();
   } finally {
-    for (const state of ["active", "cancelled"]) await admin.from("events").update({ state }).in("id", others.filter((e) => e.state === state).map((e) => e.id));
+    for (const state of ["active", "cancelled"]) await updateEvents(others.filter((e) => e.state === state).map((e) => e.id), { state });
     // Archiving closed their check-in.
-    await admin.from("events").update({ checkin_open: true }).in("id", others.filter((e) => e.checkin_open).map((e) => e.id));
+    await updateEvents(others.filter((e) => e.checkin_open).map((e) => e.id), { checkin_open: true });
     await refreshLists(browser, ids[0]);
   }
 }
@@ -72,6 +81,8 @@ test("Home: members get a hello and their next event, then Play once they're che
   await page.goto("/");
   await expect(main.getByRole("link", { name: "Join", exact: true })).toHaveCount(2);
   await expect(hero).toHaveCount(0);
+  // Home shows the three that started first: this one, from two days ago, would hide other tests' events.
+  await updateEvents([live.id], { state: "archived" });
 });
 
 test("Home with nothing planned: the latest event and one way to hear about the next", async ({ page, browser }, testInfo) => {
