@@ -3,7 +3,7 @@
 import { BarChart3, Eye, EyeOff, Lightbulb, Lock, MessageCircleQuestion, Star } from "lucide-react";
 import { useCallback, useRef, useState, useTransition } from "react";
 import { pollAction } from "@/app/(officer)/officer/actions";
-import { useCheckinFlags } from "@/app/(officer)/officer/_components/CheckinControls";
+import { offText, useCheckinFlags } from "@/app/(officer)/officer/_components/CheckinControls";
 import { PollResults } from "@/components/polls/PollResults";
 import { checkinHost, checkinUrlWith, useCheckinLive, useCheckinQr, useRotatingCode, useWakeLock } from "@/components/present/checkin-live";
 import { CodeTiles } from "@/components/present/CodeTiles";
@@ -150,7 +150,7 @@ export function LivePresenterClient({ base, item }: { base: PresenterBase; item:
 
 /** The check-in QR and code (or "Check-in closed"), how to answer, and the count. */
 function CheckinSide({ base, countHidden }: { base: PresenterBase; countHidden: boolean }) {
-  const { setFlags, isOpen } = useCheckinFlags(base.eventId, base.initialFlags);
+  const { flags, setFlags, isOpen } = useCheckinFlags(base.eventId, base.initialFlags);
   const { count, bump } = useCheckinLive(base.eventId, base.initialCount, setFlags);
   const code = useRotatingCode(base.eventId, base.code);
   const checkinUrl = checkinUrlWith(base.checkinUrl, code);
@@ -166,9 +166,9 @@ function CheckinSide({ base, countHidden }: { base: PresenterBase; countHidden: 
           {qr ? <img src={qr} alt={`QR code for ${checkinUrl}`} className="aspect-square w-full [image-rendering:pixelated]" /> : <div className="aspect-square w-full" />}
         </div>
       ) : (
-        <p className="flex shrink-0 items-center gap-2 rounded-2xl bg-maize px-3 py-2 font-display text-base font-extrabold whitespace-nowrap text-navy sm:gap-3 sm:px-5 sm:py-4 sm:text-2xl xl:text-3xl">
+        <p className="flex shrink-0 items-center gap-2 rounded-2xl bg-maize px-3 py-2 font-display text-base font-extrabold text-navy sm:gap-3 sm:px-5 sm:py-4 sm:text-2xl xl:text-3xl">
           <Lock aria-hidden="true" className="size-5 sm:size-8" />
-          Check-in closed
+          {offText(flags.state) ?? "Check-in closed"}
         </p>
       )}
 

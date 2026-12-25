@@ -49,7 +49,7 @@ export function EventConsole({
   const live = useCheckinFlags(eventId, initialFlags);
   const { count } = useCheckinLive(eventId, initialCount, live.setFlags);
   // Fresh check-in settings from the server (after an edit) replace the ones here.
-  const fromServer = `${initialFlags.checkin_open}-${initialFlags.checkin_reopened_until}-${initialFlags.ends_at}`;
+  const fromServer = `${initialFlags.state}-${initialFlags.checkin_open}-${initialFlags.checkin_reopened_until}-${initialFlags.ends_at}`;
   const [seen, setSeen] = useState(fromServer);
   if (seen !== fromServer) {
     setSeen(fromServer);

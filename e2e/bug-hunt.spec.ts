@@ -216,3 +216,19 @@ test("Play is never blank when its data can't load", async ({ page, pageErrors }
   await expect(page.getByText("Waiting for the game link…")).toBeVisible();
   ignoreFailedRequests(pageErrors);
 });
+
+test("the QR screen of a cancelled or archived event says so instead of showing a code", async ({ page }) => {
+  test.slow();
+  const event = await createEvent({ open: true });
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/present`);
+  await expect(page.getByRole("button", { name: "Close check-in" })).toBeVisible();
+  // Another officer cancels it while this screen is up.
+  await admin.from("events").update({ state: "cancelled" }).eq("id", event.id);
+  await expect(page.getByRole("heading", { name: "This event is cancelled" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("img", { name: /QR code/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /check-in/ })).toHaveCount(0);
+  await expectAccessible(page, "cancelled QR screen");
+  await admin.from("events").update({ state: "archived" }).eq("id", event.id);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "This event is archived" })).toBeVisible();
+});

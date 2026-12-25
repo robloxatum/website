@@ -72,7 +72,7 @@ export function OfficerEventCard({ event, highlight = false }: { event: OfficerE
           <CheckinToggle
             key={`${event.checkin_open}-${event.checkin_reopened_until}-${event.ends_at}`}
             eventId={event.id}
-            initial={{ checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, checkin_reopened_until: event.checkin_reopened_until, ends_at: event.ends_at }}
+            initial={{ state: event.state, checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, checkin_reopened_until: event.checkin_reopened_until, ends_at: event.ends_at }}
           />
           <Link href={`/officer/events/${event.id}/present`} className={button({ variant: "secondary", size: "sm" })}>
             <MonitorPlay aria-hidden="true" />

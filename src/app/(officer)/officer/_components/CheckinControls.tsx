@@ -21,7 +21,7 @@ export function useCheckinFlags(eventId: string, initial: CheckinFlags) {
     return () => clearInterval(t);
   }, []);
 
-  const isOpen = isCheckinOpen(flags, now);
+  const isOpen = flags.state === "active" && isCheckinOpen(flags, now);
   const ended = now >= new Date(flags.ends_at).getTime();
 
   function run(action: () => ReturnType<typeof setCheckinOpen>) {
@@ -40,6 +40,10 @@ export function useCheckinFlags(eventId: string, initial: CheckinFlags) {
 
   return { flags, setFlags, isOpen, ended, extendable: canExtend(flags.ends_at, now), pending, error, toggle, extend };
 }
+
+/** Why there's no check-in at all, or null for an event that's on. */
+export const offText = (state: CheckinFlags["state"]) =>
+  state === "cancelled" ? "This event is cancelled" : state === "archived" ? "This event is archived" : null;
 
 export function statusText(flags: CheckinFlags, isOpen: boolean, ended: boolean) {
   if (!isOpen) return ended && flags.checkin_open ? "Closed (event ended)" : "Closed";

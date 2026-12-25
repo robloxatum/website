@@ -73,7 +73,7 @@ export const PANEL_READS: { [P in Panel]: (supabase: SupabaseClient, eventId: st
       supabase.from("attendance").select("*", { count: "exact", head: true }).eq("event_id", eventId),
       supabase
         .from("events")
-        .select("checkin_open, checkin_reopened, checkin_reopened_until, ends_at")
+        .select("state, checkin_open, checkin_reopened, checkin_reopened_until, ends_at")
         .eq("id", eventId)
         .maybeSingle<CheckinFlags>(),
     ]);

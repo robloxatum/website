@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, EyeOff, Lock, LockOpen } from "lucide-react";
+import { CalendarX2, Eye, EyeOff, Lock, LockOpen } from "lucide-react";
 import { useCallback } from "react";
 import { checkinHost, checkinUrlWith, useCheckinLive, useCheckinQr, useRotatingCode, useWakeLock } from "@/components/present/checkin-live";
 import { CodeTiles } from "@/components/present/CodeTiles";
@@ -11,7 +11,7 @@ import { button } from "@/components/ui/styles";
 import { useGameServers } from "@/lib/use-game-servers";
 import { GameServersControl } from "@/app/(officer)/officer/_components/GameServersControl";
 import type { CheckinFlags } from "@/app/(officer)/officer/actions";
-import { statusText, useCheckinFlags } from "@/app/(officer)/officer/_components/CheckinControls";
+import { offText, statusText, useCheckinFlags } from "@/app/(officer)/officer/_components/CheckinControls";
 
 export function PresentClient({
   eventId,
@@ -46,6 +46,20 @@ export function PresentClient({
   useWakeLock();
 
   const host = checkinHost(checkinUrl);
+
+  // Cancelled or archived (maybe just now, by another officer): no code, QR or buttons that can't work.
+  const off = offText(flags.state);
+  if (off) {
+    return (
+      <ProjectorShell exitHref={`/officer/events/${eventId}`} actions={null}>
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 text-center sm:gap-8" role="status">
+          <CalendarX2 aria-hidden="true" className="size-16 text-maize sm:size-28" />
+          <h1 className="text-3xl leading-tight text-fg sm:text-7xl">{off}</h1>
+          <p className="text-lg text-fg-2 sm:text-3xl">{title}: check-in is closed.</p>
+        </div>
+      </ProjectorShell>
+    );
+  }
 
   return (
     <ProjectorShell

@@ -22,7 +22,7 @@ import { officerName, shortName } from "@/lib/names";
 import { ROLL_CALL_MINUTES } from "@/lib/presence";
 import { isRole, type Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
-import type { EventState } from "@/lib/types";
+import type { EventState, OfficerEvent } from "@/lib/types";
 import { fromClubInputValue } from "@/lib/time";
 
 // These checks give friendly errors. RLS and the SQL functions are the real gate.
@@ -200,8 +200,8 @@ export async function setEventState(eventId: string, state: EventState): Promise
   return {};
 }
 
-export type CheckinFlags = { checkin_open: boolean; checkin_reopened: boolean; checkin_reopened_until: string | null; ends_at: string };
-const CHECKIN_FLAGS = "checkin_open, checkin_reopened, checkin_reopened_until, ends_at";
+export type CheckinFlags = Pick<OfficerEvent, "state" | "checkin_open" | "checkin_reopened" | "checkin_reopened_until" | "ends_at">;
+const CHECKIN_FLAGS = "state, checkin_open, checkin_reopened, checkin_reopened_until, ends_at";
 
 export async function setCheckinOpen(
   eventId: string,
