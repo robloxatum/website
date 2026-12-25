@@ -37,14 +37,14 @@ const COVERED = {
   "public.raffle_draws": ["Raffle draws you're part of", "only your first name and last initial"],
   "public.question_answers": ["Your live-question answers", "no one sees who answered or how you voted", "We store who sent each answer"],
   "public.poll_voters": ["that you voted (never how), only so each person takes part once"],
-  "public.poll_votes": ["poll votes. They're anonymous on the site"],
+  "private.poll_counts": ["poll votes. They're anonymous on the site", "For polls we keep only a total for each option"],
   "public.event_team_members": ["Which team you're on at an event", "Your teammates:</span> your first name and last initial"],
   "public.event_presence": ["whether you're marked as still here or as left (only officers see that)"],
   "public.push_subscriptions": ["Your device's notification address, if you turn on notifications"],
   "private.checkin_failures": ["Short-term security records, like wrong check-in codes, to stop abuse"],
   "private.roblox_lookups": ["Short-term security records"], // times of Roblox username changes
   "private.rsvp_changes": ["Short-term security records"], // times of RSVP changes
-  "private.audit_log": ["removes your check-in, or an officer skips your raffle win: who did it, when and, for a check-in, why"],
+  "private.audit_log": ["removes your check-in, or an officer skips your raffle win: who did it, when and, for a check-in, why", "Only the owner can see this log"],
   // An event's teams (names, colors, server links) and settings: no members in them.
   "public.event_teams": null,
   "public.event_team_settings": null,
@@ -60,6 +60,7 @@ const COVERED = {
   "public.site_content_edits": null,
   "public.event_game_servers": null,
   "public.event_codes": null,
+  "private.past_event_codes": null,
   "public.event_reminders_sent": null,
   "public.announcements": null,
   "public.community_links": null,
@@ -91,6 +92,7 @@ describe("privacy page", () => {
       "only when 10 or more did",
       "mailto:${CONTACT_EMAIL}",
       "from your umich.edu address",
+      "including who sent each live-question answer. They're encrypted and deleted after 90 days",
     ]) {
       assert.ok(page.includes(phrase), phrase);
     }

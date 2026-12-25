@@ -42,6 +42,13 @@ create table auth.sessions (
   user_id uuid not null references auth.users (id) on delete cascade
 );
 
+create table auth.refresh_tokens (
+  id bigserial primary key,
+  token text,
+  user_id text,
+  session_id uuid references auth.sessions (id) on delete cascade
+);
+
 -- Supabase Auth (GoTrue) connects as supabase_auth_admin, which owns these.
 grant usage on schema auth to supabase_auth_admin;
 grant all on auth.users, auth.identities to supabase_auth_admin;
@@ -121,3 +128,7 @@ begin
 end $$;
 create trigger protect_objects_delete before delete on storage.objects
   for each statement execute function storage.protect_delete();
+
+-- The CLI's record of which migrations ran.
+create schema supabase_migrations;
+create table supabase_migrations.schema_migrations (version text primary key, statements text[], name text);

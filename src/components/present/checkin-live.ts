@@ -67,6 +67,49 @@ export function useCheckinLive(eventId: string, initialCount: number, setFlags: 
   return { count, bump };
 }
 
+const CODE_POLL_MS = 10_000;
+
+/**
+ * The check-in code for a screen on the projector. While check-in is open the
+ * database replaces a code once it's a minute old (present_event_code); this
+ * asks when that's due, and every 10 seconds, so two screens and "New code"
+ * stay in step. If the connection drops, the code on screen keeps working:
+ * nothing replaces it until a screen asks again.
+ */
+export function useRotatingCode(eventId: string, initialCode: string | null) {
+  const [code, setCode] = useState(initialCode);
+  useEffect(() => {
+    if (!initialCode) return;
+    const supabase = createClient();
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const ask = async () => {
+      let next = CODE_POLL_MS;
+      try {
+        const { data } = await supabase.rpc("present_event_code", { p_event_id: eventId }).maybeSingle<{ code: string; seconds_left: number }>();
+        if (stopped) return;
+        if (data) {
+          setCode(data.code);
+          // Just after it's due (0: check-in is closed, so it isn't changing).
+          if (data.seconds_left > 0) next = Math.min(next, data.seconds_left * 1000 + 250);
+        }
+      } catch {
+        // Offline: ask again soon.
+      }
+      if (!stopped) timer = setTimeout(ask, next);
+    };
+    void ask();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [eventId, initialCode]);
+  return code;
+}
+
+/** A check-in URL with this code in it. */
+export const checkinUrlWith = (checkinUrl: string, code: string | null) => checkinUrl.replace(/\?code=.*$/, "") + (code ? `?code=${code}` : "");
+
 /** The check-in QR code (opens /checkin?code=XXXXX on the public site) as a data: URL. */
 export function useCheckinQr(checkinUrl: string) {
   const [qr, setQr] = useState<string | null>(null);

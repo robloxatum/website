@@ -1,7 +1,7 @@
 // 2. Check-in: officer opens it; members check in by code and by QR URL; wrong-code
 //    rate limit; closed and ended events refuse; the Present page count is live,
 //    and can be hidden (remembered on the device; H toggles it too).
-import { attendanceCount, checkInAs, clientAs, createEvent, createUser, SEEDED } from "./support/db";
+import { admin, attendanceCount, checkInAs, clientAs, createEvent, createUser, SEEDED } from "./support/db";
 import { expect, signIn, test } from "./support/fixtures";
 
 const codeBox = (page: import("@playwright/test").Page) => page.getByLabel("Enter the 5-letter code");
@@ -151,4 +151,46 @@ test("the Present page count can be hidden and shown; the choice survives a relo
   });
   await page.locator("#typing").press("h");
   await expectShown();
+});
+
+test("Present QR changes the code every minute; one replaced under 3 minutes ago still works", async ({ page, browser }) => {
+  const event = await createEvent({ open: true });
+  const old = () => admin.from("event_codes").update({ issued_at: new Date(Date.now() - 61_000).toISOString() }).eq("event_id", event.id);
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/present`);
+  // Fresh: it stays.
+  await expect(page.getByLabel(`Code ${event.code.split("").join(" ")}`)).toBeVisible();
+  await expect(page.getByText("The code changes every minute.")).toBeVisible();
+
+  // A minute old: the next look replaces it, code and QR together (it looks every 10 seconds).
+  await old();
+  const current = async () => (await admin.from("event_codes").select("code").eq("event_id", event.id).single()).data!.code as string;
+  await expect.poll(current, { timeout: 15_000 }).not.toBe(event.code);
+  const next = await current();
+  await expect(page.getByLabel(`Code ${next.split("").join(" ")}`)).toBeVisible();
+  await expect(page.getByRole("img", { name: new RegExp(`^QR code for .*code=${next}$`) })).toBeVisible();
+
+  // Someone who scanned just before the change still gets in, and so does the new code.
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await signIn(phone, await createUser(), `/checkin?code=${event.code}`);
+  await expect(phone.getByRole("heading", { name: "You're checked in!" })).toBeVisible();
+  await phone.close();
+  expect(await checkInAs(await createUser(), next)).toBe("ok");
+
+  // The officer's event page shows the same code.
+  const officer = await browser.newPage({ viewport: page.viewportSize()! });
+  await signIn(officer, SEEDED.officer, `/officer/events/${event.id}?tab=checkin`);
+  await expect(officer.getByText(next, { exact: true })).toBeVisible();
+  await old();
+  await expect.poll(current, { timeout: 15_000 }).not.toBe(next);
+  await expect(officer.getByText(await current(), { exact: true })).toBeVisible({ timeout: 15_000 });
+  await officer.close();
+});
+
+test("an archived event's code answers like a wrong code", async ({ page }) => {
+  const event = await createEvent({ open: true, title: "Hidden night" });
+  await admin.from("events").update({ state: "archived" }).eq("id", event.id);
+  await signIn(page, await createUser(), "/checkin");
+  await codeBox(page).fill(event.code);
+  await expect(page.getByRole("heading", { name: "That code didn't work" })).toBeVisible();
+  await expect(page.getByText("Hidden night")).toHaveCount(0);
 });

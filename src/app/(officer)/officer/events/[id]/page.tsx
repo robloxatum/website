@@ -9,7 +9,7 @@ import { getOfficer } from "@/lib/auth";
 import { isUuid } from "@/lib/events";
 import { headshotsFor } from "@/lib/roblox";
 import { ManageEventView } from "../../_components/ManageEventView";
-import { getAttendees, getEventAuditLog, getEventPolls, getEventPresence, getEventQuestions, getEventTeams, getGameServers, getOfficerEvent, getRaffleWheels, getRsvps } from "../../data";
+import { getAttendees, getAuditLog, getEventPolls, getEventPresence, getEventQuestions, getEventTeams, getGameServers, getOfficerEvent, getRaffleWheels, getRsvps } from "../../data";
 
 export const metadata: Metadata = { title: "Manage event" };
 
@@ -43,7 +43,7 @@ async function ManageEvent({ params, searchParams }: PageProps<"/officer/events/
     getEventPolls(id),
     getEventTeams(id),
     getEventPresence(id),
-    officer.is_owner ? getEventAuditLog(id) : [],
+    officer.is_owner ? getAuditLog(id) : [],
   ]);
   if (!data) notFound();
   // Roblox headshots (cached ~1 hour; null → initial-letter icon).

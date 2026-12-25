@@ -1,6 +1,7 @@
 import { getProfile } from "@/lib/auth";
 import { csvResponse, toCsv } from "@/lib/csv";
 import { formatDate } from "@/lib/time";
+import { exportNotLogged, logExport } from "../data";
 import { getMembers } from "../members/data";
 
 export async function GET() {
@@ -22,5 +23,6 @@ export async function GET() {
       formatDate(m.created_at),
     ]),
   ]);
+  if (!(await logExport("members"))) return exportNotLogged();
   return csvResponse(csv, `members-${new Date().toISOString().slice(0, 10)}.csv`);
 }

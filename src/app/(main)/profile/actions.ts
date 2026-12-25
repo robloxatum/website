@@ -7,6 +7,7 @@ import { cleanNickname, NICKNAME_RULES, nicknameError } from "@/lib/names";
 import { headshotFor, lookupRobloxUser } from "@/lib/roblox";
 import { safeNext } from "@/lib/safe-next";
 import { createClient } from "@/lib/supabase/server";
+import { saveVerifiedRobloxId } from "@/lib/verified-roblox";
 
 export type ProfileFormState = { error?: string; saved?: boolean; notice?: string };
 
@@ -83,15 +84,13 @@ export async function saveProfile(
   if (roblox && !ROBLOX_USERNAME.test(roblox)) return { error: USERNAME_RULES };
 
   // Resolve the Roblox user ID server-side (never trusted from the browser).
-  // Unchanged username: keep the ID we have. Roblox unreachable: save the
+  // Unchanged username: the database keeps the ID it has. Roblox unreachable: save the
   // username anyway; the avatar is looked up from it later.
   let robloxUserId: number | null = null;
   let notice: string | undefined;
   if (roblox) {
     const current = await getProfile();
-    if (current?.roblox_user_id && current.roblox_username?.toLowerCase() === roblox.toLowerCase()) {
-      robloxUserId = current.roblox_user_id;
-    } else {
+    if (!(current?.roblox_user_id && current.roblox_username?.toLowerCase() === roblox.toLowerCase())) {
       if (!(await takeRobloxLookup())) return { error: TOO_MANY_LOOKUPS };
       const result = await lookupRobloxUser(roblox);
       if (result.status === "not_found") {
@@ -112,7 +111,6 @@ export async function saveProfile(
     .update({
       nickname: nickname || null,
       roblox_username: roblox || null,
-      roblox_user_id: robloxUserId,
       ...(onboarding ? { onboarded_at: new Date().toISOString() } : {}),
     })
     .eq("id", user.id);
@@ -120,6 +118,8 @@ export async function saveProfile(
   if (error) {
     return { error: error.code === "23514" ? NICKNAME_RULES : "Couldn't save your profile. Please try again." };
   }
+
+  if (robloxUserId) await saveVerifiedRobloxId(user.id, roblox, robloxUserId);
 
   if (onboarding) redirect(safeNext(String(formData.get("next") ?? "/")));
   refresh(); // the header shows the new avatar and nickname

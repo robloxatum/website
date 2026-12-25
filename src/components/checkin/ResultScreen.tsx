@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Ban, CircleAlert, CircleCheckBig, Gamepad2, Hourglass, KeyRound, Lock, LogIn, RotateCcw, ThumbsUp, UserX, XCircle,
+  Ban, CircleAlert, CircleCheckBig, Gamepad2, Hourglass, KeyRound, Lock, LogIn, RefreshCw, RotateCcw, ThumbsUp, UserX, XCircle,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -38,6 +38,7 @@ export function screenFor(result: CheckinResult, firstName: string): Screen {
     already_checked_in: { icon: ThumbsUp, title: "Already checked in", body: `You're already on the list for ${event}.`, tone: "info", next: "play" },
     closed: { icon: Lock, title: "Check-in is closed", body: `Check-in for ${event} isn't open right now. Ask an officer to open it, then try again.`, tone: "warn", next: "again" },
     invalid_code: { icon: XCircle, title: "That code didn't work", body: "Double-check the code on the screen. Codes are 5 letters and never use I or O.", tone: "bad", next: "code" },
+    code_changed: { icon: RefreshCw, title: "That code just changed", body: "The code changes every minute. Scan the screen again, or type the code it shows now.", tone: "warn", next: "code" },
     rate_limited: { icon: Hourglass, title: "Too many tries", body: "Wait about 10 minutes and try again, or ask an officer to help.", tone: "bad", next: "again" },
     not_signed_in: { icon: KeyRound, title: "Please sign in", body: "Your session ended. Sign in again to check in.", tone: "warn", next: "sign-in" },
     not_umich: { icon: Ban, title: "umich.edu accounts only", body: "Sign out and sign in with your umich.edu Google account.", tone: "bad", next: "sign-out" },

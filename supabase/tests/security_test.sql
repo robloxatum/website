@@ -816,8 +816,26 @@ do $$
 declare v_rows int;
 begin
   update public.profiles set roblox_username = 'Nora_Builds', roblox_user_id = 1234567 where id = auth.uid();
-  assert (select roblox_user_id from public.profiles where id = auth.uid()) = 1234567,
-    'members can save and read their own Roblox user ID';
+  assert (select roblox_username = 'Nora_Builds' and roblox_user_id is null from public.profiles where id = auth.uid()),
+    'members save their username, but not a Roblox user ID of their own choosing';
+  begin
+    perform public.set_verified_roblox_id(auth.uid(), 'Nora_Builds', 1234567);
+    raise exception 'FAIL: a member called set_verified_roblox_id';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+set local role service_role;
+do $$ begin
+  assert not public.set_verified_roblox_id('00000000-0000-0000-0000-00000000000c', 'Someone_Else', 99), 'an ID for another username is not saved';
+  assert public.set_verified_roblox_id('00000000-0000-0000-0000-00000000000c', 'nora_builds', 1234567), 'the site''s server saves the ID it looked up';
+end $$;
+reset role;
+set local role authenticated;
+do $$
+declare v_rows int;
+begin
+  update public.profiles set nickname = 'Nora', roblox_username = 'NORA_BUILDS', roblox_user_id = 42 where id = auth.uid();
+  assert (select roblox_user_id from public.profiles where id = auth.uid()) = 1234567, 'the same username keeps its looked-up ID';
 
   assert (select count(*) from public.profiles where id <> auth.uid()) = 0,
     'members cannot read other profiles (or their Roblox user IDs)';
@@ -828,16 +846,11 @@ begin
   get diagnostics v_rows = row_count;
   assert v_rows = 0, 'members cannot set someone else''s Roblox user ID';
 
-  begin
-    update public.profiles set roblox_username = null where id = auth.uid();
-    raise exception 'FAIL: Roblox user ID kept without a username';
-  exception when check_violation then null; end;
-  begin
-    update public.profiles set roblox_user_id = 0 where id = auth.uid();
-    raise exception 'FAIL: Roblox user ID 0 accepted';
-  exception when check_violation then null; end;
+  update public.profiles set roblox_username = null where id = auth.uid();
+  assert (select roblox_user_id is null from public.profiles where id = auth.uid()), 'no username, no Roblox user ID';
 end $$;
 reset role;
+update public.profiles set roblox_username = 'Nora_Builds', roblox_user_id = 1234567 where id = '00000000-0000-0000-0000-00000000000c';
 
 -- Officer: reads members' Roblox user IDs (table and members view).
 select set_config('request.jwt.claims',
@@ -3591,28 +3604,23 @@ end $$;
 -- The tables themselves: random ids, no time on votes or voters, no grants.
 do $$ begin
   assert (select column_default from information_schema.columns
-           where table_schema = 'public' and table_name = 'poll_votes' and column_name = 'id') = 'gen_random_uuid()'
-     and (select column_default from information_schema.columns
            where table_schema = 'public' and table_name = 'poll_voters' and column_name = 'id') = 'gen_random_uuid()',
-    'polls: vote and voter ids are random UUIDs, not sequential';
-  assert (select data_type from information_schema.columns
-           where table_schema = 'public' and table_name = 'poll_votes' and column_name = 'id') = 'uuid',
-    'polls: vote ids are uuids';
+    'polls: voter ids are random UUIDs, not sequential';
   assert not exists (select 1 from information_schema.columns
-                      where table_schema = 'public' and table_name in ('poll_votes', 'poll_voters')
-                        and data_type like 'timestamp%'),
-    'polls: votes and voters have no timestamp';
+                      where table_name in ('poll_counts', 'poll_voters') and data_type like 'timestamp%'),
+    'polls: counts and voters have no timestamp';
+  assert to_regclass('public.poll_votes') is null, 'polls: no row per vote';
   assert (select array_agg(column_name::text order by column_name) from information_schema.columns
-           where table_schema = 'public' and table_name = 'poll_votes') = array['id', 'option_id', 'poll_id'],
-    'polls: a vote is only (id, poll, option): no voter';
+           where table_schema = 'private' and table_name = 'poll_counts') = array['option_id', 'poll_id', 'votes'],
+    'polls: only a count per option';
   assert (select array_agg(column_name::text order by column_name) from information_schema.columns
            where table_schema = 'public' and table_name = 'poll_voters') = array['id', 'poll_id', 'user_id'],
     'polls: a voter row is only (id, poll, member): no pick';
-  assert not has_table_privilege('authenticated', 'public.poll_votes', 'select')
-     and not has_table_privilege('anon', 'public.poll_votes', 'select')
+  assert not has_table_privilege('authenticated', 'private.poll_counts', 'select, insert, update, delete')
+     and not has_table_privilege('anon', 'private.poll_counts', 'select, insert, update, delete')
+     and not has_table_privilege('service_role', 'private.poll_counts', 'select, insert, update, delete')
      and not has_table_privilege('authenticated', 'public.poll_voters', 'select')
      and not has_table_privilege('anon', 'public.poll_voters', 'select')
-     and not has_table_privilege('authenticated', 'public.poll_votes', 'insert')
      and not has_table_privilege('authenticated', 'public.poll_voters', 'insert'),
     'polls: the API roles have no access to votes or voters';
   assert not has_table_privilege('anon', 'public.event_polls', 'select')
@@ -3719,7 +3727,7 @@ begin
   begin insert into public.event_poll_options (poll_id, position, text) values (v_single, 4, 'Sneaky');
     raise exception 'FAIL polls: officer added an option directly';
   exception when insufficient_privilege then null; end;
-  begin perform 1 from public.poll_votes;
+  begin perform 1 from private.poll_counts;
     raise exception 'FAIL polls: officer read votes';
   exception when insufficient_privilege then null; end;
   begin perform 1 from public.poll_voters;
@@ -3820,7 +3828,7 @@ begin
   -- No results, counts, tables or officer actions for members.
   assert not exists (select 1 from public.event_polls), 'polls: members read no poll rows';
   assert not exists (select 1 from public.event_poll_options), 'polls: members read no option rows';
-  begin perform 1 from public.poll_votes;
+  begin perform 1 from private.poll_counts;
     raise exception 'FAIL polls: member read votes';
   exception when insufficient_privilege then null; end;
   begin perform 1 from public.poll_voters;
@@ -3829,7 +3837,7 @@ begin
   begin insert into public.poll_voters (poll_id, user_id) values (v_single, auth.uid());
     raise exception 'FAIL polls: member inserted a voter row directly';
   exception when insufficient_privilege then null; end;
-  begin insert into public.poll_votes (poll_id, option_id) values (v_single, v_tycoon);
+  begin insert into private.poll_counts (poll_id, option_id, votes) values (v_single, v_tycoon, 9);
     raise exception 'FAIL polls: member inserted a vote directly';
   exception when insufficient_privilege then null; end;
   begin perform public.event_poll_results(v_single);
@@ -3925,7 +3933,7 @@ begin
   begin perform 1 from public.event_poll_options;
     raise exception 'FAIL polls: anon read options';
   exception when insufficient_privilege then null; end;
-  begin perform 1 from public.poll_votes;
+  begin perform 1 from private.poll_counts;
     raise exception 'FAIL polls: anon read votes';
   exception when insufficient_privilege then null; end;
   begin perform 1 from public.poll_voters;
@@ -4014,9 +4022,12 @@ begin
 end $$;
 reset role;
 do $$ begin
-  assert (select array_agg(o.text || '=' || (select count(*) from public.poll_votes v where v.option_id = o.id) order by o.position)
+  assert (select array_agg(o.text || '=' || (select c.votes from private.poll_counts c where c.option_id = o.id) order by o.position)
             from public.event_poll_options o where o.poll_id = current_setting('test.p_single')::uuid)
        = array['Obby=2', 'Tycoon=1', 'Horror=0'], 'polls: closed polls keep their votes';
+  -- Every option's row is rewritten by every vote, so the last one can't be told from the rows.
+  assert (select count(*) = 3 and count(distinct c.xmin::text) = 1 from private.poll_counts c
+           where c.poll_id = current_setting('test.p_single')::uuid), 'polls: the counts don''t show which one changed last';
 end $$;
 
 -- After Close: gone for members and refuses votes. Multiple choice: 1 to max picks.
@@ -4110,9 +4121,9 @@ end $$;
 reset role;
 
 do $$ begin
-  assert (select count(*) from public.poll_votes where poll_id = current_setting('test.p_multi')::uuid) = 3, 'polls: Multiple choice keeps every pick';
-  assert (select array_agg(o.position::int) from public.poll_votes v join public.event_poll_options o on o.id = v.option_id
-           where v.poll_id = current_setting('test.p_rating')::uuid) = array[4], 'polls: a rating counts one star';
+  assert (select sum(votes) from private.poll_counts where poll_id = current_setting('test.p_multi')::uuid) = 3, 'polls: Multiple choice keeps every pick';
+  assert (select array_agg(o.position::int) from private.poll_counts v join public.event_poll_options o on o.id = v.option_id
+           where v.poll_id = current_setting('test.p_rating')::uuid and v.votes = 1) = array[4], 'polls: a rating counts one star';
 end $$;
 
 -- Quiz: before the reveal nothing about the answer reaches members.
@@ -4254,7 +4265,7 @@ end $$;
 reset role;
 do $$ begin
   assert not exists (select 1 from public.event_poll_options where poll_id = current_setting('test.p_single')::uuid)
-     and not exists (select 1 from public.poll_votes where poll_id = current_setting('test.p_single')::uuid)
+     and not exists (select 1 from private.poll_counts where poll_id = current_setting('test.p_single')::uuid)
      and not exists (select 1 from public.poll_voters where poll_id = current_setting('test.p_single')::uuid),
     'polls: deleting a poll deletes its options, votes and voters';
   assert not exists (
@@ -5206,7 +5217,7 @@ begin
     insert into public.raffle_draws (wheel_id, winner_user_id, drawn_by) values (v_wheel, u, c_officer);
     insert into public.question_answers (question_id, sender_id, text) values (v_question, u, 'answer');
     insert into public.poll_voters (poll_id, user_id) values (v_poll, u);
-    insert into public.poll_votes (poll_id, option_id) values (v_poll, v_option);
+    insert into private.poll_counts as c (poll_id, option_id, votes) values (v_poll, v_option, 1) on conflict (option_id) do update set votes = c.votes + 1;
     insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
     select u, 'https://fcm.googleapis.com/fcm/send/' || u, repeat('A', 87), repeat('A', 22);
     insert into private.checkin_failures (user_id) values (u);
@@ -5336,8 +5347,8 @@ begin
   -- Removed.
   assert p.nickname is null and p.roblox_username is null and p.roblox_user_id is null and not p.is_officer, 'delete account: optional details are gone';
   assert (select array_agg(split_part(m, ':', 1) order by m) from unnest(pg_temp.mentions('0000000901')) m)
-         = array['auth.identities', 'auth.users', 'public.attendance', 'public.profiles', 'public.raffle_draws'],
-    'delete account: they are in no other table, got ' || pg_temp.mentions('0000000901')::text;
+         = array['auth.identities', 'auth.users', 'private.audit_log', 'public.attendance', 'public.profiles', 'public.raffle_draws'],
+    'delete account: they are in no other table (the log says who deleted them), got ' || pg_temp.mentions('0000000901')::text;
   assert (select count(*) from public.question_answers a join public.event_questions q on q.id = a.question_id where q.event_id = v_event) = 1,
     'delete account: their answer is deleted, not just unsigned';
   assert (select jsonb_agg(to_jsonb(d) order by d.id)::text from public.raffle_draws d where d.status = 'won') = current_setting('test.d_wins'),
@@ -5763,19 +5774,43 @@ end $$;
 reset role;
 drop function pg_temp.pick(int, int);
 
--- backup_reader: reads every table past row level security, changes none.
+-- backup_reader: reads what a restore needs past row level security, and changes nothing.
 set local role backup_reader;
-do $$ begin
-  assert (select count(*) from public.attendance) >= 0 and (select count(*) from private.audit_log) >= 0, 'backup_reader reads';
-  assert not exists (
-    select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
-     where n.nspname in ('public', 'private', 'auth') and c.relkind in ('r', 'p')
-       and has_table_privilege('backup_reader', c.oid, 'insert, update, delete, truncate')
-  ), 'backup_reader can''t change any table';
+do $$
+declare q text;
+begin
+  assert (select count(*) from public.attendance) > 0 and (select count(*) from private.audit_log) > 0
+     and (select count(*) from storage.objects) >= 0 and (select count(*) from supabase_migrations.schema_migrations) >= 0, 'backup_reader reads';
+  assert (select count(*) from private.backup_auth_rows('users')) > 0
+     and (select count(*) from private.backup_auth_rows('identities')) >= 0, 'backup_reader reads users and identities';
+  foreach q in array array[
+    'select 1 from auth.sessions', 'select 1 from auth.refresh_tokens', 'select 1 from realtime.messages',
+    'select private.backup_auth_rows(''sessions'')', 'select private.backup_auth_rows(''refresh_tokens'')', 'select private.backup_auth_rows(null)'
+  ] loop
+    begin
+      execute q;
+      raise exception 'FAIL: backup_reader ran %', q;
+    exception when insufficient_privilege then null; end;
+  end loop;
 end $$;
 reset role;
 do $$ begin
-  assert (select rolbypassrls and not rolsuper and not rolcreaterole from pg_roles where rolname = 'backup_reader'), 'backup_reader has no other powers';
+  assert not exists (
+    select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname in ('public', 'private') and c.relkind in ('r', 'p') and not has_table_privilege('backup_reader', c.oid, 'select')
+  ), 'backup_reader reads every club table';
+  assert not exists (
+    select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname in ('public', 'private', 'auth', 'storage', 'supabase_migrations') and c.relkind in ('r', 'p')
+       and has_table_privilege('backup_reader', c.oid, 'insert, update, delete, truncate')
+  ), 'backup_reader can''t change any table';
+  assert not has_table_privilege('backup_reader', 'auth.sessions', 'select')
+     and not has_table_privilege('backup_reader', 'auth.refresh_tokens', 'select'), 'backup_reader can''t read sessions or tokens';
+  assert not has_function_privilege('authenticated', 'private.backup_auth_rows(text)', 'execute')
+     and not has_function_privilege('anon', 'private.backup_auth_rows(text)', 'execute')
+     and not has_function_privilege('service_role', 'private.backup_auth_rows(text)', 'execute'), 'only backup_reader can call backup_auth_rows';
+  assert (select rolbypassrls and not rolsuper and not rolcreaterole from pg_roles where rolname = 'backup_reader')
+     and not exists (select 1 from pg_auth_members m join pg_roles r on r.oid = m.member where r.rolname = 'backup_reader'), 'backup_reader has no other powers';
 end $$;
 
 -- Cancelled or archived while it's on: no game links and no team card, for anyone checked in.
@@ -5955,6 +5990,195 @@ select pg_temp.h_as(3);
 set local role authenticated;
 do $$ begin
   assert pg_temp.h_refused(format('select public.set_my_presence(%L, false)', pg_temp.h_event())) = 'P0001', 'over: no marking yourself';
+end $$;
+reset role;
+
+-- Audit log: one row per action. The rotating code. Who made an event.
+-- 1 owner, 2 officer, 3-5 members.
+create function pg_temp.k_user(n int) returns uuid language sql as $$ select ('00000000-0000-0000-0000-000000000e0' || n)::uuid $$;
+create function pg_temp.k_as(n int) returns void language sql as $$
+  select set_config('request.jwt.claims', jsonb_build_object('sub', pg_temp.k_user(n), 'email', 'kuser' || n || '@umich.edu', 'role', 'authenticated')::text, true)
+$$;
+create function pg_temp.k_err(q text) returns text language plpgsql as $$
+begin execute q; return 'ok'; exception when others then return sqlstate; end $$;
+insert into auth.users (id, email, raw_user_meta_data)
+  select pg_temp.k_user(n), 'kuser' || n || '@umich.edu', jsonb_build_object('full_name', 'K User ' || n) from generate_series(1, 5) n;
+insert into public.profiles (id, uniqname, full_name)
+  select pg_temp.k_user(n), 'kuser' || n, 'K User ' || n from generate_series(1, 5) n on conflict (id) do nothing;
+insert into auth.identities (provider_id, user_id, identity_data, provider)
+  select 'k' || n, pg_temp.k_user(n), jsonb_build_object('full_name', 'K User ' || n, 'email', 'kuser' || n || '@umich.edu'), 'google' from generate_series(1, 5) n;
+update public.profiles set is_officer = true, is_owner = true where id = pg_temp.k_user(1);
+update public.profiles set is_officer = true where id = pg_temp.k_user(2);
+
+select pg_temp.k_as(2);
+set local role authenticated;
+do $$
+declare v_e uuid;
+begin
+  insert into public.events (title, starts_at, ends_at, checkin_open, created_by)
+  values ('Code night', now() - interval '1 hour', now() + interval '1 hour', true, pg_temp.k_user(1)) returning id into v_e;
+  assert (select created_by from public.events where id = v_e) = pg_temp.k_user(2), 'created_by is the caller, whatever they send';
+  update public.events set created_by = pg_temp.k_user(1), location = 'Room' where id = v_e;
+  assert (select created_by from public.events where id = v_e) = pg_temp.k_user(2), 'created_by never changes';
+  perform set_config('test.k_event', v_e::text, true);
+end $$;
+reset role;
+create function pg_temp.k_event() returns uuid language sql as $$ select current_setting('test.k_event')::uuid $$;
+create function pg_temp.k_code() returns text language sql as $$ select code from public.event_codes where event_id = pg_temp.k_event() $$;
+
+-- Rotation.
+do $$ begin
+  assert not has_function_privilege('anon', 'public.present_event_code(uuid)', 'execute')
+     and not has_table_privilege('authenticated', 'private.past_event_codes', 'select'), 'codes: closed to visitors';
+  perform set_config('test.k_code1', pg_temp.k_code(), true);
+end $$;
+select pg_temp.k_as(3);
+set local role authenticated;
+do $$ begin
+  assert pg_temp.k_err(format('select * from public.present_event_code(%L)', pg_temp.k_event())) = '42501', 'codes: members can''t ask for it';
+end $$;
+reset role;
+select pg_temp.k_as(2);
+set local role authenticated;
+do $$ declare r record; begin
+  select * into r from public.present_event_code(pg_temp.k_event());
+  assert r.code = current_setting('test.k_code1') and r.seconds_left between 1 and 60, 'codes: a fresh code stays';
+end $$;
+reset role;
+update public.event_codes set issued_at = now() - interval '61 seconds' where event_id = pg_temp.k_event();
+update public.events set checkin_open = false where id = pg_temp.k_event();
+set local role authenticated;
+do $$ begin
+  assert (select code from public.present_event_code(pg_temp.k_event())) = current_setting('test.k_code1'), 'codes: no rotation while check-in is closed';
+end $$;
+reset role;
+update public.events set checkin_open = true where id = pg_temp.k_event();
+set local role authenticated;
+do $$ declare a text; begin
+  select code into a from public.present_event_code(pg_temp.k_event());
+  assert a <> current_setting('test.k_code1'), 'codes: a minute old: replaced';
+  assert (select code from public.present_event_code(pg_temp.k_event())) = a, 'codes: a second screen shows the same one';
+  perform set_config('test.k_code2', a, true);
+end $$;
+reset role;
+update private.past_event_codes set retired_at = now() - interval '179 seconds' where event_id = pg_temp.k_event();
+select pg_temp.k_as(3);
+set local role authenticated;
+do $$ begin
+  assert public.check_in(current_setting('test.k_code1')) ->> 'status' = 'ok', 'codes: a replaced code still works for 3 minutes';
+end $$;
+reset role;
+update private.past_event_codes set retired_at = now() - interval '181 seconds' where event_id = pg_temp.k_event();
+select pg_temp.k_as(4);
+set local role authenticated;
+do $$ begin
+  assert public.check_in(current_setting('test.k_code1')) ->> 'status' = 'code_changed', 'codes: then it doesn''t';
+end $$;
+reset role;
+do $$ begin
+  assert not exists (select 1 from public.attendance where event_id = pg_temp.k_event() and user_id = pg_temp.k_user(4)), 'codes: nobody checked in with it';
+  assert not exists (select 1 from private.checkin_failures where user_id = pg_temp.k_user(4)), 'codes: and it isn''t a wrong guess';
+end $$;
+set local role authenticated;
+do $$ begin
+  assert public.check_in(current_setting('test.k_code2')) ->> 'status' = 'ok', 'codes: the new one works';
+end $$;
+reset role;
+-- "New code" stops every code before it at once.
+select pg_temp.k_as(2);
+set local role authenticated;
+select public.regenerate_event_code(pg_temp.k_event());
+reset role;
+select pg_temp.k_as(5);
+set local role authenticated;
+do $$ begin
+  assert public.check_in(current_setting('test.k_code1')) ->> 'status' = 'invalid_code'
+     and public.check_in(current_setting('test.k_code2')) ->> 'status' = 'invalid_code', 'codes: a replaced code stops at once';
+end $$;
+reset role;
+-- An archived event's code says nothing about it.
+do $$ begin perform set_config('test.k_code3', pg_temp.k_code(), true); end $$;
+update public.events set state = 'archived' where id = pg_temp.k_event();
+set local role authenticated;
+do $$ declare r jsonb := public.check_in(current_setting('test.k_code3')); begin
+  assert r = '{"status": "invalid_code", "event_title": null, "event": null}'::jsonb, 'codes: archived events stay hidden';
+end $$;
+reset role;
+update public.events set state = 'active', checkin_open = true where id = pg_temp.k_event();
+
+-- The log.
+create temp table k_seen as select coalesce(max(id), 0) as id from private.audit_log;
+grant select, update on k_seen to authenticated;
+-- The actions since the last look, oldest first.
+create function pg_temp.k_new() returns text[] language plpgsql security definer as $$
+declare v text[];
+begin
+  select coalesce(array_agg(l.action order by l.id), '{}') into v from private.audit_log l where l.id > (select id from k_seen);
+  update k_seen set id = (select coalesce(max(l.id), 0) from private.audit_log l);
+  return v;
+end $$;
+select pg_temp.k_as(1);
+set local role authenticated;
+do $$ begin
+  perform public.set_officer(pg_temp.k_user(3), true);
+  perform public.set_officer(pg_temp.k_user(3), true);
+  assert pg_temp.k_new() = array['officer_added'], 'log: made an officer, once';
+  perform public.set_officer(pg_temp.k_user(3), false);
+  assert pg_temp.k_new() = array['officer_removed'], 'log: no longer an officer';
+  assert public.owner_add_attendance(pg_temp.k_event(), pg_temp.k_user(5)) = 'added'
+     and public.owner_add_attendance(pg_temp.k_event(), pg_temp.k_user(5)) = 'already_attended', 'log: adds by hand';
+  assert pg_temp.k_new() = array['manual_entry_added'], 'log: attendance added by hand, once';
+end $$;
+reset role;
+select pg_temp.k_as(2);
+set local role authenticated;
+do $$ declare e uuid := pg_temp.k_event(); begin
+  perform public.set_event_presence(e, pg_temp.k_user(3), 'left');
+  perform public.set_event_presence(e, pg_temp.k_user(3), 'left');
+  perform public.set_event_presence(e, pg_temp.k_user(3), 'here');
+  perform public.set_event_presence(e, pg_temp.k_user(3), null);
+  assert pg_temp.k_new() = array['marked_left', 'marked_here', 'mark_cleared'], 'log: officers'' marks, only real changes';
+  perform public.start_roll_call(e);
+  perform public.end_roll_call(e);
+end $$;
+reset role;
+-- Everyone checked in before it started.
+update public.attendance set checked_in_at = now() - interval '10 minutes' where event_id = pg_temp.k_event();
+set local role authenticated;
+do $$ declare e uuid := pg_temp.k_event(); begin
+  assert pg_temp.k_new() = '{}', 'log: a roll call by itself isn''t logged';
+  assert public.mark_no_answer_left(e) = 3 and public.mark_no_answer_left(e) = 0, 'log: three never answered';
+  assert pg_temp.k_new() = array['no_answers_marked_left'], 'log: marking them all is one row';
+  perform public.log_export('members');
+  perform public.log_export('backup');
+  perform public.log_export('attendance', e);
+  assert pg_temp.k_new() = array['members_exported', 'backup_exported', 'attendance_exported'], 'log: exports';
+  assert pg_temp.k_err('select public.log_export(''everything'')') = '22023'
+     and pg_temp.k_err('select public.log_export(''attendance'')') = '22023', 'log: only known exports';
+  assert pg_temp.k_err('select * from public.owner_audit_log()') = '42501', 'log: officers can''t read it';
+  assert pg_temp.k_err('select private.log_action(''members_exported'')') = '42501', 'log: nobody writes to it directly';
+end $$;
+reset role;
+select pg_temp.k_as(4);
+set local role authenticated;
+do $$ begin
+  perform public.set_my_presence(pg_temp.k_event(), true);
+  assert pg_temp.k_new() = '{}', 'log: members marking themselves isn''t logged';
+  assert pg_temp.k_err('select public.log_export(''members'')') = '42501', 'log: members can''t export';
+end $$;
+reset role;
+select pg_temp.k_as(1);
+set local role authenticated;
+do $$ declare r record; begin
+  perform public.owner_delete_account(pg_temp.k_user(5));
+  assert pg_temp.k_new() = array['account_deleted'], 'log: a deleted account is one row';
+  select * into r from public.owner_audit_log(null, null, 1);
+  assert r.action = 'account_deleted' and r.actor = 'K User 1' and r.member = 'K User 5' and r.uniqname = 'kuser5' and r.event_id is null, 'log: who and whom';
+  select * into r from public.owner_audit_log(pg_temp.k_event()) where action = 'no_answers_marked_left';
+  assert r.actor = 'K User 2' and r.event_title = 'Code night' and r.members = array['K User 3 (kuser3)', 'K User 4 (kuser4)', 'K User 5 (kuser5)'], 'log: everyone who was marked';
+  assert (select count(*) from public.owner_audit_log(pg_temp.k_event())) = 6, 'log: one event''s rows';
+  assert not exists (select 1 from public.owner_audit_log(null, r.id) x where x.id >= r.id), 'log: older pages';
+  assert (select count(*) from public.owner_event_audit_log(pg_temp.k_event())) = 0, 'log: the older reader still gives only removals';
 end $$;
 reset role;
 

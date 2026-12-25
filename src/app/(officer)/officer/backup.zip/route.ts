@@ -2,6 +2,7 @@ import { getProfile } from "@/lib/auth";
 import { toCsv } from "@/lib/csv";
 import { createClient } from "@/lib/supabase/server";
 import { makeZip } from "@/lib/zip";
+import { exportNotLogged, logExport } from "../data";
 
 /**
  * Officers: a full backup as a .zip of CSVs (members, events, attendance,
@@ -167,6 +168,7 @@ export async function GET() {
   // BOM so Excel reads the CSVs as UTF-8 (same as the other exports).
   const zip = makeZip(files.map((f) => (f.name.endsWith(".csv") ? { ...f, data: `﻿${f.data}` } : f)), now);
 
+  if (!(await logExport("backup"))) return exportNotLogged();
   return new Response(zip as BodyInit, {
     headers: {
       "Content-Type": "application/zip",

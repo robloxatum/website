@@ -1,8 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isCacheFunctionReference } from "@/lib/server-reference";
+import { formNamesCacheFunction, isCacheFunctionReference } from "@/lib/server-reference";
 import { authCookieOptions } from "@/lib/supabase/cookie-options";
 import { supabaseKey, supabaseUrl } from "@/lib/supabase/env";
+
+const refuse = (status: number) => new NextResponse(null, { status, headers: { "Cache-Control": "no-store" } });
 
 /**
  * Refreshes the Supabase session cookie on each request so Server Components
@@ -15,7 +17,17 @@ export async function proxy(request: NextRequest) {
   // names it (see lib/server-reference.ts). The app's own forms and buttons
   // only send real action IDs, so this changes nothing for them.
   if (isCacheFunctionReference(request.headers.get("next-action"))) {
-    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+    return refuse(404);
+  }
+  // Without that header, Next looks for the action in a multipart form's fields.
+  if (request.method === "POST" && !request.headers.has("next-action") && /^multipart\/form-data/i.test(request.headers.get("content-type") ?? "")) {
+    let form: FormData;
+    try {
+      form = await request.clone().formData();
+    } catch {
+      return refuse(400); // not a readable form
+    }
+    if (formNamesCacheFunction(form)) return refuse(404);
   }
 
   let response = NextResponse.next({ request });
@@ -53,5 +65,7 @@ export const config = {
     // Every request that names a Server Action, on ANY path (a page path like
     // /events/x.png would otherwise skip the line above), so the check runs.
     { source: "/:path*", has: [{ type: "header", key: "next-action" }] },
+    // The same for forms sent without JavaScript, which name it in their fields.
+    { source: "/:path*", has: [{ type: "header", key: "content-type", value: "multipart/form-data.*" }] },
   ],
 };

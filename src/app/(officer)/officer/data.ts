@@ -55,21 +55,41 @@ export async function getAttendees(eventId: string) {
 export type AuditRow = {
   id: number;
   at: string;
-  action: "checkin_removed" | "manual_entry_removed" | "raffle_win_skipped";
+  action:
+    | "checkin_removed" | "manual_entry_removed" | "manual_entry_added" | "raffle_win_skipped"
+    | "officer_added" | "officer_removed" | "account_deleted"
+    | "members_exported" | "attendance_exported" | "backup_exported"
+    | "marked_here" | "marked_left" | "mark_cleared" | "no_answers_marked_left";
   actor: string | null;
   member: string | null;
   uniqname: string | null;
   reason: string | null;
   wheel: string | null;
+  event_id: string | null;
+  event_title: string | null;
+  /** Everyone an action was about, when it was more than one ("Name (uniqname)"). */
+  members: string[] | null;
 };
 
-/** The event's removals, newest first. Owner only (owner_event_audit_log() refuses anyone else). */
-export async function getEventAuditLog(eventId: string): Promise<AuditRow[]> {
+export const AUDIT_PAGE = 100;
+
+/** One event's log, or everything (null), newest first. Owner only (owner_audit_log() refuses anyone else). */
+export async function getAuditLog(eventId: string | null, before: number | null = null): Promise<AuditRow[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("owner_event_audit_log", { p_event_id: eventId });
-  if (error) console.error("Failed to load the removal log", error.message);
+  const { data, error } = await supabase.rpc("owner_audit_log", { p_event_id: eventId, p_before: before, p_limit: AUDIT_PAGE });
+  if (error) console.error("Failed to load the activity log", error.message);
   return (data ?? []) as AuditRow[];
 }
+
+/** Records an export before it's sent. False: it wasn't recorded, so don't send it. */
+export async function logExport(kind: "members" | "attendance" | "backup", eventId: string | null = null): Promise<boolean> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("log_export", { p_kind: kind, p_event_id: eventId });
+  if (error) console.error("Couldn't record an export", error.message);
+  return !error;
+}
+
+export const exportNotLogged = () => new Response("Couldn't make the export. Please try again.", { status: 500, headers: { "Cache-Control": "no-store" } });
 
 /** Totals for the dashboard summary cards (officer RLS: officers can count all rows). */
 export async function getOfficerTotals() {

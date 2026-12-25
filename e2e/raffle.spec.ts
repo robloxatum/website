@@ -84,6 +84,7 @@ test("officer runs a raffle: spin, reveal the full name, not here → draw again
   // From here, reduced motion: the winner shows at once, no spinning.
   await page.emulateMedia({ reducedMotion: "reduce" });
 
+  await expect(page.getByTestId("skip-count")).toHaveText("0 skipped");
   // Not here: skipped (not a win), and someone else is drawn straight away.
   await page.getByRole("button", { name: "Not here? Draw again" }).click();
   await expect(winner).not.toHaveText(short[first]);
@@ -95,6 +96,7 @@ test("officer runs a raffle: spin, reveal the full name, not here → draw again
     { winner_user_id: first, status: "skipped", drawn_by: officer.id },
     { winner_user_id: second, status: "won", drawn_by: officer.id },
   ]);
+  await expect(page.getByTestId("skip-count")).toHaveText("1 skipped");
   // The skipped member is off this wheel: one left (the third member).
   await expect(page.getByTestId("entrant-count")).toHaveText("1");
   await expect(wheel).not.toContainText(short[first]);

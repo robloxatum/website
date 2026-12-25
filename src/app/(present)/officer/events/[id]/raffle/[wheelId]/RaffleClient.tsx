@@ -9,6 +9,7 @@ import {
   epicWheelTo,
   pickEpicEnding,
   sliceAtPointer,
+  countSkips,
   unshownDraw,
   wheelBlur,
   wheelColorIndex,
@@ -60,6 +61,7 @@ export function RaffleClient({
   eventTitle,
   initialEntrants,
   initialUnshown,
+  initialSkips,
 }: {
   eventId: string;
   wheelId: string;
@@ -68,6 +70,8 @@ export function RaffleClient({
   initialEntrants: Entrant[];
   /** A draw that was saved but never shown (its reply got lost). */
   initialUnshown: string | null;
+  /** Draws on this wheel skipped as "not here". */
+  initialSkips: number;
 }) {
   const reduced = useReducedMotion();
   const [entrants, setEntrants] = useState(initialEntrants);
@@ -75,6 +79,7 @@ export function RaffleClient({
   // Who was on the wheel for the current draw (what's drawn while not idle).
   const [pool, setPool] = useState<Entrant[]>([]);
   const [draw, setDraw] = useState<DrawResult | null>(null);
+  const [skips, setSkips] = useState(initialSkips);
   const [unshown, setUnshown] = useState(initialUnshown);
   // The current draw, and the last one that was on the screen.
   const drawId = useRef<string | null>(null);
@@ -108,9 +113,14 @@ export function RaffleClient({
 
   const refreshEntrants = useCallback(async () => {
     const supabase = createClient();
-    const [{ data }, saved] = await Promise.all([supabase.rpc("raffle_entrants", { p_wheel_id: wheelId }), unshownDraw(supabase, wheelId)]);
+    const [{ data }, saved, skipped] = await Promise.all([
+      supabase.rpc("raffle_entrants", { p_wheel_id: wheelId }),
+      unshownDraw(supabase, wheelId),
+      countSkips(supabase, wheelId),
+    ]);
     if (Array.isArray(data)) setEntrants(data as Entrant[]);
     if (!saved.error) setUnshown(saved.data?.id ?? null);
+    if (!skipped.error) setSkips(skipped.count ?? 0);
   }, [wheelId]);
 
   // New check-ins show up on the wheel while it's not spinning.
@@ -337,6 +347,11 @@ export function RaffleClient({
             <span className="inline-flex items-center gap-1.5 font-semibold text-fg">
               <Users aria-hidden="true" className="size-4 text-maize sm:size-6" />
               <span data-testid="entrant-count">{entrants.length}</span> in the draw
+            </span>
+            {/* So the room can see how often a winner was passed over. */}
+            <span className="inline-flex items-center gap-1.5 font-semibold text-fg" data-testid="skip-count">
+              <UserX aria-hidden="true" className="size-4 text-maize sm:size-6" />
+              {skips} skipped
             </span>
           </p>
         </div>

@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { OfficersOnly } from "@/components/OfficersOnly";
 import { getOfficer } from "@/lib/auth";
 import { isUuid } from "@/lib/events";
-import { unshownDraw, type Entrant } from "@/lib/raffle";
+import { countSkips, unshownDraw, type Entrant } from "@/lib/raffle";
 import { createClient } from "@/lib/supabase/server";
 import { RaffleClient } from "./RaffleClient";
 
@@ -30,7 +30,7 @@ async function Raffle({ params }: { params: PageProps<"/officer/events/[id]/raff
   if (!isUuid(id) || !isUuid(wheelId)) notFound();
 
   const supabase = await createClient();
-  const [{ data: wheel }, { data: entrants }, { data: unshown }] = await Promise.all([
+  const [{ data: wheel }, { data: entrants }, { data: unshown }, { count: skips }] = await Promise.all([
     supabase
       .from("raffle_wheels")
       .select("id, name, event_id, events(title)")
@@ -39,6 +39,7 @@ async function Raffle({ params }: { params: PageProps<"/officer/events/[id]/raff
       .maybeSingle<{ id: string; name: string; event_id: string; events: { title: string } | null }>(),
     supabase.rpc("raffle_entrants", { p_wheel_id: wheelId }),
     unshownDraw(supabase, wheelId),
+    countSkips(supabase, wheelId),
   ]);
   if (!wheel) notFound();
 
@@ -48,6 +49,7 @@ async function Raffle({ params }: { params: PageProps<"/officer/events/[id]/raff
       wheelId={wheel.id}
       wheelName={wheel.name}
       eventTitle={wheel.events?.title ?? ""}
+      initialSkips={skips ?? 0}
       initialUnshown={unshown?.id ?? null}
       initialEntrants={Array.isArray(entrants) ? (entrants as Entrant[]) : []}
     />
