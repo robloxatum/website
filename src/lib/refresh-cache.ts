@@ -2,7 +2,7 @@ import "server-only";
 import { revalidatePath, revalidateTag, updateTag } from "next/cache";
 import { after } from "next/server";
 
-/** Longer than a page takes to refresh, so any that began before the save has finished. */
+/** Longer than a page's database reads can take (lib/supabase/public.ts), so any refresh that began before the save has finished. */
 const SETTLE_MS = 5000;
 
 /**

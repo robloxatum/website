@@ -33,7 +33,11 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
 
 /** Phone tab bar for this visitor (Join vs Links, Check In vs Play; Check In yellow on event day). */
 async function MemberTabBar() {
-  const [nav, { upcoming }] = await Promise.all([getMemberNav(), getEventLists()]);
+  const [nav, { upcoming }] = await Promise.all([
+    getMemberNav(),
+    // Only colours the Check In tab: never worth losing the bar over.
+    getEventLists().catch(() => ({ upcoming: [] })),
+  ]);
   const checkInWindows = upcoming.map(({ starts_at, ends_at }) => ({ starts_at, ends_at }));
   return <MobileTabBar nav={nav} checkInWindows={checkInWindows} />;
 }

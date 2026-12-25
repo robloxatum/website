@@ -1,6 +1,7 @@
 // A saved change shows on every public page, even when those pages were already
 // being refreshed, with the old list in hand, at that very moment
-// (src/lib/refresh-cache.ts). The ordinary case is in events.spec.ts.
+// (src/lib/refresh-cache.ts). The ordinary case is in events.spec.ts. And if the
+// database stops answering, the last good lists stay up (src/lib/last-good.ts).
 import { spawnSync } from "node:child_process";
 import type { Page } from "@playwright/test";
 import { admin, createEvent, SEEDED } from "./support/db";
@@ -64,11 +65,11 @@ test("saves made while the public pages are being refreshed still show", async (
   const read = async (path: string) => (await request.get(path)).text();
   try {
     // An earlier save makes the pages out of date; visitors start refreshing them…
-    slowDown(4);
+    slowDown(1.8); // under the 2 seconds a read gets
     await first.getByRole("button", { name: "Cancel event" }).click();
-    await first.waitForTimeout(500);
+    await first.waitForTimeout(300);
     const refreshes = ["/events", "/", "/join"].map(read);
-    await first.waitForTimeout(500);
+    await first.waitForTimeout(300);
     fullSpeed(); // (the ones under way stay slow)
 
     // …and officers save while that's happening.
@@ -110,5 +111,57 @@ test("saves made while the public pages are being refreshed still show", async (
     await context.close();
     await admin.from("events").delete().like("title", `Cache % ${run}`);
     await admin.from("events").delete().eq("id", other.id);
+  }
+});
+
+/** The local database's API, which every read goes through. Signing in is separate. */
+const databaseApi = (command: "stop" | "start") => {
+  const r = spawnSync("docker", [command, ...(command === "stop" ? ["-t", "1"] : []), "supabase_rest_website"], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(r.stderr);
+};
+
+// Always back up, and answering, before the next test (even if this one is cut short).
+test.afterEach(async () => {
+  databaseApi("start");
+  await expect.poll(async () => (await admin.from("events").select("id").limit(1)).error, { timeout: 30_000 }).toBeNull();
+  await admin.from("events").delete().like("title", "Outage %");
+});
+
+test("the database goes down just after a save: the public pages keep the last good lists", async ({ page, browser, request }) => {
+  test.skip(test.info().project.name !== "desktop", "server caching: once is enough");
+  const title = `Outage ${Date.now().toString(36)}`;
+  const event = await createEvent({ title, startMin: -47 * HOUR, endMin: 3 * HOUR, location: "Old Room" });
+  await admin.from("announcements").delete().not("id", "is", null);
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=details`);
+  const visitor = await browser.newPage();
+  const paths = ["/events", "/", "/join", `/events/${event.id}`];
+  try {
+    await page.getByLabel("Location").fill("New Room");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    for (const path of paths) await expect.poll(async () => (await request.get(path)).text()).toContain("New Room");
+
+    await page.goto("about:blank"); // the officer page keeps asking the database
+
+    // The save's second refresh, about 5 seconds after it, now finds no database.
+    databaseApi("stop");
+    const answers = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/events?select=id&limit=1`, {
+      headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY! },
+      signal: AbortSignal.timeout(1000),
+    }).then((r) => r.ok, () => false);
+    expect(answers).toBe(false);
+    await visitor.waitForTimeout(7000);
+    for (let visit = 1; visit <= 2; visit++) {
+      for (const path of paths) {
+        const res = await visitor.goto(path);
+        expect(res?.status(), path).toBe(200);
+        await expect(visitor.locator("main").getByText(title).first(), `${path}, visit ${visit}`).toBeVisible({ timeout: 5000 });
+        await expect(visitor.locator("main").getByText("New Room").first(), `${path}, visit ${visit}`).toBeVisible({ timeout: 5000 });
+      }
+      // Officer-edited content too.
+      await visitor.goto("/links");
+      await expect(visitor.locator("main a[href*='discord']").first()).toBeVisible({ timeout: 5000 });
+    }
+  } finally {
+    await visitor.close();
   }
 });

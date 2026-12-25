@@ -1,6 +1,8 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { withCovers } from "./event-covers";
+import { rows } from "./last-good";
+import { publicRead } from "./public-read";
 import { createPublicClient } from "./supabase/public";
 import type { EventStatus, ListedEvent, PublicEvent } from "./types";
 
@@ -23,13 +25,9 @@ export function eventStatus(e: Pick<PublicEvent, "starts_at" | "ends_at" | "stat
  * MIN_PUBLIC_COUNT so small events don't look empty.
  */
 async function getPastEventCounts(): Promise<Map<string, number>> {
-  const { data, error } = await createPublicClient().rpc("public_past_event_counts");
-  if (error) {
-    console.error("Failed to load past event counts", error.message);
-    return new Map();
-  }
+  const counts = rows<{ event_id: string; attendance: number }[]>(await createPublicClient().rpc("public_past_event_counts"));
   return new Map(
-    ((data ?? []) as { event_id: string; attendance: number }[])
+    counts
       .filter((r) => r.attendance >= MIN_PUBLIC_COUNT)
       .map((r) => [r.event_id, r.attendance]),
   );
@@ -38,25 +36,25 @@ async function getPastEventCounts(): Promise<Map<string, number>> {
 /**
  * All public events (archived ones aren't; RLS): upcoming (includes live: not
  * yet ended), cancelled ones that would still be ahead, and past (newest
- * first). Cached; officers' edits refresh it.
+ * first). Cached; officers' edits refresh it. If the database doesn't answer,
+ * the last good list stays up, never an empty one (lib/last-good.ts).
  */
 export async function getEventLists(): Promise<{ upcoming: ListedEvent[]; cancelled: ListedEvent[]; past: ListedEvent[] }> {
   "use cache";
   cacheTag("events");
-  cacheLife("minutes");
-
-  const [{ data, error }, counts] = await Promise.all([
-    createPublicClient().from("events").select(PUBLIC_COLUMNS).order("starts_at", { ascending: true }).limit(500),
-    getPastEventCounts(),
-  ]);
-
-  if (error) {
-    console.error("Failed to load events", error.message);
-    return { upcoming: [], cancelled: [], past: [] };
-  }
+  const { list, counts } = await publicRead(
+    "events",
+    async () => {
+      const [events, counts] = await Promise.all([
+        createPublicClient().from("events").select(PUBLIC_COLUMNS).order("starts_at", { ascending: true }).limit(500),
+        getPastEventCounts(),
+      ]);
+      return { list: rows<PublicEvent[]>(events), counts };
+    },
+  );
 
   const now = Date.now();
-  const events = ((data ?? []) as PublicEvent[]).map((e) => {
+  const events = list.map((e) => {
     const status = eventStatus(e, now);
     return { ...e, status, attendance: status === "completed" ? (counts.get(e.id) ?? null) : null };
   });
@@ -72,16 +70,14 @@ export async function getEventLists(): Promise<{ upcoming: ListedEvent[]; cancel
 export async function getPublicEvent(id: string): Promise<PublicEvent | null> {
   "use cache";
   cacheTag("events");
-  cacheLife("minutes");
-
-  if (!UUID.test(id)) return null;
-  const { data, error } = await createPublicClient()
-    .from("events")
-    .select(PUBLIC_COLUMNS)
-    .eq("id", id)
-    .maybeSingle<PublicEvent>();
-  if (error) console.error("Failed to load event", error.message);
-  return data ?? null;
+  if (!UUID.test(id)) {
+    cacheLife("minutes");
+    return null;
+  }
+  return publicRead(
+    `event ${id.toLowerCase()}`,
+    async () => rows<PublicEvent | null>(await createPublicClient().from("events").select(PUBLIC_COLUMNS).eq("id", id).maybeSingle()),
+  );
 }
 
 export function isUuid(id: string) {

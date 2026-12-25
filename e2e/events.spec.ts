@@ -55,7 +55,8 @@ test("create → edit location → delete: public page and lists follow immediat
   await listShows(page, "/events", () => expect(page.getByText(title).first()).toBeVisible({ timeout: 1000 }));
 
   // Edit the location: the very next visit shows it.
-  await officer.getByLabel("Location").fill("Room Beta 200");
+  // (The visible box: Next keeps the "new event" form it came from, hidden, in the page.)
+  await officer.getByLabel("Location").filter({ visible: true }).fill("Room Beta 200");
   // Wait for the save itself (the URL already ends in ?saved=1 from creating it).
   await Promise.all([
     officer.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/officer/events/${id}`)),

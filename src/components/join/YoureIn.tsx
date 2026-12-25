@@ -13,7 +13,11 @@ import type { Profile } from "@/lib/types";
  * after signing up (/join/done) and to members who open /join again.
  */
 export async function YoureIn({ profile }: { profile: Profile }) {
-  const [{ upcoming }, links] = await Promise.all([getEventLists(), getCommunityLinks()]);
+  const [{ upcoming }, links] = await Promise.all([
+    // Extras: without them it still says you're in.
+    getEventLists().catch(() => ({ upcoming: [] })),
+    getCommunityLinks().catch(() => []),
+  ]);
 
   return (
     <div className="text-center">
