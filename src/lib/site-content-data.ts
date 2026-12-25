@@ -1,13 +1,15 @@
 import "server-only";
-import { cacheLife, cacheTag } from "next/cache";
+import { cacheTag } from "next/cache";
+import { rows } from "./last-good";
+import { publicRead } from "./public-read";
 import type { CommunityLink, FaqItem, FeaturedPanelContent, Milestone, WhatWeDoItem } from "./site-content";
 import { createPublicClient } from "./supabase/public";
 
 /**
  * Officer-editable content for the public pages (anon reads; RLS hides hidden
  * links). Cached, and refreshed right away when an officer saves on
- * /officer/content (cache tag "site-content"). On an error the section is
- * left out rather than failing the page.
+ * /officer/content (cache tag "site-content"). If the database doesn't answer,
+ * the last good content stays up (lib/last-good.ts).
  */
 export const SITE_CONTENT_TAG = "site-content";
 
@@ -15,57 +17,52 @@ export const SITE_CONTENT_TAG = "site-content";
 export async function getCommunityLinks(): Promise<CommunityLink[]> {
   "use cache";
   cacheTag(SITE_CONTENT_TAG);
-  cacheLife("minutes");
-  const { data, error } = await createPublicClient()
-    .from("community_links")
-    .select("label, url, blurb, visible")
-    .eq("visible", true)
-    .order("position");
-  if (error) console.error("Failed to load community links", error.message);
-  return (data ?? []) as CommunityLink[];
+  return publicRead(
+    "community links",
+    async () => rows<CommunityLink[]>(await createPublicClient().from("community_links").select("label, url, blurb, visible").eq("visible", true).order("position")),
+  );
 }
 
 export async function getJoinContent(): Promise<{ faq: FaqItem[]; whatWeDo: WhatWeDoItem[] }> {
   "use cache";
   cacheTag(SITE_CONTENT_TAG);
-  cacheLife("minutes");
-  const supabase = createPublicClient();
-  const [faq, what] = await Promise.all([
-    supabase.from("join_faq").select("question, answer").order("position"),
-    supabase.from("join_what_we_do").select("key, title, body").order("position"),
-  ]);
-  if (faq.error) console.error("Failed to load the FAQ", faq.error.message);
-  if (what.error) console.error("Failed to load what we do", what.error.message);
-  return { faq: (faq.data ?? []) as FaqItem[], whatWeDo: (what.data ?? []) as WhatWeDoItem[] };
+  return publicRead(
+    "join content",
+    async () => {
+      const supabase = createPublicClient();
+      const [faq, what] = await Promise.all([
+        supabase.from("join_faq").select("question, answer").order("position"),
+        supabase.from("join_what_we_do").select("key, title, body").order("position"),
+      ]);
+      return { faq: rows<FaqItem[]>(faq), whatWeDo: rows<WhatWeDoItem[]>(what) };
+    },
+  );
 }
 
 /** The home page Featured panel, or null when it's switched off. */
 export async function getFeaturedPanel(): Promise<FeaturedPanelContent | null> {
   "use cache";
   cacheTag(SITE_CONTENT_TAG);
-  cacheLife("minutes");
-  const { data, error } = await createPublicClient()
-    .from("featured_panel")
-    .select("enabled, title, body, link_text, link_href")
-    .maybeSingle<FeaturedPanelContent>();
-  if (error) console.error("Failed to load the featured panel", error.message);
-  return data?.enabled ? data : null;
+  const panel = await publicRead(
+    "featured panel",
+    async () => rows<FeaturedPanelContent | null>(await createPublicClient().from("featured_panel").select("enabled, title, body, link_text, link_href").maybeSingle()),
+  );
+  return panel?.enabled ? panel : null;
 }
 
-
-/** The About page: story, timeline and the shown people, in order. Null story if it failed to load. */
+/** The About page: story, timeline and the shown people, in order. Null story if there is none. */
 export async function getAboutContent(): Promise<{ story: string | null; timeline: Milestone[] }> {
   "use cache";
   cacheTag(SITE_CONTENT_TAG);
-  cacheLife("minutes");
-  const supabase = createPublicClient();
-  const [story, timeline] = await Promise.all([
-    supabase.from("about_story").select("body").maybeSingle<{ body: string }>(),
-    supabase.from("about_timeline").select("date_label, title, body").order("position"),
-  ]);
-  for (const r of [story, timeline]) if (r.error) console.error("Failed to load the About page", r.error.message);
-  return {
-    story: story.data?.body ?? null,
-    timeline: (timeline.data ?? []) as Milestone[],
-  };
+  return publicRead(
+    "About page",
+    async () => {
+      const supabase = createPublicClient();
+      const [story, timeline] = await Promise.all([
+        supabase.from("about_story").select("body").maybeSingle(),
+        supabase.from("about_timeline").select("date_label, title, body").order("position"),
+      ]);
+      return { story: rows<{ body: string } | null>(story)?.body ?? null, timeline: rows<Milestone[]>(timeline) };
+    },
+  );
 }

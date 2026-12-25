@@ -1,6 +1,7 @@
 "use server";
 
-import { refresh, revalidatePath, updateTag } from "next/cache";
+import { refresh } from "next/cache";
+import { refreshPublicPages } from "@/lib/refresh-cache";
 import { headers } from "next/headers";
 import { after } from "next/server";
 import { redirect } from "next/navigation";
@@ -138,9 +139,8 @@ export async function saveEvent(_prev: EventFormState, formData: FormData): Prom
   if (old?.flyer_path && flyer.values && old.flyer_path !== flyer.path) await removeObject(supabase, old.flyer_path);
   if (old?.cover_path && cover.values && old.cover_path !== cover.path) await removeObject(supabase, old.cover_path);
 
-  updateTag("events");
-  // Also the event's own cached page, so its next visitor sees the change.
-  revalidatePath(`/events/${eventId}`);
+  // The lists, and the event's own cached page.
+  refreshPublicPages("events", `/events/${eventId}`);
   redirect(`/officer/events/${eventId}?saved=1`);
 }
 
@@ -161,8 +161,7 @@ export async function deleteEvent(eventId: string): Promise<{ error?: string }> 
   }
   if (data?.flyer_path) await removeObject(supabase, data.flyer_path);
   if (data?.cover_path) await removeObject(supabase, data.cover_path);
-  updateTag("events");
-  revalidatePath(`/events/${eventId}`);
+  refreshPublicPages("events", `/events/${eventId}`);
   redirect("/officer");
 }
 
@@ -173,8 +172,7 @@ export async function setEventState(eventId: string, state: EventState): Promise
   const supabase = await createClient();
   const { data, error } = await supabase.from("events").update({ state }).eq("id", eventId).select("id");
   if (error || !data?.length) return { error: "Couldn't change the event. Please try again." };
-  updateTag("events");
-  revalidatePath(`/events/${eventId}`);
+  refreshPublicPages("events", `/events/${eventId}`);
   refresh();
   return {};
 }
@@ -224,8 +222,7 @@ export async function extendEvent(eventId: string, endsAt: string): Promise<{ fl
     const { data: now } = await supabase.from("events").select(CHECKIN_FLAGS).eq("id", eventId).maybeSingle<CheckinFlags>();
     return { flags: now ?? undefined, error: "The end time was already changed. Check it before extending again." };
   }
-  updateTag("events");
-  revalidatePath(`/events/${eventId}`);
+  refreshPublicPages("events", `/events/${eventId}`);
   refresh();
   return { flags: data };
 }
@@ -503,7 +500,7 @@ export async function saveAnnouncement(_prev: AnnouncementFormState, formData: F
   if (formData.get("intent") === "clear") {
     const { error } = await supabase.from("announcements").delete().not("id", "is", null);
     if (error) return { error: "Couldn't clear the announcement. Please try again." };
-    updateTag("announcement");
+    refreshPublicPages("announcement");
     return { cleared: true };
   }
 
@@ -532,7 +529,7 @@ export async function saveAnnouncement(_prev: AnnouncementFormState, formData: F
   if (replaceError) return { error: "Couldn't publish the announcement. The current one is still up. Please try again." };
   const { error } = replaced.length ? { error: null } : await supabase.from("announcements").insert(values);
   if (error) return { error: "Couldn't publish the announcement. Please try again." };
-  updateTag("announcement");
+  refreshPublicPages("announcement");
   return { published: true };
 }
 

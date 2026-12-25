@@ -1,6 +1,8 @@
 import "server-only";
-import { cacheLife, cacheTag } from "next/cache";
+import { cacheTag } from "next/cache";
 import type { Announcement } from "./announcement";
+import { rows } from "./last-good";
+import { publicRead } from "./public-read";
 import { createPublicClient } from "./supabase/public";
 
 const COLUMNS = "id, message, link, style, hide_after";
@@ -14,11 +16,8 @@ const COLUMNS = "id, message, link, style, hide_after";
 export async function getActiveAnnouncement(): Promise<Announcement | null> {
   "use cache";
   cacheTag("announcement");
-  cacheLife("minutes");
-  const { data, error } = await createPublicClient()
-    .from("announcements")
-    .select(COLUMNS)
-    .maybeSingle<Announcement>();
-  if (error) console.error("Failed to load announcement", error.message);
-  return data ?? null;
+  return publicRead(
+    "announcement",
+    async () => rows<Announcement | null>(await createPublicClient().from("announcements").select(COLUMNS).maybeSingle()),
+  );
 }

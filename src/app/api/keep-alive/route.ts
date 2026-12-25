@@ -13,7 +13,7 @@ export async function GET(request: Request) {
     return Response.json({ ok: false }, { status: 401, headers: { "Cache-Control": "no-store" } });
   }
 
-  const { error } = await createPublicClient().from("events").select("id").limit(1);
+  const { error } = await createPublicClient({ patient: true }).from("events").select("id").limit(1);
   if (error) {
     console.error("Keep-alive query failed", error.message);
     return Response.json({ ok: false }, { status: 503, headers: { "Cache-Control": "no-store" } });

@@ -20,6 +20,18 @@ async function publicLocation(page: Page, id: string) {
   return page.locator("dl").first().innerText();
 }
 
+/**
+ * What a list shows, reloading for a few seconds: a page that was already being
+ * refreshed when an officer saved is replaced about 5 seconds later
+ * (lib/refresh-cache.ts, events-cache.spec.ts).
+ */
+async function listShows(page: Page, path: string, check: () => Promise<void>) {
+  await expect(async () => {
+    await page.goto(path);
+    await check();
+  }).toPass({ timeout: 12_000 });
+}
+
 test("create → edit location → delete: public page and lists follow immediately", async ({ page, browser, pageErrors }) => {
   const title = `E2E Workshop ${randomUUID().slice(0, 6)}`;
   const start = new Date(Date.now() + 2 * 24 * 3600_000);
@@ -40,11 +52,11 @@ test("create → edit location → delete: public page and lists follow immediat
   expect(await publicLocation(page, id)).toContain("Room Alpha 100");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
   // (Home shows only the next three events, the same cached list as /events.)
-  await page.goto("/events");
-  await expect(page.getByText(title).first()).toBeVisible();
+  await listShows(page, "/events", () => expect(page.getByText(title).first()).toBeVisible({ timeout: 1000 }));
 
   // Edit the location: the very next visit shows it.
-  await officer.getByLabel("Location").fill("Room Beta 200");
+  // (The visible box: Next keeps the "new event" form it came from, hidden, in the page.)
+  await officer.getByLabel("Location").filter({ visible: true }).fill("Room Beta 200");
   // Wait for the save itself (the URL already ends in ?saved=1 from creating it).
   await Promise.all([
     officer.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/officer/events/${id}`)),
@@ -53,8 +65,7 @@ test("create → edit location → delete: public page and lists follow immediat
   const after = await publicLocation(page, id);
   expect(after).toContain("Room Beta 200");
   expect(after).not.toContain("Room Alpha 100");
-  await page.goto("/events");
-  await expect(page.locator("main")).toContainText("Room Beta 200");
+  await listShows(page, "/events", () => expect(page.locator("main")).toContainText("Room Beta 200", { timeout: 1000 }));
 
   // Delete: gone from the page and the lists.
   officer.once("dialog", (d) => d.accept());
@@ -68,10 +79,7 @@ test("create → edit location → delete: public page and lists follow immediat
   await page.waitForLoadState("networkidle");
   const n = pageErrors.length;
   pageErrors.splice(0, n, ...pageErrors.slice(0, n).filter((e) => !/React error #419/.test(e)));
-  await page.goto("/events");
-  await expect(page.getByText(title)).toHaveCount(0);
-  await page.goto("/");
-  await expect(page.getByText(title)).toHaveCount(0);
+  for (const path of ["/events", "/"]) await listShows(page, path, () => expect(page.getByText(title)).toHaveCount(0, { timeout: 1000 }));
   await officer.close();
 });
 
