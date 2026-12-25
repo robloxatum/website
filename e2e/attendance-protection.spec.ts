@@ -3,7 +3,7 @@
 import { admin, attendanceCount, checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname } from "./support/db";
 import { expect, expectAccessible, expectLayoutOk, signIn, test } from "./support/fixtures";
 
-test("the owner removes a check-in with a reason, and it's in the removal log", async ({ page }) => {
+test("the owner removes a check-in with a reason, and it's in the activity log", async ({ page }) => {
   const kai = await createUser({ fullName: "Kai Kent" });
   const lee = await createUser({ fullName: "Lee Lane" });
   const ev = await createEvent({ open: true });
@@ -32,11 +32,11 @@ test("the owner removes a check-in with a reason, and it's in the removal log", 
   await expect(page.locator("#attendance-heading")).toBeFocused();
   expect(await attendanceCount(ev.id)).toBe(1);
 
-  await page.getByText("Removal log (1)").click();
+  await page.getByText("Activity log (1)").click();
   await expect(page.getByText(`Check-in removed: Kai Kent (${kai.uniqname})`)).toBeVisible();
   await expect(page.getByText("Reason: Shared the code, wasn't in the room")).toBeVisible();
-  await expectLayoutOk(page, "manage event with removal log");
-  await expectAccessible(page, "manage event with removal log");
+  await expectLayoutOk(page, "manage event with activity log");
+  await expectAccessible(page, "manage event with activity log");
 });
 
 test("an event with attendance can't be deleted: cancel, archive and restore instead", async ({ page, browser }) => {
@@ -48,7 +48,7 @@ test("an event with attendance can't be deleted: cancel, archive and restore ins
 
   await expect(page.getByText("This event can't be deleted, because it has attendance or raffle wins.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Delete event" })).toHaveCount(0);
-  await expect(page.getByText("Removal log")).toHaveCount(0); // owner only
+  await expect(page.getByText(/Activity log/)).toHaveCount(0); // owner only
   // The database refuses too, even with the secret key.
   const officer = await clientAs(await userByUniqname(SEEDED.officer));
   expect((await officer.from("events").delete().eq("id", ev.id)).error?.code).toBe("P0001");
@@ -113,7 +113,7 @@ test("who sees what: Remove and the log are the owner's; Delete only without att
     // Only Here and Left, which never touch attendance.
     await expect(lees.getByRole("button")).toHaveText(["Here", "Left"]);
     await expect(page.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
-    await expect(page.getByText(/Removal log/)).toHaveCount(0);
+    await expect(page.getByText(/Activity log/)).toHaveCount(0);
     await expect(page.getByText("Wasn't in the room")).toHaveCount(0);
     await page.goto(`/officer/events/${ev.id}?tab=details`);
     await expect(page.getByRole("button", { name: "Cancel event" })).toBeVisible();
@@ -123,7 +123,7 @@ test("who sees what: Remove and the log are the owner's; Delete only without att
     // The owner has both.
     await signIn(ownerPage, SEEDED.owner, `/officer/events/${ev.id}?tab=attendance`);
     await expect(ownerPage.getByRole("button", { name: "Remove Lee Lane" })).toBeVisible();
-    await expect(ownerPage.getByText("Removal log (1)")).toBeVisible();
+    await expect(ownerPage.getByText("Activity log (1)")).toBeVisible();
   } finally {
     await ownerPage.context().close();
   }

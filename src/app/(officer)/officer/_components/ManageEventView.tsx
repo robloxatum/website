@@ -16,11 +16,13 @@ import { officerName } from "@/lib/names";
 import { formatDate, formatDateTime, formatLongDate, formatTime, formatTimeRange, hasPassed, toClubInputValue } from "@/lib/time";
 import { deleteEvent, ownerRemoveAttendance, regenerateCode, setEventState } from "../actions";
 import { ActionButton } from "./ActionButton";
+import { ActivityLog } from "./ActivityLog";
 import { AddAttendee } from "./AddAttendee";
 import { EventConsole, LiveCapacity, LiveCheckinToggle } from "./EventConsole";
 import { EventForm } from "./EventForm";
 import type { AttendeeRow, AuditRow, EventPollRow, EventQuestionRow, RaffleWheelRow, RsvpRow } from "../data";
 import { GameServersControl } from "./GameServersControl";
+import { LiveCode } from "./LiveCode";
 import { LivePollsPanel } from "./LivePollsPanel";
 import { LiveQuestionsPanel } from "./LiveQuestionsPanel";
 import { RaffleSection } from "./RaffleSection";
@@ -106,7 +108,7 @@ export function ManageEventView({
                     <div className="flex flex-wrap items-end gap-6">
                       <div>
                         <p className="text-xs font-semibold tracking-wider text-fg-3 uppercase">Code</p>
-                        <p className="font-display text-5xl font-extrabold tracking-[0.2em] text-maize">{code ?? "—"}</p>
+                        <LiveCode eventId={event.id} initial={code} />
                       </div>
                       <div className="flex flex-wrap gap-3">
                         <ActionButton
@@ -119,6 +121,10 @@ export function ManageEventView({
                         </ActionButton>
                       </div>
                     </div>
+                    <p className="text-sm text-fg-2">
+                      While Present QR is open and check-in is on, the code changes every minute. Each old code works for 3
+                      more minutes.
+                    </p>
                     <LiveCapacity capacity={event.capacity} />
                     <div className="border-t border-line/50 pt-4">
                       {event.state === "active" ? (
@@ -281,7 +287,7 @@ export function ManageEventView({
                       </table>
                     </div>
                   )}
-                  {auditLog.length > 0 && <RemovalLog rows={auditLog} />}
+                  {auditLog.length > 0 && <ActivityLog rows={auditLog} />}
                 </section>
 
                 {/* RSVPs (officers only; never shown publicly) */}
@@ -432,33 +438,5 @@ function EventStateSection({ event, hasRecords }: { event: OfficerEvent; hasReco
         )}
       </div>
     </section>
-  );
-}
-
-const AUDIT_LABEL: Record<AuditRow["action"], string> = {
-  checkin_removed: "Check-in removed",
-  manual_entry_removed: "Manual entry removed",
-  raffle_win_skipped: "Raffle win skipped",
-};
-
-/** What was removed from this event, by whom and why (owner only). Nobody can edit it. */
-function RemovalLog({ rows }: { rows: AuditRow[] }) {
-  return (
-    <details className={`${card} mt-3 p-4`}>
-      <summary className="cursor-pointer font-semibold text-fg">Removal log ({rows.length})</summary>
-      <ul className="mt-3 space-y-3 text-sm text-fg-2">
-        {rows.map((r) => (
-          <li key={r.id} className="break-words">
-            <span className="font-semibold text-fg">
-              {AUDIT_LABEL[r.action]}: {r.member || r.uniqname} ({r.uniqname})
-            </span>
-            {r.wheel && ` · ${r.wheel}`}
-            <br />
-            {formatDateTime(r.at)} by {r.actor || "someone outside the site"}
-            {r.reason && <> · Reason: {r.reason}</>}
-          </li>
-        ))}
-      </ul>
-    </details>
   );
 }

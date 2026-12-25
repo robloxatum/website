@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, it } from "node:test";
-import { isCacheFunctionReference } from "../src/lib/server-reference.ts";
+import { formNamesCacheFunction, isCacheFunctionReference } from "../src/lib/server-reference.ts";
 
 const require = createRequire(import.meta.url);
 // Next's own decoder of the ID's info byte: if an upgrade changes the format, these tests fail.
@@ -91,5 +91,38 @@ describe("proxy.ts skips only what needs no session", () => {
   it("still checks pages, and a sound path that names a Server Action", () => {
     assert.equal(runs("/officer/events/123"), true);
     assert.equal(runs("/sounds/drumroll.mp3", { "next-action": "abc" }), true);
+  });
+});
+
+describe("formNamesCacheFunction", () => {
+  const action = hex(0x40);
+  const cache = hex(0xc0);
+  const form = (fields) => {
+    const f = new FormData();
+    for (const [k, v] of fields) f.append(k, v);
+    return f;
+  };
+
+  it("lets through what React writes for a real action, and ordinary fields", () => {
+    assert.equal(formNamesCacheFunction(form([["name", "x"]])), false);
+    assert.equal(formNamesCacheFunction(form([[`$ACTION_ID_${action}`, ""]])), false);
+    assert.equal(formNamesCacheFunction(form([["$ACTION_REF_1", ""], ["$ACTION_1:0", `{"id":"${action}","bound":"$@1"}`], ["$ACTION_1:1", "[]"], ["$ACTION_KEY", "k1"]])), false);
+  });
+
+  it("refuses a cache function, however it's named", () => {
+    assert.equal(formNamesCacheFunction(form([[`$ACTION_ID_${cache}`, ""]])), true);
+    for (const value of [
+      `{"id":"${cache}","bound":"$@1"}`,
+      `{"id":"${cache}","bound":null}`,
+      `{"id":"${action}","id":"${cache}","bound":null}`, // JSON.parse keeps the second
+      `{"id":"${action}","\\u0069d":"${cache}","bound":null}`,
+      `{"id":"${action}","id":"$2","bound":null}`,
+      "not json",
+    ]) {
+      assert.equal(formNamesCacheFunction(form([["$ACTION_REF_1", ""], ["$ACTION_1:0", value]])), true, value);
+    }
+    // Among other fields, or repeated.
+    assert.equal(formNamesCacheFunction(form([[`$ACTION_ID_${action}`, ""], [`$ACTION_ID_${cache}`, ""]])), true);
+    assert.equal(formNamesCacheFunction(form([["$ACTION_REF_1", ""], ["$ACTION_1:0", `{"id":"${action}","bound":null}`], ["$ACTION_1:0", `{"id":"${cache}","bound":null}`]])), true);
   });
 });

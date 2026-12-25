@@ -2,7 +2,7 @@ import { getProfile } from "@/lib/auth";
 import { csvResponse, toCsv } from "@/lib/csv";
 import { isUuid } from "@/lib/events";
 import { formatDateTime } from "@/lib/time";
-import { type AttendeeRow, getAttendees, getOfficerEvent, getRsvps } from "../../../data";
+import { type AttendeeRow, exportNotLogged, getAttendees, getOfficerEvent, getRsvps, logExport } from "../../../data";
 
 export async function GET(_request: Request, ctx: RouteContext<"/officer/events/[id]/attendance.csv">) {
   const { id } = await ctx.params;
@@ -36,5 +36,6 @@ export async function GET(_request: Request, ctx: RouteContext<"/officer/events/
     ...rsvps.filter((r) => !checkedIn.has(r.user_id)).map((r) => [...person(r.profiles), "No", "", "", "Yes"]),
   ]);
   const date = data.event.starts_at.slice(0, 10);
+  if (!(await logExport("attendance", id))) return exportNotLogged();
   return csvResponse(csv, `attendance-${date}-${data.event.title}.csv`);
 }

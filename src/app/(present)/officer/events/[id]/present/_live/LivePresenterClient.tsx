@@ -5,7 +5,7 @@ import { useCallback, useRef, useState, useTransition } from "react";
 import { pollAction } from "@/app/(officer)/officer/actions";
 import { useCheckinFlags } from "@/app/(officer)/officer/_components/CheckinControls";
 import { PollResults } from "@/components/polls/PollResults";
-import { checkinHost, useCheckinLive, useCheckinQr, useWakeLock } from "@/components/present/checkin-live";
+import { checkinHost, checkinUrlWith, useCheckinLive, useCheckinQr, useRotatingCode, useWakeLock } from "@/components/present/checkin-live";
 import { CodeTiles } from "@/components/present/CodeTiles";
 import { FitBox } from "@/components/present/FitBox";
 import { useHideCount, useKeyShortcut, writeHideCount } from "@/components/present/hide-count";
@@ -151,8 +151,10 @@ export function LivePresenterClient({ base, item }: { base: PresenterBase; item:
 function CheckinSide({ base, countHidden }: { base: PresenterBase; countHidden: boolean }) {
   const { setFlags, isOpen } = useCheckinFlags(base.eventId, base.initialFlags);
   const { count, bump } = useCheckinLive(base.eventId, base.initialCount, setFlags);
-  const qr = useCheckinQr(base.checkinUrl);
-  const open = isOpen && !!base.code;
+  const code = useRotatingCode(base.eventId, base.code);
+  const checkinUrl = checkinUrlWith(base.checkinUrl, code);
+  const qr = useCheckinQr(checkinUrl);
+  const open = isOpen && !!code;
   const host = checkinHost(base.checkinUrl);
 
   return (
@@ -160,7 +162,7 @@ function CheckinSide({ base, countHidden }: { base: PresenterBase; countHidden: 
       {open ? (
         <div className="w-24 shrink-0 rounded-xl bg-white p-1 shadow-[0_20px_60px_-30px_rgb(0_0_0/0.8)] sm:w-full sm:max-w-[22rem] sm:rounded-3xl sm:p-3">
           {/* eslint-disable-next-line @next/next/no-img-element -- local data: URL */}
-          {qr ? <img src={qr} alt={`QR code for ${base.checkinUrl}`} className="aspect-square w-full [image-rendering:pixelated]" /> : <div className="aspect-square w-full" />}
+          {qr ? <img src={qr} alt={`QR code for ${checkinUrl}`} className="aspect-square w-full [image-rendering:pixelated]" /> : <div className="aspect-square w-full" />}
         </div>
       ) : (
         <p className="flex shrink-0 items-center gap-2 rounded-2xl bg-maize px-3 py-2 font-display text-base font-extrabold whitespace-nowrap text-navy sm:gap-3 sm:px-5 sm:py-4 sm:text-2xl xl:text-3xl">
@@ -170,9 +172,9 @@ function CheckinSide({ base, countHidden }: { base: PresenterBase; countHidden: 
       )}
 
       <div className="flex min-w-0 flex-col gap-1.5 sm:items-center sm:gap-4">
-        {open && base.code && (
+        {open && code && (
           <CodeTiles
-            code={base.code}
+            code={code}
             className="gap-1.5 sm:gap-2"
             tileClassName="size-8 rounded-md text-xl shadow-[0_3px_0_0_#8a6f05] sm:size-16 sm:rounded-xl sm:text-5xl sm:shadow-[0_6px_0_0_#8a6f05]"
           />

@@ -33,6 +33,11 @@ export function unshownDraw(supabase: SupabaseClient, wheelId: string) {
     .maybeSingle<{ id: string }>();
 }
 
+/** How many draws on this wheel were skipped ("not here"). Officers only, RLS. */
+export function countSkips(supabase: SupabaseClient, wheelId: string) {
+  return supabase.from("raffle_draws").select("id", { count: "exact", head: true }).eq("wheel_id", wheelId).eq("status", "skipped");
+}
+
 /** Trims and collapses spaces (the database does the same). */
 export function cleanWheelName(raw: unknown): string {
   return String(raw ?? "").trim().replace(/\s+/g, " ");

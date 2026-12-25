@@ -50,11 +50,13 @@ export default function PrivacyPage() {
             <li>
               Your live-question answers and poll votes. They&apos;re anonymous on the site: no one sees who answered or
               how you voted. We store who sent each answer, and that you voted (never how), only so each person takes
-              part once.
+              part once. For polls we keep only a total for each option.
             </li>
             <li>
               If the club&apos;s owner removes your check-in, or an officer skips your raffle win: who did it, when and,
-              for a check-in, why.
+              for a check-in, why. We also log when attendance is added by hand, when an officer marks you as here or left,
+              when an account is deleted, when officers are added or removed, and when officers export records. Only the
+              owner can see this log.
             </li>
             <li>
               Which team you&apos;re on at an event, whether you&apos;re marked as still here or as left (only officers see
@@ -105,8 +107,8 @@ export default function PrivacyPage() {
             at any time.
           </p>
           <p>
-            We also keep private backups on GitHub. Full backups are encrypted and deleted after 90 days. Attendance
-            records are kept permanently.
+            We also keep private backups on GitHub. Full backups hold everything listed above, including who sent each
+            live-question answer. They&apos;re encrypted and deleted after 90 days. Attendance records are kept permanently.
           </p>
           <p>
             To delete your account, email{" "}

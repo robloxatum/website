@@ -5,14 +5,14 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  // The secret-key Supabase client (bypasses RLS) is for sending push notifications only.
+  // The secret-key Supabase client (bypasses RLS) is for push notifications and verified Roblox IDs only.
   {
     files: ["src/**/*.{ts,tsx}"],
-    ignores: ["src/lib/push/send.ts"],
+    ignores: ["src/lib/push/send.ts", "src/lib/verified-roblox.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
-        { patterns: [{ group: ["@/lib/supabase/admin", "**/supabase/admin"], message: "The secret-key client is for lib/push/send.ts only." }] },
+        { patterns: [{ group: ["@/lib/supabase/admin", "**/supabase/admin"], message: "The secret-key client is for lib/push/send.ts and lib/verified-roblox.ts only." }] },
       ],
     },
   },

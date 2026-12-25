@@ -2,7 +2,7 @@
 
 import { Eye, EyeOff, Lock, LockOpen } from "lucide-react";
 import { useCallback } from "react";
-import { checkinHost, useCheckinLive, useCheckinQr, useWakeLock } from "@/components/present/checkin-live";
+import { checkinHost, checkinUrlWith, useCheckinLive, useCheckinQr, useRotatingCode, useWakeLock } from "@/components/present/checkin-live";
 import { CodeTiles } from "@/components/present/CodeTiles";
 import { useHideCount, useKeyShortcut, writeHideCount } from "@/components/present/hide-count";
 import { ProjectorShell } from "@/components/present/ProjectorShell";
@@ -18,8 +18,8 @@ export function PresentClient({
   title,
   startsAt,
   capacity,
-  code,
-  checkinUrl,
+  code: initialCode,
+  checkinUrl: initialUrl,
   initialCount,
   initialFlags,
 }: {
@@ -34,6 +34,8 @@ export function PresentClient({
 }) {
   const { flags, setFlags, isOpen, ended, pending, error, toggle } = useCheckinFlags(eventId, initialFlags);
   const { count, bump } = useCheckinLive(eventId, initialCount, setFlags);
+  const code = useRotatingCode(eventId, initialCode) ?? initialCode;
+  const checkinUrl = checkinUrlWith(initialUrl, code);
   const qr = useCheckinQr(checkinUrl);
   // Only HOW MANY game servers are up: this screen is projected, so the links
   // themselves are never loaded or shown here.
@@ -99,6 +101,7 @@ export function PresentClient({
             className="gap-2 sm:gap-3"
             tileClassName="size-12 rounded-xl text-4xl shadow-[0_6px_0_0_#8a6f05] sm:size-24 sm:rounded-2xl sm:text-7xl sm:shadow-[0_8px_0_0_#8a6f05] lg:size-[min(8rem,13cqh)] lg:text-[min(6rem,10cqh)]"
           />
+          {isOpen && <p className="text-xs text-fg-2 sm:text-lg lg:text-[min(1.125rem,2.6cqh)]">The code changes every minute.</p>}
 
           {/* Hidden: gone from the page (the column re-centers), not just invisible. */}
           {!countHidden && (

@@ -37,6 +37,25 @@ test.describe("Server Action IDs", () => {
     }
   });
 
+  test("nor by a form that names it in its fields", async ({ request }) => {
+    const send = (path: string, fields: Record<string, string>) =>
+      request.post(path, { multipart: fields, headers: { Origin: "http://localhost:3200" }, maxRedirects: 0 });
+    const bound = (id: string, args: string) => ({ "$ACTION_REF_1": "", "$ACTION_1:0": `{"id":"${id}","bound":"$@1"}`, "$ACTION_1:1": args });
+    const [real] = refs.find(([, r]) => r.exportedName === "checkIn")!;
+
+    for (const [id, ref] of cacheFns) {
+      for (const path of ["/about", "/events/aud3.png"]) {
+        const label = `${ref.exportedName} (${ref.filename}) on ${path}`;
+        expect((await send(path, bound(id, '[["aud3"]]'))).status(), `${label}, bound`).toBe(404);
+        expect((await send(path, { [`$ACTION_ID_${id}`]: "" })).status(), `${label}, by ID`).toBe(404);
+        // Two IDs: Next checks the first and would run the second.
+        expect((await send(path, { ...bound(real, "[]"), "$ACTION_1:0": `{"id":"${real}","id":"${id}","bound":null}` })).status(), `${label}, hidden`).toBe(404);
+      }
+    }
+    // The same shape with a real action gets through to Next.
+    expect((await send("/checkin", bound(real, '["ABCDE"]'))).status()).toBe(200);
+  });
+
   test("real Server Actions still run (signed out: checkIn answers not_signed_in)", async ({ request }) => {
     const [id] = refs.find(([, r]) => r.exportedName === "checkIn")!;
     const res = await post(request, "/checkin", id, ["ABCDE"]);

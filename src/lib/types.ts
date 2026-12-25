@@ -65,6 +65,8 @@ export type CheckinStatus =
   | "already_checked_in"
   | "closed"
   | "invalid_code"
+  /** The screen has a newer code now (it changes every minute). */
+  | "code_changed"
   | "rate_limited"
   | "not_signed_in"
   | "not_umich"
