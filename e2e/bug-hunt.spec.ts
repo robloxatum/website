@@ -143,3 +143,29 @@ test("live popups wait until the check-in result is closed", async ({ page }) =>
   await page.getByRole("link", { name: "Go to Play" }).click();
   await expect(popup).toBeVisible();
 });
+
+/** How much wider than the screen the page is, at a phone's width. */
+async function sidewaysAt(page: Page, url: string, width = 375) {
+  await page.setViewportSize({ width, height: 740 });
+  await page.goto(url);
+  await expect(page.locator("h1").first()).toBeVisible();
+  await page.waitForTimeout(300);
+  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+}
+
+test("a long address doesn't make the events list scroll sideways on phones", async ({ page }) => {
+  const event = await createEvent({ title: "Long Address Night", startMin: -1200, endMin: 420, location: "Central Campus Classroom Building Room 1420, north entrance" });
+  // Started first, so it's among the three on the home page. Saved on the site, so the cached lists have it.
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=details`);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved!")).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 740 });
+  for (const url of ["/events", "/"]) {
+    await expect(async () => {
+      await page.goto(url);
+      await expect(page.getByText(/^Central Campus Classroom Building Room 1420/).filter({ visible: true }).first()).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 12_000 });
+    expect(await sidewaysAt(page, url), url).toBeLessThanOrEqual(0);
+  }
+  await admin.from("events").delete().eq("id", event.id);
+});

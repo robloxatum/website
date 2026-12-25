@@ -96,7 +96,7 @@ export function EventCard({
 /** Grid of event cards. */
 export function EventGrid({ events, headingLevel = "h3" }: { events: ListedEvent[]; headingLevel?: "h2" | "h3" }) {
   return (
-    <ul className="grid gap-3 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
       {events.map((event) => (
         <li key={event.id}>
           <EventCard event={event} headingLevel={headingLevel} alignTitles={events.length > 1} />
