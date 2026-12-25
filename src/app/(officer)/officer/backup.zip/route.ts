@@ -1,6 +1,7 @@
 import { getProfile } from "@/lib/auth";
 import { toCsv } from "@/lib/csv";
 import { createClient } from "@/lib/supabase/server";
+import type { ClubTitle } from "@/lib/types";
 import { makeZip } from "@/lib/zip";
 import { exportNotLogged, logExport } from "../data";
 
@@ -41,6 +42,7 @@ type Member = {
   roblox_user_id: number | null;
   is_officer: boolean;
   is_owner: boolean;
+  club_title: ClubTitle | null;
   created_at: string;
   total_attendance: number;
   last_checked_in_at: string | null;
@@ -78,7 +80,7 @@ export async function GET() {
       all<Member>(
         supabase,
         "member_attendance",
-        "id, uniqname, full_name, nickname, roblox_username, roblox_user_id, is_officer, is_owner, created_at, total_attendance, last_checked_in_at",
+        "id, uniqname, full_name, nickname, roblox_username, roblox_user_id, is_officer, is_owner, club_title, created_at, total_attendance, last_checked_in_at",
         ["created_at", "id"],
       ),
       all<Event>(
@@ -112,10 +114,10 @@ export async function GET() {
     {
       name: "members.csv",
       data: toCsv([
-        ["id", "name", "nickname", "uniqname", "email", "roblox_username", "roblox_user_id", "officer", "owner", "events_attended", "last_checked_in_at", "joined_at"],
+        ["id", "name", "nickname", "uniqname", "email", "roblox_username", "roblox_user_id", "officer", "owner", "title", "events_attended", "last_checked_in_at", "joined_at"],
         ...members.map((m) => [
           m.id, m.full_name, m.nickname, m.uniqname, `${m.uniqname}@umich.edu`, m.roblox_username, m.roblox_user_id,
-          m.is_officer ? "yes" : "no", m.is_owner ? "yes" : "no", m.total_attendance, m.last_checked_in_at, m.created_at,
+          m.is_officer ? "yes" : "no", m.is_owner ? "yes" : "no", m.club_title, m.total_attendance, m.last_checked_in_at, m.created_at,
         ]),
       ]),
     },

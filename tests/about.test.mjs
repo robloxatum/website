@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { FOUNDERS, isLinkedInProfileUrl } from "../src/content/founders.ts";
+import { TEAM } from "../src/content/team.ts";
 import { initials, LIMITS, normalizeAbout } from "../src/lib/site-content.ts";
 
 const ok = (raw) => {
@@ -73,6 +74,12 @@ describe("founders (src/content/founders.ts)", () => {
       assert.match(f.robloxUsername, /^[A-Za-z0-9_]{3,20}$/, f.name);
       assert.equal(f.oneLiner ?? "", "", `${f.name}: one-liners are empty for now`);
     }
+  });
+});
+
+describe("team (src/content/team.ts)", () => {
+  it("shows nobody until someone is added on purpose", () => {
+    assert.deepEqual(TEAM, []);
   });
 });
 

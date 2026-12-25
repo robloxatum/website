@@ -9,7 +9,8 @@ import { button, card, container } from "@/components/ui/styles";
 import { pageMetadata } from "@/lib/metadata";
 import { fullAvatarsFor } from "@/lib/roblox";
 import { getAboutContent } from "@/lib/site-content-data";
-import { FOUNDERS, isLinkedInProfileUrl } from "@/content/founders";
+import { type Founder, FOUNDERS, isLinkedInProfileUrl } from "@/content/founders";
+import { TEAM } from "@/content/team";
 
 export const metadata: Metadata = pageMetadata({
   title: "Our story",
@@ -56,8 +57,8 @@ async function AboutContent() {
         </h2>
         {FOUNDERS.length ? (
           // Names and roles straight away; avatars stream in (never wait on Roblox).
-          <Suspense fallback={<FoundersGrid people={founderCards(null)} />}>
-            <FoundersWithAvatars />
+          <Suspense fallback={<FoundersGrid people={personCards(FOUNDERS, null)} />}>
+            <PeopleWithAvatars people={FOUNDERS} />
           </Suspense>
         ) : (
           <div className={`${card} mt-6 flex items-center gap-4 p-5`}>
@@ -66,6 +67,17 @@ async function AboutContent() {
           </div>
         )}
       </section>
+
+      {TEAM.length > 0 && (
+        <section aria-labelledby="club-team" className="mt-14">
+          <h2 id="club-team" className="text-2xl text-fg">
+            Team
+          </h2>
+          <Suspense fallback={<FoundersGrid people={personCards(TEAM, null)} />}>
+            <PeopleWithAvatars people={TEAM} />
+          </Suspense>
+        </section>
+      )}
 
       <ScrollToHash />
 
@@ -81,12 +93,12 @@ async function AboutContent() {
 }
 
 /**
- * What the browser gets for each founder: name, role, one-liner and avatar
+ * What the browser gets for each person: name, role, one-liner and avatar
  * URL. Never the Roblox username (it's only used on the server, below).
  */
-function founderCards(avatars: (string | null)[] | null): FounderCardData[] {
+function personCards(people: readonly Founder[], avatars: (string | null)[] | null): FounderCardData[] {
   // Never the Roblox username: it stays on the server.
-  return FOUNDERS.map((f, i) => ({
+  return people.map((f, i) => ({
     name: f.name,
     role: f.role,
     blurb: f.oneLiner ?? "",
@@ -96,7 +108,7 @@ function founderCards(avatars: (string | null)[] | null): FounderCardData[] {
 }
 
 /** Full-body avatars looked up from the usernames (cached about an hour; initials if Roblox fails). */
-async function FoundersWithAvatars() {
-  const avatars = await fullAvatarsFor(FOUNDERS.map((f) => ({ roblox_username: f.robloxUsername })));
-  return <FoundersGrid people={founderCards(avatars)} />;
+async function PeopleWithAvatars({ people }: { people: readonly Founder[] }) {
+  const avatars = await fullAvatarsFor(people.map((f) => ({ roblox_username: f.robloxUsername })));
+  return <FoundersGrid people={personCards(people, avatars)} />;
 }

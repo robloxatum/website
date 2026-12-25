@@ -1,3 +1,6 @@
+/** Titles on top of member/officer. A director is an officer (is_officer is true); a committee member isn't. */
+export type ClubTitle = "director" | "committee";
+
 export type Profile = {
   id: string;
   uniqname: string;
@@ -9,8 +12,9 @@ export type Profile = {
   /** Looked up from roblox_username when saved; only used for the avatar. */
   roblox_user_id: number | null;
   is_officer: boolean;
-  /** Above officer: only owners make or remove officers. Set only via SQL. */
+  /** Above officer: only owners change roles. Set only via SQL. */
   is_owner: boolean;
+  club_title: ClubTitle | null;
   onboarded_at: string | null;
   created_at: string;
 };
@@ -96,4 +100,5 @@ export type MemberRow = {
   roblox_user_id: number | null;
   nickname: string | null;
   is_owner: boolean;
+  club_title: ClubTitle | null;
 };

@@ -55,13 +55,14 @@ export default function PrivacyPage() {
             <li>
               If the club&apos;s owner removes your check-in, or an officer skips your raffle win: who did it, when and,
               for a check-in, why. We also log when attendance is added by hand, when an officer marks you as here or left,
-              when an account is deleted, when officers are added or removed, and when officers export records. Only the
+              when an account is deleted, when someone&apos;s club role changes, and when officers export records. Only the
               owner can see this log.
             </li>
             <li>
               Which team you&apos;re on at an event, whether you&apos;re marked as still here or as left (only officers see
               that), and whether an officer added your attendance by hand.
             </li>
+            <li>Your club role or title, if the owner gives you one. Only you and officers see it.</li>
             <li>Your device&apos;s notification address, if you turn on notifications.</li>
             <li>Short-term security records, like wrong check-in codes, to stop abuse.</li>
           </ul>

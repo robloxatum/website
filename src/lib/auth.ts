@@ -35,7 +35,7 @@ export const getProfile = cache(async (): Promise<Profile | null> => {
   const supabase = await createClient();
   const { data } = await supabase
     .from("profiles")
-    .select("id, uniqname, full_name, nickname, roblox_username, roblox_user_id, is_officer, is_owner, onboarded_at, created_at")
+    .select("id, uniqname, full_name, nickname, roblox_username, roblox_user_id, is_officer, is_owner, club_title, onboarded_at, created_at")
     .eq("id", user.id)
     .is("deactivated_at", null)
     .maybeSingle<Profile>();
