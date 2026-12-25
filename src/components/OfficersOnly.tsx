@@ -8,8 +8,8 @@ export function OfficersOnly() {
       <ShieldAlert aria-hidden="true" className="mx-auto size-12 text-maize" />
       <h1 className="mt-3 text-2xl text-fg">Officers only</h1>
       <p className="mt-2 text-fg-2">
-        This page is for club officers. If you should have access, ask a current officer to make you one from the
-        Members page.
+        This page is for club officers. If you should have access, ask the club owner: only the owner can change
+        roles.
       </p>
       <Link href="/" className={button({ variant: "secondary", className: "mt-5" })}>
         Back home

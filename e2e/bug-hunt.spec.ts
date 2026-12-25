@@ -397,3 +397,12 @@ test("leaving a half-filled new event asks first", async ({ page }) => {
   await expect(page).toHaveURL(/\/officer\/events$/);
   expect(asked).toHaveLength(3);
 });
+
+test("a member who opens the officer pages gets no officer tabs, and who to ask", async ({ page }) => {
+  await signIn(page, SEEDED.member, "/officer");
+  await expect(page.getByRole("heading", { name: "Officers only" })).toBeVisible();
+  await expect(page.getByText("ask the club owner")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Officer" })).toHaveCount(0);
+  await signIn(page, SEEDED.officer, "/officer");
+  await expect(page.getByRole("navigation", { name: "Officer" }).filter({ visible: true })).toHaveCount(1);
+});
