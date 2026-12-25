@@ -461,7 +461,7 @@ function TeamCard({
               autoCapitalize="none"
               spellCheck={false}
               autoFocus
-              placeholder="https://www.roblox.com/…"
+              placeholder="roblox.com/…"
               className={field}
             />
             <p className="text-xs text-fg-3">roblox.com links only. Only {name}&apos;s members see it, while the event is on. Leave empty to clear.</p>

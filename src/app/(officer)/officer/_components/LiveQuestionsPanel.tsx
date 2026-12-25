@@ -115,7 +115,7 @@ function AskForm({ eventId, onAsked }: { eventId: string; onAsked: () => Promise
           onChange={(e) => setText(e.target.value)}
           required
           maxLength={QUESTION_MAX}
-          placeholder="What should we build next?"
+          placeholder="What do we build next?"
           autoComplete="off"
           className={field}
           aria-describedby={`${id}-count${state.error ? ` ${id}-error` : ""}`}

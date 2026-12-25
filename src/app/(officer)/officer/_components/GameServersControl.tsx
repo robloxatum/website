@@ -244,7 +244,7 @@ function ServerForm({
           autoCapitalize="none"
           spellCheck={false}
           defaultValue={initial?.url}
-          placeholder="https://www.roblox.com/…"
+          placeholder="roblox.com/…"
           // On the projector, mask what's pasted so the room never sees the link.
           className={`${field} ${masked ? "[-webkit-text-security:disc]" : ""}`}
           aria-describedby={`${id}-help`}

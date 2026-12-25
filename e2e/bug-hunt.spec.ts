@@ -453,11 +453,12 @@ test("on a phone, hints in the boxes fit and the whole Location box opens the ma
         .filter((i) => {
           const s = getComputedStyle(i);
           ctx.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-          return ctx.measureText(i.placeholder).width > i.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+          // 15% spare: other computers' fonts can be wider.
+          return ctx.measureText(i.placeholder).width * 1.15 > i.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
         })
         .map((i) => i.placeholder);
     });
-    expect(cut, url).toEqual([]);
+    expect.soft(cut, url).toEqual([]);
   }
 
   await page.goto(`/events/${event.id}`);

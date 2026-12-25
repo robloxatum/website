@@ -195,7 +195,7 @@ function Fields({ defaults, version, onTouched }: { defaults: Defaults; version?
 
       <div>
         <label htmlFor="title" className={label}>Title</label>
-        <input id="title" name="title" required maxLength={120} defaultValue={defaults.title} className={field} placeholder="Scripting Workshop: Tweens" />
+        <input id="title" name="title" required maxLength={120} defaultValue={defaults.title} className={field} placeholder="Scripting Workshop" />
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
