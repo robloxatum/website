@@ -256,3 +256,19 @@ test("a save the server never answers: the page says so after 15 seconds, and st
   await expect(notice).toBeHidden();
   await expect(page.getByText("Saved!")).toBeVisible();
 });
+
+test("the event page says you're checked in, with Play, instead of asking you to check in", async ({ page }) => {
+  const event = await createEvent({ open: true });
+  await signIn(page, await createUser(), `/events/${event.id}`);
+  const actions = page.getByTestId("primary-actions");
+  await actions.getByRole("link", { name: "I'm here: check in" }).click();
+  await page.getByLabel("Enter the 5-letter code").fill(event.code);
+  await expect(page.getByRole("heading", { name: "You're checked in!" })).toBeVisible();
+  // Back to the page they came from: it knows.
+  await page.goBack();
+  await expect(actions.getByText("You're checked in")).toBeVisible();
+  await expect(actions.getByRole("link", { name: /check in/i })).toHaveCount(0);
+  await expectAccessible(page, "event page, checked in");
+  await actions.getByRole("link", { name: "Play" }).click();
+  await expect(page).toHaveURL(/\/play$/);
+});
