@@ -5698,6 +5698,21 @@ end $$;
 reset role;
 drop function pg_temp.pick(int, int);
 
+-- backup_reader: reads every table past row level security, changes none.
+set local role backup_reader;
+do $$ begin
+  assert (select count(*) from public.attendance) >= 0 and (select count(*) from private.audit_log) >= 0, 'backup_reader reads';
+  assert not exists (
+    select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname in ('public', 'private', 'auth') and c.relkind in ('r', 'p')
+       and has_table_privilege('backup_reader', c.oid, 'insert, update, delete, truncate')
+  ), 'backup_reader can''t change any table';
+end $$;
+reset role;
+do $$ begin
+  assert (select rolbypassrls and not rolsuper and not rolcreaterole from pg_roles where rolname = 'backup_reader'), 'backup_reader has no other powers';
+end $$;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

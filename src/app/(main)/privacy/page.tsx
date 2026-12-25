@@ -102,6 +102,10 @@ export default function PrivacyPage() {
             at any time.
           </p>
           <p>
+            We also keep private backups on GitHub. Full backups are encrypted and deleted after 90 days. Attendance
+            records are kept permanently.
+          </p>
+          <p>
             To delete your account, email{" "}
             <a href={`mailto:${CONTACT_EMAIL}`} className={linkClass}>
               {CONTACT_EMAIL}
