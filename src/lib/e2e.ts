@@ -21,3 +21,13 @@ export function isLocalUrl(url: string | undefined | null): boolean {
 export function e2eEnabled(env: Record<string, string | undefined> = process.env): boolean {
   return env["E2E_TEST_AUTH"] === "1" && !env["VERCEL"] && isLocalUrl(env["NEXT_PUBLIC_SUPABASE_URL"]);
 }
+
+/**
+ * The local demo (npm run demo): pick a fake account at /demo. Only when ALL of
+ * these hold: DEMO_MODE=1 (set by scripts/demo.mjs only), `next dev` (so never
+ * a production build), a database on this machine, and not Vercel. The demo's
+ * routes (*.demo.ts, *.demo.tsx) aren't compiled into any other build at all.
+ */
+export function demoEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env["DEMO_MODE"] === "1" && env["NODE_ENV"] === "development" && !env["VERCEL"] && isLocalUrl(env["NEXT_PUBLIC_SUPABASE_URL"]);
+}

@@ -23,6 +23,7 @@ const eslintConfig = defineConfig([
     // End-to-end test builds and reports.
     ".next-e2e/**",
     ".next-prodcheck/**",
+    ".next-demo/**",
     "playwright-report/**",
     "test-results/**",
     "out/**",

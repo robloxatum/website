@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { NextConfig } from "next";
 import { readCoverManifest } from "./src/lib/cover-manifest";
-import { e2eEnabled } from "./src/lib/e2e";
+import { demoEnabled, e2eEnabled } from "./src/lib/e2e";
 import { secureAuthCookies } from "./src/lib/supabase/cookie-options";
 
 // End-to-end test builds (scripts/e2e.mjs) only. Refuse to make one that could
@@ -9,6 +9,12 @@ import { secureAuthCookies } from "./src/lib/supabase/cookie-options";
 const e2e = e2eEnabled();
 if (process.env.E2E_TEST_AUTH === "1" && !e2e) {
   throw new Error("E2E_TEST_AUTH=1 needs a local NEXT_PUBLIC_SUPABASE_URL (and not Vercel). Refusing to build.");
+}
+
+// The local demo (scripts/demo.mjs) only: the same rule, and `next dev` only.
+const demo = demoEnabled();
+if (process.env.DEMO_MODE === "1" && !demo) {
+  throw new Error("DEMO_MODE=1 is for `npm run demo` only: next dev with a local NEXT_PUBLIC_SUPABASE_URL (and not Vercel). Refusing to run.");
 }
 
 const securityHeaders = [
@@ -77,6 +83,8 @@ const nextConfig: NextConfig = {
   // E2E builds also compile *.e2e.ts route files (the test sign-in) and go to
   // their own folder, so they never mix with a normal build.
   ...(e2e ? { pageExtensions: ["e2e.ts", "tsx", "ts", "jsx", "js"], distDir: ".next-e2e" } : {}),
+  // The demo also compiles *.demo.ts(x): the fake accounts' sign-in page.
+  ...(demo ? { pageExtensions: ["demo.tsx", "demo.ts", "tsx", "ts", "jsx", "js"], distDir: ".next-demo", devIndicators: false } : {}),
   htmlLimitedBots,
   // AUTH_COOKIE_SECURE: auth cookies are Secure in production builds only (see cookie-options.ts).
   env: { DEFAULT_COVERS: JSON.stringify(defaultCovers), AUTH_COOKIE_SECURE: secureAuthCookies(process.env.VERCEL_ENV) ? "1" : "" },

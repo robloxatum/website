@@ -18,6 +18,8 @@
 # end-to-end test builds and reports (npm run test:e2e)
 /.next-e2e/
 /.next-prodcheck/
+# the local demo (npm run demo)
+/.next-demo/
 /test-results/
 /playwright-report/
 /e2e/.state/
