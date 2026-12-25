@@ -9,7 +9,8 @@ import type { CheckinFlags } from "@/app/(officer)/officer/actions";
 /**
  * The live check-in count for a projector view: a database trigger broadcasts
  * the new count on a private channel only officers can join (check-ins AND
- * removals). A slow poll keeps the count and the check-in state (`setFlags`)
+ * removals), and says when check-in is opened or closed or the event changes
+ * state, so every officer's screen follows at once. A slow poll keeps the count and the check-in state (`setFlags`)
  * right if the socket drops. `bump` goes up on each new check-in (for a pop).
  */
 export function useCheckinLive(eventId: string, initialCount: number, setFlags: (flags: CheckinFlags) => void) {
@@ -56,6 +57,7 @@ export function useCheckinLive(eventId: string, initialCount: number, setFlags: 
         .on("broadcast", { event: "count" }, ({ payload }) => {
           if (typeof payload?.count === "number") applyCount(payload.count);
         })
+        .on("broadcast", { event: "flags" }, () => void refetch())
         .subscribe((status) => {
           // Catch up on anything missed while (re)connecting.
           if (status === "SUBSCRIBED") void refetch();

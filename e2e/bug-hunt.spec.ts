@@ -353,3 +353,15 @@ test("RSVP saved but the reply was lost: the button shows what was saved", async
   expect((await admin.from("event_rsvps").select("event_id").eq("event_id", event.id)).data).toEqual([]);
   ignoreFailedRequests(pageErrors);
 });
+
+test("when one officer closes check-in, another's screen follows at once", async ({ page }) => {
+  const event = await createEvent({ open: true });
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/present`);
+  await expect(page.getByRole("button", { name: "Close check-in" })).toBeVisible();
+  await page.waitForTimeout(3000); // connected
+  for (const [open, button] of [[false, "Open check-in"], [true, "Close check-in"]] as const) {
+    const owner = await clientAs(await userByUniqname(SEEDED.owner));
+    expect((await owner.rpc("set_checkin_open", { p_event_id: event.id, p_open: open })).error).toBeNull();
+    await expect(page.getByRole("button", { name: button })).toBeVisible({ timeout: 4000 });
+  }
+});
