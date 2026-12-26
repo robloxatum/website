@@ -37,6 +37,19 @@ async function upcomingAndPast(officer: Page) {
   return { past, upcoming: { id, title } };
 }
 
+/**
+ * Opens the page until the new event is in its list, and picks it: a page that
+ * was reading the list during the save can keep the old one for a few seconds
+ * (src/lib/refresh-cache.ts).
+ */
+async function inList(page: Page, id: string) {
+  await expect(async () => {
+    await page.goto("/officer/flyer");
+    await page.getByLabel("QR goes to").selectOption({ label: "An event page" }, { timeout: 2000 });
+    await page.getByLabel("Event", { exact: true }).selectOption({ value: id }, { timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 const qrLink = (page: Page) => page.locator("code").filter({ hasText: /^https?:\/\// });
 
 async function downloaded(page: Page, name: string) {
@@ -48,8 +61,9 @@ test("event page QR: upcoming events only, link with and without a label, PNG an
   await signIn(page, SEEDED.officer, "/officer");
   const { past, upcoming } = await upcomingAndPast(page);
   try {
-    await page.goto("/officer/flyer");
     const goesTo = page.getByLabel("QR goes to");
+    await inList(page, upcoming.id);
+    await page.goto("/officer/flyer");
 
     // Default: the Join page, as before.
     await expect(goesTo).toHaveValue("join");
@@ -121,13 +135,7 @@ test("/officer/flyer with an event picked: layout and accessibility", async ({ p
   await signIn(page, SEEDED.officer, "/officer");
   const { past, upcoming } = await upcomingAndPast(page);
   try {
-    await page.goto("/officer/flyer");
-    // Until the page is ready, the menu changes but nothing listens: pick again.
-    await expect(async () => {
-      await page.getByLabel("QR goes to").selectOption({ label: "An event page" });
-      await expect(page.getByLabel("Event", { exact: true })).toBeVisible({ timeout: 1000 });
-    }).toPass();
-    await page.getByLabel("Event", { exact: true }).selectOption({ value: upcoming.id });
+    await inList(page, upcoming.id);
     await page.getByLabel(/^Label/).fill("a-rather-long-label-for-the-union-poster-board");
     await expect(page.getByTestId("flyer-qr")).toBeVisible();
     await expectLayoutOk(page, "/officer/flyer event");
