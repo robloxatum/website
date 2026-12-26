@@ -2412,6 +2412,16 @@ begin
 end $$;
 reset role;
 
+-- The projector works while check-in is closed. (Before anything here shows one
+-- that's open: after that, the same connection hid the mistake this guards against.)
+do $$
+declare v_id uuid; v_data jsonb;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Not open yet', now() + interval '3 days', now() + interval '3 days 2 hours') returning id into v_id;
+  v_data := private.projector_payload(v_id);
+  assert v_data ->> 'checkin_open' = 'false' and v_data -> 'code' = 'null', 'projector: check-in closed, so no code';
+end $$;
+
 -- Officer: rename any wheel; delete one only while nobody has won it.
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000000f1","email":"raffleofficer@umich.edu","role":"authenticated"}', true);
