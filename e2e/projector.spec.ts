@@ -103,7 +103,7 @@ test("a dropped connection keeps the last view, with no error, and catches up on
   await rpc("set_projector", { p_event_id: event.id, p_view: "question", p_item_id: question });
   await page.waitForTimeout(7000); // two tries of its own
   await expect(page.getByRole("heading", { name: "Next game?" })).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0); // not Next's own empty announcer
   await expect(page.getByText(/error|offline|wrong|reload/i)).toHaveCount(0);
 
   await page.context().setOffline(false);
@@ -128,6 +128,8 @@ test("pairing: any computer, no sign-in; it gets only what the room may see, any
   const { event } = await eventNight("Pairing Night", ["Zelda Secretlast", "Yara Hiddenname"]);
   await rpc("set_event_team_count", { p_event_id: event.id, p_count: 2 });
   await rpc("shuffle_event_teams", { p_event_id: event.id });
+  const { error } = await admin.from("event_teams").update({ url: "https://www.roblox.com/share?code=SECRETSERVER&type=Server" }).eq("event_id", event.id);
+  expect(error).toBeNull();
 
   const screen = await another(browser, page);
   await screen.setViewportSize(PROJECTOR);
@@ -173,7 +175,7 @@ test("pairing: any computer, no sign-in; it gets only what the room may see, any
   await expect(view(screen)).toHaveAttribute("data-view", "teams");
   await expect(screen.getByText("Zelda S.")).toBeVisible();
   const everything = replies.join("\n") + (await screen.content());
-  expect(everything).not.toMatch(/Secretlast|Hiddenname|@umich|roblox\.com\/share/);
+  expect(everything).not.toMatch(/Secretlast|Hiddenname|@umich|SECRETSERVER/);
   // It can't reach anything else: the officer pages still ask for a sign-in.
   await screen.goto(`/officer/events/${event.id}`);
   await expect(screen).toHaveURL(/\/login/);
