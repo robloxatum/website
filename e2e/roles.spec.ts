@@ -27,6 +27,7 @@ test("the owner gives each role and takes it back; each change is logged", async
   await expectAccessible(page, "change role");
   await page.keyboard.press("ArrowDown");
   await expect(dialog.getByRole("radio", { name: "Committee" })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: "Committee" })).toHaveAccessibleDescription(/Can't win raffles unless a wheel includes them\./);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(manage(row)).toBeFocused();

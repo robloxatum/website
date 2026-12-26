@@ -9,8 +9,8 @@ import { setMemberRole } from "../actions";
 
 const ABOUT: Record<Role, string> = {
   member: "No officer access.",
-  committee: "A title only. Same access as a member.",
-  officer: "Sees codes, attendance and all members. Can't win raffles.",
+  committee: "A title only. Same access as a member. Can't win raffles unless a wheel includes them.",
+  officer: "Sees codes, attendance and all members. Can't win raffles unless a wheel includes them.",
   director: "Same access as an officer, with the Director title.",
 };
 

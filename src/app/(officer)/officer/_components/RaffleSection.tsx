@@ -3,6 +3,7 @@ import Link from "next/link";
 import { EmptyState } from "@/components/ui/Blocks";
 import { button, card } from "@/components/ui/styles";
 import { officerName } from "@/lib/names";
+import { includesText } from "@/lib/raffle";
 import { formatTime } from "@/lib/time";
 import type { RaffleWheelRow } from "../data";
 import { WheelOnProjector } from "./Projector";
@@ -24,9 +25,10 @@ export function RaffleSection({ eventId, wheels }: { eventId: string; wheels: Ra
         Raffle
       </h2>
       <SectionIntro about="the raffle" summary="One wheel per prize, spun on the projector.">
-        Make a wheel for each prize and spin it on the projector. Members checked in to this event are entered (officers
-        never are). A member can win each wheel once, and anyone marked &ldquo;not here&rdquo; is out for that wheel; a new wheel
-        puts everyone back in.
+        Make a wheel for each prize and spin it on the projector. Members checked in to this event are entered.
+        Committee members, directors and officers are only in if you include them when you make the wheel; the owner never is.
+        Each person can win a wheel once, and anyone marked &ldquo;not here&rdquo; is out for that wheel; a new wheel puts
+        everyone back in.
       </SectionIntro>
       <div className="space-y-4">
         {wheels.length === 0 ? (
@@ -46,6 +48,7 @@ export function RaffleSection({ eventId, wheels }: { eventId: string; wheels: Ra
 
 function WheelCard({ eventId, wheel }: { eventId: string; wheel: RaffleWheelRow }) {
   const won = wheel.raffle_draws.filter((d) => d.status === "won").length;
+  const included = includesText(wheel);
   return (
     <article className={`${card} overflow-hidden`} aria-labelledby={`wheel-${wheel.id}`}>
       <div className="flex flex-wrap items-center justify-between gap-3 p-5">
@@ -56,6 +59,7 @@ function WheelCard({ eventId, wheel }: { eventId: string; wheel: RaffleWheelRow 
           <p className="text-sm text-fg-2">
             {wheel.entrants} in the draw · {won} {won === 1 ? "winner" : "winners"}
           </p>
+          {included && <p className="text-sm text-fg-2">{included}</p>}
         </div>
         <Link
           href={`/officer/events/${eventId}/raffle/${wheel.id}`}

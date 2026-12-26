@@ -253,6 +253,61 @@ test("reduced motion, over 30 entrants: the pointer is on the winner from the fi
   }
 });
 
+test("who a wheel includes: three switches, off by default, only when it's made; shown to officers, never on the projector", async ({ page }) => {
+  const event = await createEvent({ open: true, title: "Groups Night" });
+  const mia = await createUser({ fullName: "Mia Member" });
+  const cam = await createUser({ fullName: "Cam Committee" });
+  const dee = await createUser({ fullName: "Dee Director", officer: true });
+  const oz = await createUser({ fullName: "Oz Officer", officer: true });
+  await admin.from("profiles").update({ club_title: "committee" }).eq("id", cam.id);
+  await admin.from("profiles").update({ club_title: "director" }).eq("id", dee.id);
+  for (const u of [mia, cam, dee, oz, await userByUniqname(SEEDED.owner)]) expect(await checkInAs(u, event.code)).toBe("ok");
+
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=raffle`);
+  const raffle = page.getByRole("region", { name: "Raffle" });
+  const switches = {
+    committee: raffle.getByRole("switch", { name: "Include committee members" }),
+    directors: raffle.getByRole("switch", { name: "Include directors" }),
+    officers: raffle.getByRole("switch", { name: "Include officers" }),
+  };
+  const make = async (name: string, on: (keyof typeof switches)[]) => {
+    for (const s of Object.values(switches)) await expect(s).not.toBeChecked();
+    await raffle.getByLabel("Wheel name").fill(name);
+    for (const s of on) await switches[s].check();
+    await raffle.getByRole("button", { name: "Create wheel" }).click();
+    const card = raffle.getByRole("article", { name, exact: true });
+    await expect(card).toBeVisible();
+    return card;
+  };
+
+  const plain = await make("Members", []);
+  await expect(plain).toContainText("1 in the draw");
+  await expect(plain).not.toContainText("Includes");
+  for (const [name, on, label] of [
+    ["With committee", ["committee"], "Includes committee members"],
+    ["With directors", ["directors"], "Includes directors"],
+    ["With officers", ["officers"], "Includes officers"],
+  ] as const) {
+    const card = await make(name, [...on]);
+    await expect(card).toContainText("2 in the draw");
+    await expect(card.getByText(label, { exact: true })).toBeVisible();
+  }
+  const all = await make("Everyone", ["committee", "directors", "officers"]);
+  await expect(all).toContainText("4 in the draw"); // not the owner
+  await expect(all.getByText("Includes committee members, directors and officers")).toBeVisible();
+  await expect(all.getByRole("switch", { name: /^Include/ })).toHaveCount(0);
+
+  // A wheel's name can change; who it includes can't.
+  await all.getByRole("button", { name: /Rename/ }).click();
+  await expect(all.getByRole("switch", { name: /^Include/ })).toHaveCount(0);
+
+  await page.reload();
+  await raffle.getByRole("link", { name: "Open wheel Everyone on the projector" }).click();
+  await expect(page.getByTestId("entrant-count")).toHaveText("4");
+  for (const name of ["Mia M.", "Cam C.", "Dee D.", "Oz O."]) await expect(page.getByTestId("raffle-wheel")).toContainText(name);
+  expect(await page.getByRole("main").innerText()).not.toMatch(/includes|committee members|directors|officers/i);
+});
+
 test("members and visitors can't open a raffle wheel", async ({ page }) => {
   const event = await createEvent();
   const officer = await clientAs(await userByUniqname(SEEDED.officer));
