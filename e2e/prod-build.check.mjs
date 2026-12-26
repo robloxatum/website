@@ -12,9 +12,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { startLocalSupabase } from "../scripts/local-supabase.mjs";
 
-const ROUTES = ["/auth/test-sign-in?email=a@umich.edu", "/demo", "/demo/sign-in"];
+const ROUTES = ["/auth/test-sign-in?email=a@umich.edu", "/demo", "/demo/sign-in", "/supabase/auth/v1/health"];
 /** Text that only the test sign-in and the demo contain. */
-const MARKS = ["test-sign-in", "/demo/sign-in", "app/demo/", "DEMO_PASSWORD", "DEMO_SHORTCUTS", "demo-owner", "Olive Owner"];
+const MARKS = ["test-sign-in", "/demo/sign-in", "app/demo/", "DEMO_PASSWORD", "DEMO_SHORTCUTS", "DEMO_SUPABASE_URL", '"/supabase/"', "demo-owner", "Olive Owner"];
 const local = startLocalSupabase();
 const env = {
   ...process.env,
@@ -52,7 +52,7 @@ const manifests = ["app-paths-manifest.json", "app-path-routes-manifest.json"]
   });
 for (const f of manifests) {
   const text = readFileSync(f, "utf8");
-  for (const route of ["test-sign-in", "/demo"]) if (text.includes(route)) fail(`${f} lists ${route}`);
+  for (const route of ["test-sign-in", "/demo", "/supabase"]) if (text.includes(route)) fail(`${f} lists ${route}`);
 }
 
 function* files(dir) {

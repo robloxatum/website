@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { DEMO_ACCOUNTS, demoEmail } from "../src/app/demo/accounts.ts";
-import { demoEnabled, e2eEnabled, isLocalUrl } from "../src/lib/e2e.ts";
+import { demoEnabled, demoSupabase, e2eEnabled, isLocalUrl } from "../src/lib/e2e.ts";
 import { seedDemo } from "../scripts/demo-seed.mjs";
 
 const root = new URL("../", import.meta.url);
@@ -26,6 +26,12 @@ describe("the local demo", () => {
   it("and the end-to-end tests' sign-in don't turn each other on", () => {
     assert.equal(e2eEnabled(good), false);
     assert.equal(demoEnabled({ ...good, DEMO_MODE: undefined, E2E_TEST_AUTH: "1" }), false);
+  });
+  it("puts the database on the site's own address in the demo only, and only one on this computer", () => {
+    const demo = { ...good, NEXT_PUBLIC_SUPABASE_URL: "http://localhost:3300/supabase", DEMO_SUPABASE_URL: "http://127.0.0.1:54321" };
+    assert.equal(demoSupabase(demo), "http://127.0.0.1:54321");
+    for (const change of [{ DEMO_MODE: undefined }, { NODE_ENV: "production" }, { VERCEL: "1" }, { NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co" }, { DEMO_SUPABASE_URL: undefined }, { DEMO_SUPABASE_URL: "https://example.supabase.co" }])
+      assert.equal(demoSupabase({ ...demo, ...change }), null, JSON.stringify(change));
   });
   it("local means this computer, not something that looks like it", () => {
     for (const url of ["http://localhost:54321", "http://127.0.0.1:54321", "http://[::1]:54321"]) assert.equal(isLocalUrl(url), true, url);

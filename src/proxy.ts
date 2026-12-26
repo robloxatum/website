@@ -13,6 +13,10 @@ const refuse = (status: number) => new NextResponse(null, { status, headers: { "
  * POST naming a "use cache" function as if it were a Server Action.
  */
 export async function proxy(request: NextRequest) {
+  // The demo's own database requests (next.config.ts): passed on as they are.
+  // Production builds drop this line (NODE_ENV is filled in when building).
+  if (process.env.NODE_ENV === "development" && process.env.DEMO_MODE === "1" && request.nextUrl.pathname.startsWith("/supabase/")) return NextResponse.next();
+
   // "use cache" functions are not Server Actions: never run one for a POST that
   // names it (see lib/server-reference.ts). The app's own forms and buttons
   // only send real action IDs, so this changes nothing for them.

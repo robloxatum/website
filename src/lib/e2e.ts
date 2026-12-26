@@ -31,3 +31,13 @@ export function e2eEnabled(env: Record<string, string | undefined> = process.env
 export function demoEnabled(env: Record<string, string | undefined> = process.env): boolean {
   return env["DEMO_MODE"] === "1" && env["NODE_ENV"] === "development" && !env["VERCEL"] && isLocalUrl(env["NEXT_PUBLIC_SUPABASE_URL"]);
 }
+
+/**
+ * Where the demo's /supabase/* goes: the database on this machine. In the demo
+ * the browser only ever talks to the site itself, so it also works in a browser
+ * that blocks other ports. Null (no such path) everywhere else.
+ */
+export function demoSupabase(env: Record<string, string | undefined> = process.env): string | null {
+  const url = env["DEMO_SUPABASE_URL"];
+  return demoEnabled(env) && url && isLocalUrl(url) ? url.replace(/\/$/, "") : null;
+}
