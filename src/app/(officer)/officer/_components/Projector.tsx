@@ -68,7 +68,7 @@ export function ProjectorBar() {
   return (
     <div className="mt-3 rounded-xl border border-line/70 bg-bg-2 px-3 py-2" data-testid="projector-bar">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p className="flex min-w-0 flex-1 basis-48 items-start gap-2 text-sm text-fg-2" role="status">
+        <p className="flex min-w-0 flex-1 basis-36 items-start gap-2 text-sm text-fg-2" role="status">
           {on ? <MonitorCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-ok" /> : <MonitorX aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-fg-3" />}
           <span className="min-w-0">
             {on ? (

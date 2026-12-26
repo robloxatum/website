@@ -83,7 +83,7 @@ test("officer asks → member answers in the popup → officer sees it live → 
   await answers.getByRole("listitem").filter({ hasText: "An obby" }).getByRole("button", { name: "Show" }).click();
   await expect(onScreen.getByText("An obby <b>with lava</b>", { exact: true })).toBeVisible();
   await expect(onScreen).not.toContainText("Racing");
-  await expect(answers.getByRole("listitem").filter({ hasText: "An obby" })).toContainText("On the projector");
+  await expect(answers.getByRole("listitem").filter({ hasText: "An obby" })).toContainText("Shown");
   // Hide takes it off.
   await answers.getByRole("listitem").filter({ hasText: "An obby" }).getByRole("button", { name: "Hide" }).click();
   await expect(projector.getByText("An obby <b>with lava</b>")).toHaveCount(0);
