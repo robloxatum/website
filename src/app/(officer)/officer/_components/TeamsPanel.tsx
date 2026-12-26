@@ -1,10 +1,11 @@
 "use client";
 
-import { Check, Link2, Lock, LockOpen, MonitorPlay, Pencil, Search, Shuffle, Swords, Trash2, TriangleAlert, UserPlus, UsersRound, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Link2, Lock, LockOpen, MonitorPlay, Pencil, Search, Shuffle, Swords, Trash2, TriangleAlert, UserPlus, UsersRound, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { button, card, field, label as labelStyle } from "@/components/ui/styles";
 import { GAME_LINK_MAX, SERVER_HOST_MAX } from "@/lib/game-links";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { attempt, CHECK_FIRST } from "@/lib/attempt";
 import { officerName } from "@/lib/names";
 import { usePanel } from "@/lib/read-panel";
@@ -55,11 +56,18 @@ const COUNTS = Array.from({ length: TEAMS_MAX - TEAMS_MIN + 1 }, (_, i) => i + T
  * someone who isn't checked in straight onto a team. Assignment never goes
  * over a limit ("N people don't fit"); moving someone into a full team asks
  * "Move anyway?". Updates live (team:<event id>).
+ *
+ * Each team is folded to one line (name and size) so the whole tab fits a
+ * phone; tapping a person opens a dialog to move them or mark them left.
  */
 export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId: string; eventTitle: string; initial: TeamsOverview; isOwner: boolean }) {
   const [overview, setOverview] = useState(initial);
   const [message, setMessage] = useState<Message>(null);
   const [pending, start] = useTransition();
+  const panel = useRef<HTMLDivElement>(null);
+  const [openTeams, setOpenTeams] = useState<ReadonlySet<string>>(() => new Set());
+  // Whose dialog is open. Looked up again after every read, so it follows them if another officer moves them.
+  const [picked, setPicked] = useState<string | null>(null);
 
   const reload = usePanel("teams", eventId, setOverview);
   useLiveTopics([`team:${eventId}`], () => void reload());
@@ -100,6 +108,14 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
     });
   }
 
+  /** Focus goes back to the person's row; if that moved with them, to the panel rather than the top of the page. */
+  function closePerson() {
+    setPicked(null);
+    requestAnimationFrame(() => {
+      if (!document.activeElement || document.activeElement === document.body) panel.current?.focus({ preventScroll: true });
+    });
+  }
+
   const assigned = teams.reduce((n, t) => n + t.members.length, 0);
   const { states, roll_call: rollCall, reload: reloadPresence } = usePresence();
   const running = rollCall?.running ?? false;
@@ -107,6 +123,10 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
   const noAnswer = unassigned.filter((p) => states[p.user_id] === "no_answer");
   const left = unassigned.filter((p) => states[p.user_id] === "left");
   const newcomers = present.filter((p) => settings.include_officers || !p.is_officer);
+
+  const allOpen = teams.length > 0 && teams.every((t) => openTeams.has(t.id));
+  const pickedTeam = teams.find((t) => t.members.some((p) => p.user_id === picked)) ?? null;
+  const pickedPerson = (pickedTeam?.members ?? unassigned).find((p) => p.user_id === picked) ?? null;
 
   return (
     <section aria-labelledby="teams-title">
@@ -122,7 +142,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
         draw teams: that locks them.
       </SectionIntro>
 
-      <div className={`${card} space-y-5 p-5 sm:p-6`}>
+      <div ref={panel} tabIndex={-1} className={`${card} space-y-5 p-5 outline-none sm:p-6`}>
         <RollCallControl onChanged={reload} />
         {teams.length === 0 ? (
           <SetUp pending={pending} onSetUp={(n) => run(() => setTeamCount(eventId, n))} />
@@ -267,26 +287,53 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
                     </h3>
                     <ul className="mt-2 divide-y divide-line/40" aria-label={title}>
                       {people.map((p) => (
-                        <PersonRow
-                          key={p.user_id}
-                          person={p}
-                          teams={teams}
-                          current={null}
-                          pending={pending}
-                          onMove={people === left ? undefined : (to) => moveTo(p.user_id, to)}
-                          onPresence={reload}
-                        />
+                        <PersonRow key={p.user_id} person={p} onPick={setPicked} />
                       ))}
                     </ul>
                   </div>
                 ),
             )}
 
-            <ul className="grid gap-4 lg:grid-cols-2" aria-label="Teams">
-              {teams.map((t) => (
-                <TeamCard key={t.id} team={t} teams={teams} pending={pending} run={run} onMove={moveTo} onPresence={reload} />
-              ))}
-            </ul>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-x-4">
+                <p className="text-sm text-fg-2">Open a team, then tap a person to move them or mark them left.</p>
+                <button type="button" onClick={() => setOpenTeams(allOpen ? new Set() : new Set(teams.map((t) => t.id)))} className={button({ variant: "ghost", size: "sm" })}>
+                  {allOpen ? "Close all" : "Open all"}
+                  <span className="sr-only"> teams</span>
+                </button>
+              </div>
+              <ul className="grid items-start gap-3 lg:grid-cols-2" aria-label="Teams">
+                {teams.map((t) => (
+                  <TeamCard
+                    key={t.id}
+                    team={t}
+                    open={openTeams.has(t.id)}
+                    onToggle={() =>
+                      setOpenTeams((was) => {
+                        const next = new Set(was);
+                        if (!next.delete(t.id)) next.add(t.id);
+                        return next;
+                      })
+                    }
+                    pending={pending}
+                    run={run}
+                    onPick={setPicked}
+                  />
+                ))}
+              </ul>
+            </div>
+            <PersonDialog
+              person={pickedPerson}
+              team={pickedTeam}
+              teams={teams}
+              pending={pending}
+              onClose={closePerson}
+              onMove={(to) => {
+                if (picked) moveTo(picked, to);
+                closePerson();
+              }}
+              onPresence={reload}
+            />
 
             <div className="border-t border-line/50 pt-4">
               <button
@@ -361,20 +408,21 @@ function Swatch({ color }: { color: string }) {
   return <span aria-hidden="true" className="inline-block size-4 shrink-0 rounded-full ring-2 ring-white/20" style={{ backgroundColor: color }} />;
 }
 
+/** One team: a line with its name and size; open, its link, limit and people too. */
 function TeamCard({
   team,
-  teams,
+  open,
+  onToggle,
   pending,
   run,
-  onMove,
-  onPresence,
+  onPick,
 }: {
   team: Team;
-  teams: Team[];
+  open: boolean;
+  onToggle: () => void;
   pending: boolean;
   run: (action: () => Result, ok?: string) => void;
-  onMove: (userId: string, teamId: string | null) => void;
-  onPresence: () => Promise<void>;
+  onPick: (userId: string) => void;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [editingLink, setEditingLink] = useState(false);
@@ -386,11 +434,41 @@ function TeamCard({
   const renameButton = useFocusBack(renaming);
   const linkButton = useFocusBack(editingLink);
   const maxButton = useFocusBack(editingMax);
+  const size = (
+    <span
+      data-testid="team-size"
+      role="img"
+      className={`shrink-0 rounded-md px-2 py-0.5 text-sm font-bold tabular-nums ${over ? "bg-bad/10 text-bad" : full ? "bg-maize/15 text-maize" : "bg-elevated text-fg"}`}
+      aria-label={
+        team.max_size == null
+          ? `${team.members.length} ${team.members.length === 1 ? "member" : "members"}`
+          : `${team.members.length} of ${team.max_size} places${over ? ", over the limit" : full ? ", full" : ""}`
+      }
+    >
+      {teamSizeText(team)}
+    </span>
+  );
 
   return (
     <li aria-label={name} className="overflow-hidden rounded-xl border border-line/70 bg-bg-2/50" style={{ borderTopColor: team.color, borderTopWidth: 4 }}>
-      <div className="space-y-3 p-4">
-        {renaming ? (
+      <div className="flex items-center gap-1 pr-2">
+        <h3 className="min-w-0 flex-1">
+          <button type="button" aria-expanded={open} aria-controls={`${id}-body`} onClick={onToggle} className="flex min-h-14 w-full items-center gap-2.5 pr-2 pl-4 text-left text-lg font-bold text-fg hover:text-maize">
+            <Swatch color={team.color} />
+            <span className="min-w-0 flex-1 truncate">{name}</span>
+            {!team.url && !open && <span className="shrink-0 text-xs font-normal text-fg-3">No link</span>}
+            {size}
+            <ChevronDown aria-hidden="true" className={`size-5 shrink-0 text-fg-3 transition-transform ${open ? "rotate-180" : ""}`} />
+          </button>
+        </h3>
+        {open && !renaming && (
+          <button ref={renameButton} type="button" aria-label={`Rename ${name}`} title={`Rename ${name}`} onClick={() => setRenaming(true)} className={button({ variant: "ghost", size: "sm", className: "px-2.5" })}>
+            <Pencil />
+          </button>
+        )}
+      </div>
+      <div id={`${id}-body`} hidden={!open} className="space-y-3 px-4 pb-4">
+        {renaming && (
           <form
             className="flex flex-wrap items-end gap-2"
             onSubmit={(e) => {
@@ -415,26 +493,6 @@ function TeamCard({
               Cancel
             </button>
           </form>
-        ) : (
-          <div className="flex items-center gap-2.5">
-            <Swatch color={team.color} />
-            <h3 className="min-w-0 flex-1 truncate text-lg font-bold text-fg">{name}</h3>
-            <span
-              data-testid="team-size"
-              role="img"
-              className={`rounded-md px-2 py-0.5 text-sm font-bold tabular-nums ${over ? "bg-bad/10 text-bad" : full ? "bg-maize/15 text-maize" : "bg-elevated text-fg"}`}
-              aria-label={
-                team.max_size == null
-                  ? `${team.members.length} ${team.members.length === 1 ? "member" : "members"}`
-                  : `${team.members.length} of ${team.max_size} places${over ? ", over the limit" : full ? ", full" : ""}`
-              }
-            >
-              {teamSizeText(team)}
-            </span>
-            <button ref={renameButton} type="button" aria-label={`Rename ${name}`} title={`Rename ${name}`} onClick={() => setRenaming(true)} className={button({ variant: "ghost", size: "sm", className: "px-2.5" })}>
-              <Pencil />
-            </button>
-          </div>
         )}
 
         {editingLink ? (
@@ -561,7 +619,7 @@ function TeamCard({
         ) : (
           <ul className="divide-y divide-line/40" aria-label={`${name} members`}>
             {team.members.map((p) => (
-              <PersonRow key={p.user_id} person={p} teams={teams} current={team.id} pending={pending} onMove={(to) => onMove(p.user_id, to)} onPresence={onPresence} />
+              <PersonRow key={p.user_id} person={p} onTeam onPick={onPick} />
             ))}
           </ul>
         )}
@@ -570,57 +628,101 @@ function TeamCard({
   );
 }
 
-/** A person with Here / Left, and a "Move to…" menu (other teams, or off their team) unless they left. */
-function PersonRow({
+/** A person, as one button: tapping them opens their dialog. */
+function PersonRow({ person, onTeam = false, onPick }: { person: TeamPerson; onTeam?: boolean; onPick: (userId: string) => void }) {
+  const { states } = usePresence();
+  const silent = onTeam && states[person.user_id] === "no_answer";
+  return (
+    <li>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => onPick(person.user_id)}
+        className="flex min-h-11 w-full items-center gap-2 rounded-lg py-1.5 text-left text-sm font-semibold text-fg hover:text-maize"
+      >
+        <span className="min-w-0 flex-1">
+          {officerName(person)}
+          {person.is_officer && <span className="ml-2 rounded-md bg-elevated px-1.5 py-0.5 align-middle text-xs font-semibold text-fg-2">Officer</span>}
+          {silent && <span className="ml-2 rounded-md bg-maize/15 px-1.5 py-0.5 align-middle text-xs font-semibold text-maize">No answer</span>}
+        </span>
+        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-fg-3" />
+      </button>
+    </li>
+  );
+}
+
+/** Someone's dialog: Here / Left, and a button for each other team, or off their team (unless they left). */
+function PersonDialog({
   person,
+  team,
   teams,
-  current,
   pending,
+  onClose,
   onMove,
   onPresence,
 }: {
-  person: TeamPerson;
+  person: TeamPerson | null;
+  team: Team | null;
   teams: Team[];
-  current: string | null;
   pending: boolean;
-  onMove?: (teamId: string | null) => void;
+  onClose: () => void;
+  onMove: (teamId: string | null) => void;
   onPresence: () => Promise<void>;
 }) {
-  const name = officerName(person);
   const { states } = usePresence();
-  const silent = !!current && states[person.user_id] === "no_answer";
+  const name = person ? officerName(person) : "";
+  const gone = !!person && states[person.user_id] === "left";
   return (
-    <li className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
-      <span className="min-w-0 flex-1 text-sm font-semibold text-fg">
-        {name}
-        {person.is_officer && <span className="ml-2 rounded-md bg-elevated px-1.5 py-0.5 align-middle text-xs font-semibold text-fg-2">Officer</span>}
-        {silent && <span className="ml-2 rounded-md bg-maize/15 px-1.5 py-0.5 align-middle text-xs font-semibold text-maize">No answer</span>}
-      </span>
-      <PresenceButtons userId={person.user_id} name={name} onChanged={onPresence} />
-      {onMove && (
-      <select
-        aria-label={`Move ${name}`}
-        value=""
-        disabled={pending}
-        onChange={(e) => {
-          const v = e.target.value;
-          if (v) onMove(v === "none" ? null : v);
-        }}
-        className="min-h-11 rounded-[10px] border border-fg-3/70 bg-bg-2 px-3 text-sm text-fg"
-      >
-        <option value="">{current ? "Move to…" : "Put on…"}</option>
-        {teams
-          .filter((t) => t.id !== current)
-          .map((t) => (
-            <option key={t.id} value={t.id}>
-              {teamLabel(t.name)}
-              {t.max_size != null ? ` (${teamSizeText(t)}${isTeamFull(t) ? ", full" : ""})` : ""}
-            </option>
-          ))}
-        {current && <option value="none">Remove from team</option>}
-      </select>
+    <ConfirmDialog
+      open={!!person}
+      title={name}
+      onCancel={onClose}
+      actions={
+        <button type="button" onClick={onClose} className={button({ variant: "ghost", full: true })}>
+          Close
+        </button>
+      }
+    >
+      {person && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p>{gone ? "Left the event" : team ? `On ${teamLabel(team.name)}` : "Not on a team"}</p>
+            <PresenceButtons userId={person.user_id} name={name} onChanged={onPresence} />
+          </div>
+          {!gone && (
+            <div role="group" aria-label={`Move ${name}`} className="space-y-2 border-t border-line/60 pt-3">
+              <p className="font-semibold text-fg">{team ? "Move to" : "Put on"}</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {teams
+                  .filter((t) => t.id !== team?.id)
+                  .map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      disabled={pending}
+                      onClick={() => onMove(t.id)}
+                      className="flex min-h-11 items-center gap-2 rounded-[10px] border border-fg-3/70 bg-bg-2 px-3 text-left font-semibold text-fg hover:border-maize disabled:opacity-60"
+                    >
+                      <Swatch color={t.color} />
+                      <span className="min-w-0 flex-1 truncate">{teamLabel(t.name)}</span>
+                      <span className="shrink-0 text-xs font-normal text-fg-2 tabular-nums">
+                        {teamSizeText(t)}
+                        {isTeamFull(t) && " full"}
+                      </span>
+                    </button>
+                  ))}
+              </div>
+              {team && (
+                <button type="button" disabled={pending} onClick={() => onMove(null)} className={button({ variant: "secondary", size: "sm", full: true })}>
+                  <X aria-hidden="true" />
+                  Remove from team
+                </button>
+              )}
+            </div>
+          )}
+        </>
       )}
-    </li>
+    </ConfirmDialog>
   );
 }
 

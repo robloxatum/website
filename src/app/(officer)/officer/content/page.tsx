@@ -18,7 +18,7 @@ export default function ContentPage() {
       <PageHeader
         label="Officer portal"
         title="Site content"
-        description="Community links, the Join page FAQ, the home page Featured panel and the About page. Saving updates the site right away."
+        description="Community links, the FAQ on Links, the home page Featured panel and the About page. Saving updates the site right away."
       />
       <Suspense fallback={<Skeleton className="h-[40rem]" />}>
         <Content />

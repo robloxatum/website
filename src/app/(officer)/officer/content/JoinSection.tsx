@@ -59,8 +59,8 @@ function JoinForm({
   return (
     <SectionCard
       id="join"
-      title="Join page: FAQ and “What we do”"
-      description="Plain text only (line breaks become spaces). The four “What we do” cards also show on the home page; each keeps its icon."
+      title="FAQ and “What we do”"
+      description="Plain text only (line breaks become spaces). The FAQ is on the Links page. The four “What we do” cards are on the home page, and their titles on the Join page; each keeps its icon."
       edit={edit}
       error={state.error}
       saved={!!state.version}
@@ -85,7 +85,7 @@ function JoinForm({
             <HomeWhatWeDo items={previewCards} />
           </div>
           <div>
-            <PreviewLabel>Join page: Questions</PreviewLabel>
+            <PreviewLabel>Links page: Questions</PreviewLabel>
             {previewFaq.length ? <FaqList items={previewFaq} /> : <p className="text-sm text-fg-3">No questions: the FAQ is hidden.</p>}
           </div>
         </div>
@@ -124,7 +124,7 @@ function JoinForm({
 
       <fieldset className="space-y-4">
         <legend className="mb-3 text-lg font-semibold text-fg">FAQ</legend>
-        {faqList.rows.length === 0 && <p className="text-sm text-fg-3">No questions. The Join page hides the FAQ.</p>}
+        {faqList.rows.length === 0 && <p className="text-sm text-fg-3">No questions. The Links page hides the FAQ.</p>}
         <ol className="space-y-4">
           {faqList.rows.map(({ key, item }, i) => {
             const name = `question ${i + 1}`;

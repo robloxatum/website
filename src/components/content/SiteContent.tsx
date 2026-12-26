@@ -14,19 +14,16 @@ import type { FaqItem, FeaturedPanelContent, WhatWeDoItem } from "@/lib/site-con
 
 const WHAT_WE_DO_ICONS = { game_night: Gamepad2, social: Users, game_jam: Trophy, workshop: Code2 } as const;
 
-/** "What we do" cards on /join. */
+/** "What we do" on /join: just the names, two by two (the descriptions are on the home page). */
 export function JoinWhatWeDo({ items }: { items: WhatWeDoItem[] }) {
   return (
-    <ul className="mt-5 grid gap-3 sm:grid-cols-2">
+    <ul className="grid grid-cols-2 gap-x-4 gap-y-3">
       {items.map((item) => {
         const Icon = WHAT_WE_DO_ICONS[item.key];
         return (
-          <li key={item.key} className={`${card} flex gap-3 p-4`}>
-            <Icon aria-hidden="true" className="size-7 shrink-0 text-maize" strokeWidth={1.75} />
-            <div>
-              <h3 className="text-base text-fg">{item.title}</h3>
-              <p className="mt-0.5 text-sm text-fg-2">{item.body}</p>
-            </div>
+          <li key={item.key} className="flex min-w-0 items-center gap-2.5 font-semibold text-fg">
+            <Icon aria-hidden="true" className="size-6 shrink-0 text-maize" strokeWidth={1.75} />
+            <span className="min-w-0 break-words">{item.title}</span>
           </li>
         );
       })}
@@ -54,7 +51,7 @@ export function HomeWhatWeDo({ items }: { items: WhatWeDoItem[] }) {
   );
 }
 
-/** Join page FAQ: one expandable card per question. */
+/** The FAQ on /links: one expandable card per question. */
 export function FaqList({ items }: { items: FaqItem[] }) {
   return (
     <div className="mt-5 space-y-3">

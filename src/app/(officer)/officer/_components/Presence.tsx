@@ -57,7 +57,7 @@ export function PresenceButtons({ userId, name, onChanged }: { userId: string; n
         disabled={pending}
         onClick={() => set(status)}
         className={`min-h-11 px-3 text-sm font-semibold transition-colors disabled:opacity-60 ${
-          on ? (status === "here" ? "bg-ok/15 text-ok" : "bg-bad/15 text-bad") : "text-fg-2 hover:bg-white/[0.05] hover:text-fg"
+          on ? (status === "here" ? "bg-ok/15 text-ok" : "bg-bad/25 text-fg") : "text-fg-2 hover:bg-white/[0.05] hover:text-fg"
         }`}
       >
         {label}

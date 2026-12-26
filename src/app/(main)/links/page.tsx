@@ -1,9 +1,12 @@
+import { UsersRound } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
+import { FaqList } from "@/components/content/SiteContent";
 import { pageMetadata } from "@/lib/metadata";
 import { CalendarButton, ClubLinkButtons, MailingListButton } from "@/components/ui/ClubLinkButtons";
 import { PageHeader } from "@/components/ui/Primitives";
-import { container } from "@/components/ui/styles";
-import { getCommunityLinks } from "@/lib/site-content-data";
+import { button, container } from "@/components/ui/styles";
+import { getCommunityLinks, getJoinContent } from "@/lib/site-content-data";
 
 export const metadata: Metadata = pageMetadata({
   title: "Links",
@@ -11,9 +14,9 @@ export const metadata: Metadata = pageMetadata({
   path: "/links",
 });
 
-// Linked from our Instagram bio: keep it fast and simple.
+// Linked from our Instagram bio: the links come first; the FAQ (officer-edited) is under them.
 export default async function LinksPage() {
-  const links = await getCommunityLinks();
+  const [links, { faq }] = await Promise.all([getCommunityLinks(), getJoinContent()]);
   return (
     <div className={`${container} max-w-xl! pt-10`}>
       <PageHeader label="Find us" title="Links" description="Everywhere Roblox at UM hangs out." />
@@ -22,6 +25,18 @@ export default async function LinksPage() {
         <MailingListButton full />
         <CalendarButton full />
       </div>
+      {faq.length > 0 && (
+        <section aria-labelledby="faq" className="mt-12">
+          <h2 id="faq" className="text-2xl text-fg">Questions</h2>
+          <FaqList items={faq} />
+        </section>
+      )}
+      <p className="mt-6 text-center">
+        <Link href="/about#founders" className={button({ variant: "secondary" })}>
+          <UsersRound aria-hidden="true" />
+          Meet the founders
+        </Link>
+      </p>
     </div>
   );
 }

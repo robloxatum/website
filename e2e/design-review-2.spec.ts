@@ -115,18 +115,50 @@ test("event cards show 'Details →' on phones too (Events page and Home)", asyn
   }
 });
 
-test("Join page: 'A typical event', FAQ minus when open, Events page link, the Roblox question, helper line", async ({ page }) => {
+test("Join page is short: what we do, the next event, sign up, then GroupMe and Discord; the rest is on Links", async ({ page }) => {
+  await createEvent({ startMin: 60 * 24 * 5, endMin: 60 * 24 * 5 + 60 });
   await page.goto("/join");
   const main = page.locator("main"); // not the streamed copy React swaps in
-  await expect(main.getByText("A typical event", { exact: true })).toBeVisible();
-  await expect(main.getByText("A typical meeting")).toHaveCount(0);
-
+  const join = main.getByRole("button", { name: "Join with umich" });
+  await expect(join).toBeVisible();
   const helper = main.getByText("After that, RSVP and check-in take one tap.", { exact: true });
-  await expect(helper).toBeVisible();
   // Polled: a read can land on an element React is just replacing (empty style).
   await expect.poll(() => helper.evaluate((el) => getComputedStyle(el).fontSize)).toBe("14px");
   await expect.poll(() => helper.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(169, 190, 208)"); // fg-2
 
+  await expect(main.getByText(/no experience needed/i)).toHaveCount(1); // once
+  const order = [
+    main.getByText(/^No experience needed/),
+    main.getByText("Game Nights", { exact: true }),
+    main.locator("a[href^='/events/']"),
+    join,
+    main.getByRole("link", { name: /Join our GroupMe/ }),
+    main.getByRole("link", { name: /Join our Discord/ }),
+    main.getByRole("link", { name: "More links and questions" }),
+  ];
+  const tops = [];
+  for (const l of order) tops.push((await box(l)).y);
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
+  // On a small phone the Join button is on the first screen, clear of the bottom bar.
+  if (isPhone(page)) {
+    await page.setViewportSize({ width: 375, height: 667 });
+    const bar = (await box(page.getByRole("navigation").filter({ visible: true }).last())).y;
+    const b = await box(join);
+    expect(b.y + b.height).toBeLessThanOrEqual(bar);
+  }
+  await expect(main.getByRole("link", { name: /Instagram|LinkedIn|Maize Pages/ })).toHaveCount(0);
+  await expect(main.locator("details")).toHaveCount(0);
+  // Two phone screens at most, footer included.
+  if (isPhone(page)) expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(page.viewportSize()!.height * 2);
+  await page.screenshot({ path: test.info().outputPath("join.png"), fullPage: true });
+  await expectLayoutOk(page, "join");
+  await main.getByRole("link", { name: "More links and questions" }).click();
+  await expect(page).toHaveURL(/\/links$/);
+});
+
+test("Links page: FAQ minus when open, Events page link, the Roblox question", async ({ page }) => {
+  await page.goto("/links");
+  const main = page.locator("main");
   const roblox = main.locator("details").filter({ hasText: "Are you part of Roblox?" });
   await expect(roblox).toHaveCount(1);
   // Retried: a click can land on a copy React swaps out, leaving it closed.
@@ -146,7 +178,7 @@ test("Join page: 'A typical event', FAQ minus when open, Events page link, the R
   const where = main.locator("details").filter({ hasText: "When and where do you meet?" });
   await where.locator("summary").click();
   await expect(where.getByRole("link", { name: "Events page" })).toHaveAttribute("href", "/events");
-  await page.screenshot({ path: test.info().outputPath("join.png"), fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("links.png"), fullPage: true });
 });
 
 test("home without the Featured panel: Upcoming Events takes the full width", async ({ page, browser }) => {
