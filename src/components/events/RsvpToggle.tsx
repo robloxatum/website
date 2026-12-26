@@ -5,7 +5,7 @@ import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useState } from "react";
 import { RsvpLine } from "@/components/events/RsvpLine";
-import { button } from "@/components/ui/styles";
+import { button, overPicture } from "@/components/ui/styles";
 import type { CalendarEvent } from "@/lib/calendar";
 import { loadClient } from "@/lib/supabase/client-lazy";
 
@@ -28,7 +28,19 @@ type State =
  * saved for them. RSVP never affects
  * check-in. Callers hide it once the event is over.
  */
-export function RsvpToggle({ event, primary = true, className = "" }: { event: CalendarEvent; primary?: boolean; className?: string }) {
+export function RsvpToggle({
+  event,
+  primary = true,
+  onPicture = false,
+  className = "",
+}: {
+  event: CalendarEvent;
+  primary?: boolean;
+  /** Over a picture: its outline buttons get a solid background. */
+  onPicture?: boolean;
+  className?: string;
+}) {
+  const behind = onPicture ? overPicture : "";
   const [state, setState] = useState<State>({ kind: "loading" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -140,7 +152,7 @@ export function RsvpToggle({ event, primary = true, className = "" }: { event: C
             setState({ kind: "loading" });
             setTries((n) => n + 1);
           }}
-          className={button({ variant: "secondary", size: "lg", className: "w-full sm:w-auto" })}
+          className={button({ variant: "secondary", size: "lg", className: `w-full sm:w-auto ${behind}` })}
         >
           <RotateCcw aria-hidden="true" />
           Try again
@@ -166,7 +178,7 @@ export function RsvpToggle({ event, primary = true, className = "" }: { event: C
           variant: primary && !going ? "primary" : "secondary",
           size: "lg",
           // Full width on phones, like the other event-page buttons.
-          className: `w-full sm:w-auto ${going ? "border-ok/60!" : ""} ${state.kind === "loading" ? "opacity-60" : ""}`,
+          className: `w-full sm:w-auto ${going ? "border-ok/60!" : ""} ${primary && !going ? "" : behind} ${state.kind === "loading" ? "opacity-60" : ""}`,
         })}
       >
         {going ? <CircleCheck aria-hidden="true" className="text-ok" /> : <Hand aria-hidden="true" />}
