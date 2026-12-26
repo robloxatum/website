@@ -323,13 +323,13 @@ export function WheelOnProjector({ wheelId, name }: { wheelId: string; name: str
             )}
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" disabled={pending || spinning || !on} onClick={() => run(() => spinOnProjector(eventId, wheelId, draw))} className={button({ className: "max-sm:flex-1" })}>
+            <button type="button" disabled={pending || spinning || !on} onClick={() => run(() => spinOnProjector(eventId, wheelId))} className={button({ className: "max-sm:flex-1" })}>
               <RotateCw aria-hidden="true" />
               {stopped ? "Spin again" : "Spin"}
             </button>
             {stopped && (
               <>
-                <button type="button" disabled={pending || !on} onClick={() => run(() => spinOnProjector(eventId, wheelId, draw, true))} className={button({ variant: "secondary", className: "max-sm:flex-1" })}>
+                <button type="button" disabled={pending || !on} onClick={() => run(() => spinOnProjector(eventId, wheelId, draw))} className={button({ variant: "secondary", className: "max-sm:flex-1" })}>
                   <UserX aria-hidden="true" />
                   Not here? Draw again
                 </button>

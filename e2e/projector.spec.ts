@@ -4,6 +4,7 @@
 //     signing in: it only ever gets what the room may see.
 import type { Browser, Page } from "@playwright/test";
 import { admin, checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname } from "./support/db";
+import { device, open, PUSH_BASE, register, to, type Device } from "./support/push";
 import { expect, expectAccessible, expectLayoutOk, signIn, test } from "./support/fixtures";
 
 const rpc = async (fn: string, args: Record<string, unknown>) => {
@@ -267,4 +268,93 @@ test("the roll call, the count switch, and who may open it", async ({ page, brow
   await expect(visitor).toHaveURL(/\/login/);
   await member.context().close();
   await visitor.context().close();
+});
+
+/** A wheel on a paired screen, people with phones that get notifications, and an officer on the Raffle tab. */
+async function pairedRaffle(page: Page, browser: Browser, title: string) {
+  const { event } = await eventNight(title, []);
+  const people = new Map<string, Device>();
+  for (const fullName of ["Ada Lovelace", "Ben Okafor", "Cleo Park", "Dev Shah"]) {
+    const user = await createUser({ fullName });
+    expect(await checkInAs(user, event.code)).toBe("ok");
+    const d = device();
+    await register(user, d);
+    people.set(user.id, d);
+  }
+  await rpc("create_raffle_wheel", { p_event_id: event.id, p_name: "Robux card" });
+  const { data: wheel } = await admin.from("raffle_wheels").select("id").eq("event_id", event.id).single();
+  const screen = await another(browser, page);
+  await screen.setViewportSize(PROJECTOR);
+  const reply = screen.waitForResponse((r) => r.url().endsWith("/projector/screen") && r.ok());
+  await screen.goto("/projector");
+  await rpc("pair_projector_screen", { p_event_id: event.id, p_code: ((await (await reply).json()) as { code: string }).code });
+  await rpc("set_projector", { p_event_id: event.id, p_view: "raffle", p_item_id: wheel!.id });
+  await expect(view(screen)).toHaveAttribute("data-view", "raffle");
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=raffle`);
+  const draws = async () =>
+    (await admin.from("raffle_draws").select("id, winner_user_id, status, shown_at, notified_at").eq("wheel_id", wheel!.id).order("drawn_at")).data!;
+  /** Titles of the "You won" notifications this person's phone got. */
+  const won = async (userId: string) => {
+    const d = people.get(userId)!;
+    return (await to(d)).map((r) => open(d, r).title).filter((t) => /you won/i.test(t));
+  };
+  return { event, screen, draws, won };
+}
+
+test("raffle on a paired screen: two spins in a row are two winners, and each gets “You won” once", async ({ page, browser }) => {
+  const { screen, draws, won } = await pairedRaffle(page, browser, "Paired Raffle Night");
+  const winner = screen.getByTestId("projector-winner");
+  await page.getByRole("button", { name: "Spin", exact: true }).click();
+  await expect(winner).toBeVisible({ timeout: 15_000 });
+  // The screen can't say the wheel has stopped, so the officer's does.
+  await expect(page.getByText("Winner:")).toBeVisible({ timeout: 15_000 });
+  await expect.poll(async () => (await draws())[0].shown_at).not.toBeNull();
+  const first = (await draws())[0].winner_user_id;
+  const firstName = await winner.innerText();
+  expect(await won(first)).toEqual([]); // still time for "Not here?"
+
+  await page.getByRole("button", { name: "Spin again" }).click();
+  await expect(screen.getByText("Spinning…")).toBeVisible();
+  await expect.poll(() => won(first)).toHaveLength(1);
+  await expect(winner).toBeVisible({ timeout: 15_000 });
+  expect(await winner.innerText()).not.toBe(firstName);
+  const two = await draws();
+  expect(two.map((d) => d.status)).toEqual(["won", "won"]);
+  expect(two[1].winner_user_id).not.toBe(first);
+
+  // Leaving the wheel tells the last one.
+  await expect(page.getByText("Winner:")).toBeVisible({ timeout: 15_000 });
+  await bar(page).getByRole("button", { name: "Back to QR" }).click();
+  await expect.poll(() => won(two[1].winner_user_id)).toHaveLength(1);
+  expect(await won(first)).toHaveLength(1);
+  await screen.context().close();
+});
+
+test("raffle on a paired screen: the phone that spun is gone and another officer's screen is behind: still two winners", async ({ page, browser }) => {
+  const { event, screen, draws, won } = await pairedRaffle(page, browser, "Locked Phone Night");
+  const winner = screen.getByTestId("projector-winner");
+  // The other officer's screen stops hearing about the projector before the first spin.
+  const other = await another(browser, page, SEEDED.owner, `/officer/events/${event.id}?tab=raffle`);
+  await expect(other.getByRole("button", { name: "Spin", exact: true })).toBeEnabled();
+  const behind = await rpc("projector_status", { p_event_id: event.id });
+  await other.route(/rpc\/projector_status/, (r) => r.fulfill({ json: behind }));
+  await page.getByRole("button", { name: "Spin", exact: true }).click();
+  await expect(screen.getByText("Spinning…")).toBeVisible();
+  await page.goto("about:blank"); // locked before the wheel stops
+  await expect(winner).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(3000);
+  const [one] = await draws();
+  expect(one.shown_at).toBeNull(); // nobody has said so yet
+
+  await other.getByRole("button", { name: "Spin", exact: true }).click();
+  await expect.poll(async () => (await draws()).length).toBe(2);
+  const two = await draws();
+  expect(two[1].winner_user_id).not.toBe(one.winner_user_id);
+  await expect.poll(() => won(one.winner_user_id)).toHaveLength(1);
+  await other.context().close();
+  await screen.context().close();
+});
+
+test.afterAll(async () => {
+  await admin.from("push_subscriptions").delete().like("endpoint", `${PUSH_BASE}/e2e-%`);
 });

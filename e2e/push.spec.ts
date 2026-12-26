@@ -4,58 +4,14 @@
 //     and who may save a device. A local mock push service (e2e/mock-push.mjs)
 //     stands in for Apple/Google/Mozilla: the test decrypts what it receives like a phone would.
 import type { Page } from "@playwright/test";
-import { createECDH, randomBytes, randomUUID } from "node:crypto";
-import type { IncomingMessage } from "node:http";
-import { decrypt } from "http_ece";
-import { admin, checkInAs, clientAs, createEvent, createUser, SEEDED, updateEvent, userByUniqname, type TestUser } from "./support/db";
+import { admin, checkInAs, clientAs, createEvent, createUser, SEEDED, updateEvent, userByUniqname } from "./support/db";
 import { expect, signIn, test } from "./support/fixtures";
-
-type Received = { path: string; headers: IncomingMessage["headers"]; body: Buffer };
-/** The local mock push service (e2e/mock-push.mjs); E2E builds deliver every push there. */
-const MOCK_PUSH = "http://127.0.0.1:3298";
-/** Devices use real push-service URLs (the database only accepts those). */
-const PUSH_BASE = "https://fcm.googleapis.com/fcm/send";
+import { device, open, PUSH_BASE, register, to, type Device } from "./support/push";
 
 test.afterAll(async () => {
   // Later reminder runs would try these devices again.
   await admin.from("push_subscriptions").delete().like("endpoint", `${PUSH_BASE}/e2e-%`);
 });
-
-/** A phone's push keys, so the test can decrypt what it's sent. */
-function device(kind: "ok" | "gone" = "ok") {
-  const ecdh = createECDH("prime256v1");
-  ecdh.generateKeys();
-  const auth = randomBytes(16).toString("base64url");
-  const endpoint = `${PUSH_BASE}/e2e-${kind}-${randomUUID()}`;
-  return { endpoint, p256dh: ecdh.getPublicKey().toString("base64url"), auth, ecdh };
-}
-type Device = ReturnType<typeof device>;
-
-async function register(user: TestUser, d: Device, prefs: { event_reminders?: boolean; game_links?: boolean } = {}) {
-  const { error } = await admin
-    .from("push_subscriptions")
-    .insert({ user_id: user.id, endpoint: d.endpoint, p256dh: d.p256dh, auth: d.auth, ...prefs });
-  expect(error).toBeNull();
-}
-
-const pathOf = (d: Device) => new URL(d.endpoint).pathname;
-/** What the mock push service received for this device. */
-async function to(d: Device): Promise<Received[]> {
-  const res = await fetch(`${MOCK_PUSH}/received?path=${encodeURIComponent(pathOf(d))}`);
-  const list = (await res.json()) as { path: string; headers: IncomingMessage["headers"]; body: string }[];
-  return list.map((r) => ({ ...r, body: Buffer.from(r.body, "base64") }));
-}
-
-function open(d: Device, r: Received) {
-  expect(r.headers["content-encoding"]).toBe("aes128gcm");
-  expect(r.headers["authorization"]).toMatch(/^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]+$/);
-  return JSON.parse(decrypt(r.body, { version: "aes128gcm", privateKey: d.ecdh, authSecret: d.auth }).toString()) as {
-    title: string;
-    body: string;
-    url: string;
-    tag: string;
-  };
-}
 
 async function postLink(officer: Page, url: string, label?: string) {
   await officer.getByRole("button", { name: /^(Post a link|Add a server)$/ }).click();
