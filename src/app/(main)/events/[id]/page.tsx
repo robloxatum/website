@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowUpRight, CalendarDays, CircleCheck, Clock3, Gamepad2, MapPin, QrCode, Users } from "lucide-react";
 import type { Metadata } from "next";
+import { cacheLife } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -79,6 +80,34 @@ async function checkInTime(event: PublicEvent) {
   return isCheckInTime(event);
 }
 
+/**
+ * How many buttons PrimaryActions is about to show, to keep their room while it
+ * loads. Cached with the page, so it can be a minute or so behind the clock.
+ */
+async function buttonRows(event: PublicEvent): Promise<0 | 1 | 2> {
+  "use cache";
+  cacheLife("minutes");
+  const status = eventStatus(event);
+  if (status === "completed" || status === "cancelled") return 0;
+  return isCheckInTime(event) ? 2 : 1;
+}
+
+/**
+ * The room PrimaryActions will take, so the facts below (one is a map link)
+ * don't move under a finger when it arrives. Heights as in PrimaryActions:
+ * stacked buttons on phones, side by side from sm up.
+ */
+function ButtonRoom({ rows }: { rows: 0 | 1 | 2 }) {
+  if (!rows) return null;
+  return (
+    <div aria-hidden="true" className={`mt-6 flex flex-col gap-3 sm:flex-row lg:col-start-1 ${rows === 2 ? "h-32 sm:h-16" : "h-16"}`}>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="h-13 w-full animate-pulse rounded-xl bg-elevated/70 sm:w-44" />
+      ))}
+    </div>
+  );
+}
+
 async function EventDetails({ params }: { params: PageProps<"/events/[id]">["params"] }) {
   const { id } = await params;
   const event = await getPublicEvent(id);
@@ -90,6 +119,8 @@ async function EventDetails({ params }: { params: PageProps<"/events/[id]">["par
   const lists = await getEventLists();
   const listed = [...lists.upcoming, ...lists.cancelled, ...lists.past].find((e) => e.id === event.id);
   const cover = listed ? listed.cover : coverFor(event);
+
+  const rows = await buttonRows(event);
 
   // Building codes spelled out here ("CCCB 1420" -> Central Campus Classroom Building, Room 1420); cards keep the code.
   const place = resolveLocation(event.location);
@@ -135,7 +166,7 @@ async function EventDetails({ params }: { params: PageProps<"/events/[id]">["par
         </div>
 
         {/* The main action, right under the title: on a small phone it stays clear of the bar at the bottom. */}
-        <Suspense fallback={null}>
+        <Suspense fallback={<ButtonRoom rows={rows} />}>
           <PrimaryActions event={event} />
         </Suspense>
 

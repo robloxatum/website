@@ -90,6 +90,9 @@ test("saves made while the public pages are being refreshed still show", async (
     const shown = async () => {
       const cards = async (path: string) => {
         await visitor.goto(path);
+        // Parts that streamed in wait in a hidden box at the end of the page, for
+        // up to 0.3 s after it has loaded, before they show: read it after that.
+        await expect(visitor.locator('body > div[hidden][id^="S:"]')).toHaveCount(0);
         const texts = await visitor.locator("main a[href^='/events/']").filter({ hasText: `${run}` }).allInnerTexts();
         return (what: string) => texts.filter((t) => t.includes(title(what))).join().toLowerCase();
       };
