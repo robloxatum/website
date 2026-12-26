@@ -5,7 +5,7 @@
 // the first moment, or not at all (src/lib/first-paint.ts).
 import { spawn } from "node:child_process";
 import type { Page } from "@playwright/test";
-import { admin, checkInAs, createEvent, createUser } from "./support/db";
+import { admin, checkInAs, createEvent, createUser, SEEDED } from "./support/db";
 import { expect, isPhone, signIn, test } from "./support/fixtures";
 
 /** Makes every read of the check-ins wait, as on a slow day; resolves when they can go on. */
@@ -113,6 +113,44 @@ for (const [when, times] of [
     expect(await places(), "coming back").toHaveLength(1);
   });
 }
+
+test("Home, a member who said they're going: nothing moves, on a tap or coming back", async ({ page, browser }) => {
+  // Home's list is cached: an officer's save refreshes it, so there's an event to go to.
+  const event = await createEvent({ open: true });
+  const officer = await browser.newPage();
+  await signIn(officer, SEEDED.officer, `/officer/events/${event.id}?tab=details`);
+  await officer.getByLabel("Location").fill("BBB 1690");
+  await officer.getByRole("button", { name: "Save changes" }).click();
+  await expect(officer.getByText("Saved!")).toBeVisible();
+  await officer.close();
+  await signIn(page, await createUser(), "/");
+  // Where every section and the footer are, at every frame once the member's part has arrived.
+  await page.addInitScript(() => {
+    const places = new Set<string>();
+    Object.assign(window, { places });
+    const look = () => {
+      if (document.querySelector("main [data-testid=member-hero] button"))
+        places.add([...document.querySelectorAll("main section, footer")].map((el) => Math.round(el.getBoundingClientRect().top + scrollY)).join(" "));
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  const places = () => page.evaluate(() => [...(window as unknown as { places: Set<string> }).places]);
+  const hero = page.getByTestId("member-hero");
+  const going = hero.getByRole("button", { name: "You’re going" });
+
+  await page.goto("/");
+  await hero.getByRole("button", { name: "I’m going" }).click();
+  await expect(going).toHaveAttribute("aria-pressed", "true");
+  await page.waitForTimeout(300);
+  expect(await places(), "tapping it").toHaveLength(1);
+
+  await page.reload();
+  await expect(going).toHaveAttribute("aria-pressed", "true");
+  await page.waitForTimeout(300);
+  expect(await places(), "coming back").toHaveLength(1);
+  await expect(hero).not.toContainText("Only officers can see RSVPs"); // the button says it all
+});
 
 test("'Get the app' never pushes a page down: there from the start, also when Android offers to install", async ({ page }) => {
   test.skip(!isPhone(page), "phones only");

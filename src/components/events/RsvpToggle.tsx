@@ -4,7 +4,7 @@ import { CircleCheck, Hand, LogIn, RotateCcw } from "lucide-react";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useState } from "react";
-import { RsvpLine, useRsvpLineElsewhere } from "@/components/events/RsvpLine";
+import { RsvpLine } from "@/components/events/RsvpLine";
 import { button } from "@/components/ui/styles";
 import type { CalendarEvent } from "@/lib/calendar";
 import { loadClient } from "@/lib/supabase/client-lazy";
@@ -31,7 +31,6 @@ type State =
 export function RsvpToggle({ event, primary = true, className = "" }: { event: CalendarEvent; primary?: boolean; className?: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [busy, setBusy] = useState(false);
-  const elsewhere = useRsvpLineElsewhere();
   const [error, setError] = useState<string | null>(null);
   // Goes up on each "Try again".
   const [tries, setTries] = useState(0);
@@ -173,17 +172,15 @@ export function RsvpToggle({ event, primary = true, className = "" }: { event: C
         {going ? <CircleCheck aria-hidden="true" className="text-ok" /> : <Hand aria-hidden="true" />}
         {going ? <>You&rsquo;re going</> : <>I&rsquo;m going</>}
       </button>
-      <div aria-live="polite">
-        {error && <p className="text-sm font-semibold text-bad">{error}</p>}
-        <RsvpLine>
-          {state.kind === "ready" && state.going && (
-            <p className="text-sm text-fg-2">
-              {state.justJoined ? "You're on the list. " : "You said you're going. "}
-              Only officers can see RSVPs. {elsewhere ? <>Tap &ldquo;You&rsquo;re going&rdquo; to undo.</> : "Tap again to undo."}
-            </p>
-          )}
-        </RsvpLine>
-      </div>
+      <div aria-live="polite">{error && <p className="text-sm font-semibold text-bad">{error}</p>}</div>
+      <RsvpLine>
+        {state.kind === "ready" && state.going && (
+          <p className="text-sm text-fg-2">
+            {state.justJoined ? "You're on the list. " : "You said you're going. "}
+            Only officers can see RSVPs. Tap &ldquo;You&rsquo;re going&rdquo; to undo.
+          </p>
+        )}
+      </RsvpLine>
     </div>
   );
 }
