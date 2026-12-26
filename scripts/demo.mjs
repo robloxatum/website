@@ -46,7 +46,9 @@ for (const f of readdirSync(".").filter((f) => f.startsWith(".env") && f !== ".e
 const env = {
   ...process.env,
   ...fromFiles,
-  NEXT_PUBLIC_SUPABASE_URL: local.apiUrl,
+  // Through the site itself (next.config.ts), so a browser that blocks other ports works too.
+  NEXT_PUBLIC_SUPABASE_URL: `http://localhost:${PORT}/supabase`,
+  DEMO_SUPABASE_URL: local.apiUrl,
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: local.publishableKey,
   NEXT_PUBLIC_SITE_URL: `http://localhost:${PORT}`,
   SUPABASE_SECRET_KEY: local.secretKey, // the local database's own

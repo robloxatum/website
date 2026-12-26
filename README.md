@@ -56,7 +56,7 @@ npm run dev                  # http://localhost:3000
 npm run demo                 # http://localhost:3300/demo
 ```
 
-Needs Docker running. It starts the local Supabase, **erases the local database**, fills it with made-up people and events, and starts the site with a page to sign in as a fake owner, officer, director, committee member, member or deleted account. It never touches the real project: it overrides `.env.local`, refuses any database that isn't on this computer, and only this computer can open it. Its pages are `*.demo.ts(x)` files, which other builds don't compile (`next.config.ts`, `e2e/prod-build.check.mjs`). It shares the local database with `npm run test:e2e`, so don't run both at once. `npm run test:demo` checks every button.
+Needs Docker running. It starts the local Supabase, **erases the local database**, fills it with made-up people and events, and starts the site with a page to sign in as a fake owner, officer, director, committee member, member or deleted account. It never touches the real project: it overrides `.env.local`, refuses any database that isn't on this computer, and only this computer can open it. Its pages are `*.demo.ts(x)` files, which other builds don't compile (`next.config.ts`, `e2e/prod-build.check.mjs`). It shares the local database with `npm run test:e2e`, so don't run both at once. The browser only talks to `http://localhost:3300`: the database is at `/supabase/*` there, websockets included, so a browser that blocks other local ports works too. `npm run test:demo` checks every button with those ports blocked.
 
 Checks:
 

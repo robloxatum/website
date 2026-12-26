@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks the local demo (npm run test:demo): starts it, signs in with every
-// button and opens every screen. Like npm run demo, it erases the local database.
+// button and opens every screen, in a browser that can reach nothing on this
+// computer but the site itself (no database port). Like npm run demo, it erases the local database.
 import { spawn } from "node:child_process";
 import { networkInterfaces } from "node:os";
 import { chromium, devices } from "@playwright/test";
@@ -10,6 +11,15 @@ const problems = [];
 const check = (ok, what) => {
   console.log(`${ok ? "✓" : "✖"} ${what}`);
   if (!ok) problems.push(what);
+};
+
+/** Whether it becomes true within 15 seconds. */
+const until = async (test) => {
+  for (let i = 0; i < 60; i++) {
+    if (await test()) return true;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
 };
 
 const demo = spawn("npm", ["run", "demo"], { stdio: ["ignore", "pipe", "pipe"], detached: true });
@@ -25,7 +35,7 @@ try {
   if (!up) throw new Error(`The demo didn't start:\n${log.slice(-2000)}`);
 
   const csp = (await fetch(`${URL_}/demo`)).headers.get("content-security-policy") ?? "";
-  check(csp.includes("http://127.0.0.1:54321") && !csp.includes("supabase.co"), "talks only to the local database");
+  check(!csp.includes("54321") && !csp.includes("supabase.co"), "pages may only talk to the site itself");
   const lan = Object.values(networkInterfaces()).flat().find((a) => a.family === "IPv4" && !a.internal)?.address;
   if (lan) check(!(await fetch(`http://${lan}:3300/demo`, { signal: AbortSignal.timeout(3000) }).then(() => true, () => false)), "other devices can't open it");
   const post = (body) => fetch(`${URL_}/demo/sign-in`, { method: "POST", redirect: "manual", body: new URLSearchParams(body) });
@@ -35,10 +45,28 @@ try {
 
   browser = await chromium.launch();
   const context = await browser.newContext({ ...devices["Desktop Chrome"], viewport: { width: 1280, height: 900 } });
-  const page = await context.newPage();
   const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  const open = async (button) => {
+  const elsewhere = []; // requests to any other port on this computer: refused
+  const seen = { rest: 0, auth: 0 }; // database requests answered through the site
+  const frames = []; // what the live connections received
+  const newPage = async (ctx) => {
+    const other = (url) => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && url.port !== "3300";
+    await ctx.route(other, (route) => (elsewhere.push(route.request().url()), route.abort()));
+    await ctx.routeWebSocket(other, (ws) => (elsewhere.push(ws.url()), ws.close()));
+    const page = await ctx.newPage();
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("response", (res) => {
+      const api = /^http:\/\/localhost:3300\/supabase\/(rest|auth)\//.exec(res.url())?.[1];
+      if (api && res.ok()) seen[api]++;
+    });
+    page.on("websocket", (ws) => {
+      if (ws.url().startsWith("ws://localhost:3300/supabase/realtime/")) ws.on("framereceived", (f) => frames.push(String(f.payload)));
+    });
+    return page;
+  };
+  const page = await newPage(context);
+  const open = async (button, page_ = page) => {
+    const page = page_;
     await page.goto(`${URL_}/demo`);
     await page.getByRole("button", { name: button, exact: true }).click();
     await page.waitForURL((u) => !u.pathname.startsWith("/demo"));
@@ -54,8 +82,8 @@ try {
     ["Deleted account", "/login", "This account was deleted"],
   ]) {
     const url = await open(button);
-    const seen = await page.getByText(text).filter({ visible: true }).first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
-    check(url.pathname === path && seen, `${button}: ${url.pathname}, "${text}"`);
+    const shown = await page.getByText(text).filter({ visible: true }).first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
+    check(url.pathname === path && shown, `${button}: ${url.pathname}, "${text}"`);
   }
   // Signed out by the deleted account's button: no officer pages.
   await page.goto(`${URL_}/officer`);
@@ -69,6 +97,27 @@ try {
     const url = await open(s.trim());
     check(url.pathname.startsWith("/officer") && !(await page.getByText("Officers only").count()), `${s.trim()}: ${url.pathname.replace(/[0-9a-f-]{36}/g, "…")}`);
   }
+
+  // Live updates: a member leaves on their phone, and the officer's Teams tab hears it.
+  await open("Teams (Officer)");
+  const count = page.getByTestId("here-count");
+  const before = await count.textContent();
+  await until(() => frames.some((f) => f.includes("presence:") && f.includes('"ok"')));
+  const phone = await newPage(await browser.newContext({ ...devices["iPhone 15"], defaultBrowserType: undefined }));
+  // The open question, then the live poll, pop up over the page: close them.
+  const notNow = phone.getByRole("button", { name: "Not now" });
+  await phone.addLocatorHandler(notNow, () => notNow.click(), { noWaitAfter: true });
+  await open("Member", phone);
+  const from = frames.length;
+  await phone.getByRole("button", { name: "I'm leaving" }).click();
+  await phone.getByRole("dialog").getByRole("button", { name: "I'm leaving" }).click();
+  await phone.getByRole("button", { name: "I'm back" }).waitFor();
+  check(await until(() => frames.slice(from).some((f) => f.includes("presence:") && f.includes("changed"))), "live updates arrive through the site");
+  check(await until(async () => (await count.textContent()) !== before), `the officer sees it: ${before} → ${await count.textContent()}`);
+  const signIn = await phone.evaluate(() => fetch("/supabase/auth/v1/health").then((r) => r.status));
+  check(seen.rest > 0 && signIn === 200, `database requests go through the site (${seen.rest} answered; sign-in service ${signIn})`);
+  check(elsewhere.length === 0, `nothing asked for another port${elsewhere.length ? `: ${[...new Set(elsewhere)].join(", ")}` : ""}`);
+
   check(errors.length === 0, `no errors in the browser${errors.length ? `: ${errors.join("; ")}` : ""}`);
 } catch (err) {
   problems.push(err.message);

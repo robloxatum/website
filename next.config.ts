@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { NextConfig } from "next";
 import { readCoverManifest } from "./src/lib/cover-manifest";
-import { demoEnabled, e2eEnabled } from "./src/lib/e2e";
+import { demoEnabled, demoSupabase, e2eEnabled } from "./src/lib/e2e";
 import { secureAuthCookies } from "./src/lib/supabase/cookie-options";
 
 // End-to-end test builds (scripts/e2e.mjs) only. Refuse to make one that could
@@ -16,6 +16,9 @@ const demo = demoEnabled();
 if (process.env.DEMO_MODE === "1" && !demo) {
   throw new Error("DEMO_MODE=1 is for `npm run demo` only: next dev with a local NEXT_PUBLIC_SUPABASE_URL (and not Vercel). Refusing to run.");
 }
+
+const demoDatabase = demoSupabase();
+if (demo && !demoDatabase) throw new Error("DEMO_MODE=1 needs a local DEMO_SUPABASE_URL. Refusing to run.");
 
 const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
@@ -85,6 +88,8 @@ const nextConfig: NextConfig = {
   ...(e2e ? { pageExtensions: ["e2e.ts", "tsx", "ts", "jsx", "js"], distDir: ".next-e2e" } : {}),
   // The demo also compiles *.demo.ts(x): the fake accounts' sign-in page.
   ...(demo ? { pageExtensions: ["demo.tsx", "demo.ts", "tsx", "ts", "jsx", "js"], distDir: ".next-demo", devIndicators: false } : {}),
+  // The demo's database, on the site's own address (websockets too).
+  ...(demoDatabase ? { rewrites: async () => ({ beforeFiles: [{ source: "/supabase/:path*", destination: `${demoDatabase}/:path*` }], afterFiles: [], fallback: [] }) } : {}),
   htmlLimitedBots,
   // AUTH_COOKIE_SECURE: auth cookies are Secure in production builds only (see cookie-options.ts).
   env: { DEFAULT_COVERS: JSON.stringify(defaultCovers), AUTH_COOKIE_SECURE: secureAuthCookies(process.env.VERCEL_ENV) ? "1" : "" },
@@ -95,8 +100,9 @@ const nextConfig: NextConfig = {
   // Only flyers from the public Supabase Storage bucket go through the
   // optimizer. Roblox avatars are loaded straight from Roblox's CDN
   // (`unoptimized` in Avatar/FounderAvatar), so nobody can make our optimizer
-  // fetch arbitrary *.rbxcdn.com images (audit 3, M-1).
-  images: { formats: ["image/avif", "image/webp"], qualities: [50, 75], remotePatterns: flyerImages },
+  // fetch arbitrary *.rbxcdn.com images (audit 3, M-1). Only the demo's
+  // database is on this computer, so only the demo may fetch flyers from it.
+  images: { formats: ["image/avif", "image/webp"], qualities: [50, 75], remotePatterns: flyerImages, ...(demo ? { dangerouslyAllowLocalIP: true } : {}) },
   turbopack: {
     rules: {
       "*.css": {
