@@ -20,6 +20,9 @@ const APPS: [RegExp, string][] = [
   [/\bLine\//i, "LINE"],
 ];
 
+/** Any of them, or an Android WebView, as one case-insensitive pattern (lib/first-paint.ts). */
+export const IN_APP_PATTERN = [...APPS.map(([re]) => re.source), "Android.*; wv\\)"].join("|");
+
 /**
  * The in-app browser this user agent belongs to, or null for a real browser.
  * Also catches any Android WebView ("; wv)"), which Google blocks too.
