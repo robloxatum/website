@@ -10,6 +10,7 @@ import { usePanel } from "@/lib/read-panel";
 import { formatTime } from "@/lib/time";
 import { useLiveTopics } from "@/lib/use-live-topics";
 import { askQuestion, closeQuestion, deleteQuestion, setAnswerShown, type AskFormState } from "../actions";
+import { QuestionOnProjector } from "./Projector";
 import { SectionIntro } from "./SectionIntro";
 import type { EventQuestionRow } from "../data";
 
@@ -187,6 +188,9 @@ function OpenQuestion({ eventId, question, onChanged }: { eventId: string; quest
           )}
         </span>
       </div>
+      <div className="px-5 pb-4">
+        <QuestionOnProjector questionId={question.id} text={question.text} />
+      </div>
       <div className="border-t border-line/50">
         <AnswerList answers={question.answers} onChanged={onChanged} />
       </div>
@@ -223,7 +227,7 @@ function AnswerRow({ answer, onChanged }: { answer: Answer; onChanged: () => Pro
         <p id={`a-${answer.id}`} className={`break-words ${answer.hidden ? "text-fg-3 line-through" : "font-semibold text-fg"}`}>{answer.text}</p>
         {(answer.shown || answer.hidden) && (
           <p className="text-xs text-fg-3">
-            {answer.shown && <span className="font-semibold text-ok">On the projector</span>}
+            {answer.shown && <span className="font-semibold text-ok">Shown</span>}
             {answer.hidden && <span className="font-semibold">Hidden</span>}
           </p>
         )}

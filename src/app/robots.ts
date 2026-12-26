@@ -7,7 +7,7 @@ import type { MetadataRoute } from "next";
  * deployments ask not to be indexed at all. This is a request to well-behaved
  * crawlers, not access control: those pages check who's signed in themselves.
  */
-const PRIVATE_PATHS = ["/officer", "/profile", "/welcome", "/checkin", "/play", "/login", "/auth/", "/api/"];
+const PRIVATE_PATHS = ["/officer", "/profile", "/welcome", "/checkin", "/play", "/projector", "/login", "/auth/", "/api/"];
 
 export default function robots(): MetadataRoute.Robots {
   if (process.env.VERCEL_ENV === "preview") return { rules: { userAgent: "*", disallow: "/" } };

@@ -25,6 +25,7 @@ import {
 } from "@/lib/teams";
 import { useFocusBack } from "@/lib/use-focus-back";
 import { atEvent } from "@/lib/presence";
+import { ShowOnProjector } from "./Projector";
 import { PresenceButtons, RollCallControl, usePresence } from "./Presence";
 import { SectionIntro } from "./SectionIntro";
 import { useLiveTopics } from "@/lib/use-live-topics";
@@ -223,6 +224,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
                 <MonitorPlay aria-hidden="true" />
                 Present teams
               </Link>
+              <ShowOnProjector view="teams" name="teams" />
             </div>
 
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-6">
@@ -254,7 +256,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
               </p>
             )}
 
-            <div aria-live="polite" className="min-h-5">
+            <div aria-live="polite" className={message ? "" : "mb-0!"}>
               {message && (
                 <p role={message.tone === "bad" ? "alert" : "status"} className={`text-sm font-semibold ${message.tone === "bad" ? "text-bad" : "text-ok"}`}>
                   {message.text}
@@ -295,9 +297,9 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
             )}
 
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-x-4">
-                <p className="text-sm text-fg-2">Open a team, then tap a person to move them or mark them left.</p>
-                <button type="button" onClick={() => setOpenTeams(allOpen ? new Set() : new Set(teams.map((t) => t.id)))} className={button({ variant: "ghost", size: "sm" })}>
+              <div className="flex items-center justify-between gap-x-3">
+                <p className="min-w-0 text-sm text-fg-2">Open a team, then tap a person to move them or mark them left.</p>
+                <button type="button" onClick={() => setOpenTeams(allOpen ? new Set() : new Set(teams.map((t) => t.id)))} className={button({ variant: "ghost", size: "sm", className: "shrink-0" })}>
                   {allOpen ? "Close all" : "Open all"}
                   <span className="sr-only"> teams</span>
                 </button>

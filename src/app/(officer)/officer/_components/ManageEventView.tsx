@@ -28,6 +28,7 @@ import { LivePollsPanel } from "./LivePollsPanel";
 import { LiveQuestionsPanel } from "./LiveQuestionsPanel";
 import { RaffleSection } from "./RaffleSection";
 import { RemoveCheckin } from "./RemoveCheckin";
+import { ShowOnProjector } from "./Projector";
 import { SectionIntro } from "./SectionIntro";
 import { TeamsPanel } from "./TeamsPanel";
 import { PresenceButtons, PresenceProvider } from "./Presence";
@@ -120,6 +121,7 @@ export function ManageEventView({
                           <RefreshCw aria-hidden="true" />
                           New code
                         </ActionButton>
+                        {event.state === "active" && <ShowOnProjector view="idle" name="check-in QR" />}
                       </div>
                     </div>
                     <p className="text-sm text-fg-2">

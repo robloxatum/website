@@ -6295,6 +6295,208 @@ do $$ declare v_event uuid; n int; begin
   assert not has_function_privilege('authenticated', 'private.broadcast_checkin_flags()', 'execute'), 'live flags: members can''t call it';
 end $$;
 
+-- The projector: officers control it, paired screens only read what the room may see.
+insert into public.events (title, starts_at, ends_at, checkin_open, capacity) values ('Projector Night', now() - interval '1 hour', now() + interval '1 hour', true, 40);
+select set_config('test.pj', (select id::text from public.events where title = 'Projector Night'), true);
+insert into public.attendance (event_id, user_id) select current_setting('test.pj')::uuid, pg_temp.k_user(n) from generate_series(3, 5) n;
+update public.profiles set full_name = 'Pjfirst Secretlast' || right(id::text, 1), uniqname = 'pjuniq' || right(id::text, 1), deactivated_at = null
+ where id in (select pg_temp.k_user(n) from generate_series(3, 5) n);
+create function pg_temp.pj() returns uuid language sql as $$ select current_setting('test.pj')::uuid $$;
+create function pg_temp.pj_token(n int) returns text language sql as $$ select rpad('screen' || n, 43, 'x') $$;
+grant execute on function pg_temp.pj(), pg_temp.pj_token(int) to anon, authenticated;
+
+-- Members and signed-out people: nothing. No one writes the tables directly.
+select pg_temp.k_as(3);
+set local role authenticated;
+do $$ begin
+  assert (select count(*) from public.event_projector) = 0, 'projector: members read nothing';
+  assert pg_temp.k_err(format('select public.projector_view(%L)', pg_temp.pj())) = '42501'
+     and pg_temp.k_err(format('select public.projector_status(%L)', pg_temp.pj())) = '42501'
+     and pg_temp.k_err(format('select public.set_projector(%L, %L)', pg_temp.pj(), 'idle')) = '42501'
+     and pg_temp.k_err(format('select public.set_projector_count(%L, true)', pg_temp.pj())) = '42501'
+     and pg_temp.k_err(format('select public.spin_projector_wheel(%L, %L)', pg_temp.pj(), pg_temp.pj())) = '42501'
+     and pg_temp.k_err(format('select public.pair_projector_screen(%L, %L)', pg_temp.pj(), 'ABCDEF')) = '42501'
+     and pg_temp.k_err(format('select public.unpair_projector_screen(%L, %L)', pg_temp.pj(), pg_temp.pj())) = '42501', 'projector: members control nothing';
+  assert pg_temp.k_err('select 1 from private.projector_screens') = '42501', 'projector: screens can''t be read';
+end $$;
+reset role;
+do $$ declare f text; begin
+  foreach f in array array['public.projector_view(uuid)', 'public.set_projector(uuid,text,uuid,boolean,boolean,boolean)', 'public.set_projector_count(uuid,boolean)',
+    'public.spin_projector_wheel(uuid,uuid)', 'public.projector_status(uuid)', 'public.pair_projector_screen(uuid,text)', 'public.unpair_projector_screen(uuid,uuid)',
+    'public.present_event_code(uuid)', 'private.projector_payload(uuid)', 'private.current_event_code(uuid)'] loop
+    assert not has_function_privilege('anon', f, 'execute'), 'projector: signed out, no ' || f;
+  end loop;
+  assert not has_function_privilege('authenticated', 'private.projector_payload(uuid)', 'execute')
+     and not has_function_privilege('authenticated', 'private.current_event_code(uuid)', 'execute'), 'projector: helpers are internal';
+  assert not has_table_privilege('anon', 'public.event_projector', 'select')
+     and not has_table_privilege('authenticated', 'public.event_projector', 'insert, update, delete'), 'projector: only functions write';
+end $$;
+
+-- An officer sets things up: a quiz, a question, teams, a wheel and a roll call.
+select pg_temp.k_as(2);
+set local role authenticated;
+do $$ declare v uuid; other uuid; begin
+  assert (public.projector_view(pg_temp.pj()) ->> 'view') = 'idle', 'projector: starts on the check-in screen';
+  assert (public.projector_view(pg_temp.pj()) ->> 'count')::int = 3 and length(public.projector_view(pg_temp.pj()) ->> 'code') = 5, 'projector: code and count';
+  assert ((public.projector_status(pg_temp.pj()) -> 'projector') ->> 'window_open')::boolean, 'projector: a window is open';
+  perform public.set_projector_count(pg_temp.pj(), true);
+  assert public.projector_view(pg_temp.pj()) ->> 'count' is null, 'projector: hidden count isn''t sent';
+  perform public.set_projector_count(pg_temp.pj(), false);
+  v := public.create_event_poll(pg_temp.pj(), 'Which year?', 'quiz', array['2004', '2006'], null, 2);
+  perform set_config('test.pj_poll', v::text, true);
+  perform public.open_event_poll(v);
+  v := public.ask_event_question(pg_temp.pj(), 'What should we play?');
+  perform set_config('test.pj_q', v::text, true);
+  perform public.set_event_team_count(pg_temp.pj(), 2);
+  perform public.shuffle_event_teams(pg_temp.pj());
+  perform public.create_raffle_wheel(pg_temp.pj(), 'Prize');
+  perform public.start_roll_call(pg_temp.pj(), 3);
+  -- Only things of this event, and only real ones.
+  assert pg_temp.k_err(format('select public.set_projector(%L, %L, %L)', pg_temp.pj(), 'poll', pg_temp.pj())) = 'P0002'
+     and pg_temp.k_err(format('select public.set_projector(%L, %L)', pg_temp.pj(), 'poll')) = 'P0002'
+     and pg_temp.k_err(format('select public.set_projector(%L, %L)', pg_temp.pj(), 'members')) = 'P0002', 'projector: no other views';
+end $$;
+reset role;
+select set_config('test.pj_wheel', (select id::text from public.raffle_wheels where event_id = pg_temp.pj()), true);
+insert into public.question_answers (question_id, sender_id, text, shown, hidden) values
+  (current_setting('test.pj_q')::uuid, pg_temp.k_user(3), 'Shown answer', true, false),
+  (current_setting('test.pj_q')::uuid, pg_temp.k_user(4), 'Private answer', false, false),
+  (current_setting('test.pj_q')::uuid, pg_temp.k_user(5), 'Removed answer', false, true);
+
+-- A screen nobody is signed in on: a code, then only its own event's view.
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+set local role anon;
+do $$ declare v jsonb; begin
+  assert (public.projector_screen_view(pg_temp.pj_token(1)) ->> 'status') = 'gone', 'screen: an unknown key gets nothing';
+  assert pg_temp.k_err('select public.start_projector_screen(''short'')') = '22023', 'screen: weak keys refused';
+  v := public.start_projector_screen(pg_temp.pj_token(1));
+  assert v ->> 'status' = 'waiting' and v ->> 'code' ~ '^[A-Z]{6}$' and not v ? 'payload', 'screen: a code, no event';
+  perform set_config('test.pj_code', v ->> 'code', true);
+  v := public.start_projector_screen(pg_temp.pj_token(2));
+  perform set_config('test.pj_code2', v ->> 'code', true);
+end $$;
+reset role;
+select pg_temp.k_as(2);
+set local role authenticated;
+do $$ declare v uuid; begin
+  assert pg_temp.k_err(format('select public.pair_projector_screen(%L, %L)', pg_temp.pj(), 'IIIIII')) = 'P0002', 'pairing: a wrong code';
+  v := public.pair_projector_screen(pg_temp.pj(), lower(left(current_setting('test.pj_code'), 3)) || '-' || right(current_setting('test.pj_code'), 3));
+  perform set_config('test.pj_screen', v::text, true);
+  assert pg_temp.k_err(format('select public.pair_projector_screen(%L, %L)', pg_temp.pj(), current_setting('test.pj_code'))) = 'P0002', 'pairing: a code works once';
+  assert jsonb_array_length(public.projector_status(pg_temp.pj()) -> 'screens') = 1, 'pairing: officers see the screen';
+end $$;
+reset role;
+update private.projector_screens set code_expires_at = now() - interval '1 second' where event_id is null;
+select pg_temp.k_as(2);
+set local role authenticated;
+do $$ begin
+  assert pg_temp.k_err(format('select public.pair_projector_screen(%L, %L)', pg_temp.pj(), current_setting('test.pj_code2'))) = 'P0002', 'pairing: an expired code';
+end $$;
+reset role;
+do $$ begin
+  assert (select count(*) from private.projector_screens where token_hash::text like '%' || pg_temp.pj_token(1) || '%') = 0
+     and (select octet_length(token_hash) from private.projector_screens where id = current_setting('test.pj_screen')::uuid) = 32, 'screen: only a hash is kept';
+end $$;
+
+-- Every view, as a paired screen reads it: nothing private in any of them.
+do $$
+declare
+  v jsonb;
+  t text;
+  n int;
+  spec text[];
+begin
+  foreach spec slice 1 in array array[
+    ['idle', null], ['poll', current_setting('test.pj_poll')], ['question', current_setting('test.pj_q')],
+    ['raffle', current_setting('test.pj_wheel')], ['teams', null], ['roll_call', null]] loop
+    for n in 0..1 loop
+      perform pg_temp.k_as(2);
+      set local role authenticated;
+      perform public.set_projector(pg_temp.pj(), spec[1], spec[2]::uuid, n = 1);
+      if spec[1] = 'raffle' and n = 1 then
+        perform public.spin_projector_wheel(pg_temp.pj(), spec[2]::uuid);
+        assert pg_temp.k_err(format('select public.spin_projector_wheel(%L, %L)', pg_temp.pj(), spec[2])) = 'P0001', 'raffle: two officers at once get one spin';
+      end if;
+      reset role;
+      perform set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+      set local role anon;
+      v := public.projector_screen_view(pg_temp.pj_token(1));
+      reset role;
+      t := v::text;
+      assert v ->> 'status' = 'paired' and v -> 'payload' ->> 'view' = spec[1], format('screen: follows to %s (got %s)', spec[1], v -> 'payload' ->> 'view');
+      assert t !~* 'secretlast|pjuniq|@|roblox\.com|Private answer|Removed answer', format('screen: %s shows nothing private', spec[1]);
+      assert not exists (select 1 from public.profiles f where t like '%' || f.id || '%'), format('screen: %s has nobody''s id', spec[1]);
+      if spec[1] = 'poll' then
+        assert t not like '%"is_correct": true%' and (n = 1) = (jsonb_typeof(v #> '{payload,data,results}') = 'array'), 'screen: results only when on, no answer before the reveal';
+        assert t not like '%"votes": 0%', 'screen: under 5 voters, no counts';
+      elsif spec[1] = 'question' then
+        assert (t like '%Shown answer%') = (n = 1), 'screen: answers only when on, and only shown ones';
+      elsif spec[1] = 'raffle' then
+        assert jsonb_typeof(v #> '{payload,data,spin}') = case n when 1 then 'object' else 'null' end, 'screen: a spin';
+        assert n = 0 or v #>> '{payload,data,spin,names,0}' ~ '^Pjfirst S\.$', 'screen: names as First L.';
+      elsif spec[1] = 'teams' then
+        assert t like '%Pjfirst S.%', 'screen: teams as First L.';
+      end if;
+    end loop;
+  end loop;
+end $$;
+
+-- A deleted item goes back to the check-in screen; a skipped winner leaves the screen.
+select pg_temp.k_as(2);
+set local role authenticated;
+do $$ begin
+  perform public.set_projector(pg_temp.pj(), 'question', current_setting('test.pj_q')::uuid);
+  perform public.delete_event_question(current_setting('test.pj_q')::uuid);
+  assert public.projector_view(pg_temp.pj()) ->> 'view' = 'idle', 'projector: deleted, back to check-in';
+end $$;
+reset role;
+
+-- Changes are sent live, empty and private; a window asking isn't a change.
+do $$ declare n int; begin
+  delete from realtime.messages;
+  update public.event_projector set window_seen_at = now() where event_id = pg_temp.pj();
+  assert (select count(*) from realtime.messages) = 0, 'projector: asking sends nothing';
+  update public.event_projector set view = 'teams', item_id = null where event_id = pg_temp.pj();
+  select count(*) into n from realtime.messages where private and payload - 'id' = '{}'::jsonb
+    and topic in ('projector:' || pg_temp.pj(), 'screen:' || current_setting('test.pj_screen'));
+  assert n = 2 and (select count(*) from realtime.messages) = 2, 'projector: one empty message each';
+end $$;
+
+-- Unpaired by any officer (the owner here, not who paired it).
+select pg_temp.k_as(1);
+set local role authenticated;
+select public.unpair_projector_screen(pg_temp.pj(), current_setting('test.pj_screen')::uuid);
+reset role;
+set local role anon;
+do $$ declare v jsonb; begin
+  assert public.projector_screen_view(pg_temp.pj_token(1)) = '{"status": "gone"}'::jsonb, 'screen: unpaired gets nothing';
+  v := public.start_projector_screen(pg_temp.pj_token(3));
+  perform set_config('test.pj_code', v ->> 'code', true);
+end $$;
+reset role;
+select pg_temp.k_as(2);
+set local role authenticated;
+select public.pair_projector_screen(pg_temp.pj(), current_setting('test.pj_code'));
+reset role;
+
+-- The event ends: the screen stops, for good, and nothing new can be paired.
+update public.events set ends_at = now() - interval '1 second' where id = pg_temp.pj();
+set local role anon;
+do $$ declare v jsonb; begin
+  assert public.projector_screen_view(pg_temp.pj_token(3)) = '{"status": "ended"}'::jsonb, 'screen: over';
+  assert public.projector_screen_view(pg_temp.pj_token(3)) = '{"status": "gone"}'::jsonb, 'screen: and unpaired';
+  v := public.start_projector_screen(pg_temp.pj_token(4));
+  perform set_config('test.pj_code', v ->> 'code', true);
+end $$;
+reset role;
+select pg_temp.k_as(2);
+set local role authenticated;
+do $$ begin
+  assert pg_temp.k_err(format('select public.pair_projector_screen(%L, %L)', pg_temp.pj(), current_setting('test.pj_code'))) = 'P0001', 'pairing: not after the event';
+  assert (public.projector_view(pg_temp.pj()) ->> 'over')::boolean, 'projector: the officers'' window still works';
+end $$;
+reset role;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

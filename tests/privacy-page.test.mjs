@@ -55,6 +55,9 @@ const COVERED = {
   "public.events": null,
   "public.raffle_wheels": null,
   "public.event_questions": null,
+  // What's on an event's projector, and paired screens: which officer set it, and a spin's names.
+  "public.event_projector": ["The raffle screen shows only your first name and last initial"],
+  "private.projector_screens": ["keep a projector screen paired with an event"],
   "public.event_polls": null,
   "public.event_poll_options": null,
   "public.site_content_edits": null,

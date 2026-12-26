@@ -7,6 +7,7 @@ import { attempt } from "@/lib/attempt";
 import { clock, ROLL_CALL_DEFAULT, ROLL_CALL_MINUTES, type PresenceOverview } from "@/lib/presence";
 import { usePanel } from "@/lib/read-panel";
 import { useLiveTopics } from "@/lib/use-live-topics";
+import { ShowOnProjector } from "./Projector";
 import { clearRollCall, endRollCall, markNoAnswerLeft, setPresence, startRollCall } from "../actions";
 
 type Presence = PresenceOverview & { eventId: string; reload: () => Promise<void> };
@@ -125,6 +126,7 @@ export function RollCallControl({ onChanged }: { onChanged: () => Promise<void> 
       <h3 id={`${eventId}-here`} data-testid="here-count" className="text-lg text-fg tabular-nums">
         {here} here / {checked_in} checked in
       </h3>
+      {rollCall && <ShowOnProjector view="roll_call" name="roll call" />}
       {running ? (
         <>
           <p className="text-fg" data-testid="roll-call-count">

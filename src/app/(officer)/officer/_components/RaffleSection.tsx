@@ -5,6 +5,7 @@ import { button, card } from "@/components/ui/styles";
 import { officerName } from "@/lib/names";
 import { formatTime } from "@/lib/time";
 import type { RaffleWheelRow } from "../data";
+import { WheelOnProjector } from "./Projector";
 import { RaffleCreateForm } from "./RaffleCreateForm";
 import { RaffleWheelActions } from "./RaffleWheelActions";
 import { SectionIntro } from "./SectionIntro";
@@ -63,6 +64,9 @@ function WheelCard({ eventId, wheel }: { eventId: string; wheel: RaffleWheelRow 
           <MonitorPlay aria-hidden="true" />
           Open wheel<span className="sr-only"> {wheel.name} on the projector</span>
         </Link>
+      </div>
+      <div className="px-5 pb-5">
+        <WheelOnProjector wheelId={wheel.id} name={wheel.name} />
       </div>
       {wheel.raffle_draws.length === 0 ? (
         <p className="border-t border-line/50 px-5 py-4 text-sm text-fg-3">No draws yet.</p>

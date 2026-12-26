@@ -21,6 +21,7 @@ import { usePanel } from "@/lib/read-panel";
 import { useLiveTopics } from "@/lib/use-live-topics";
 import { createPoll, pollAction, setPollLiveResults, type PollFormState } from "../actions";
 import { useLiveCount } from "./EventConsole";
+import { PollOnProjector } from "./Projector";
 import { SectionIntro } from "./SectionIntro";
 import type { EventPollRow } from "../data";
 
@@ -340,6 +341,10 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
           )}
           <DeletePoll poll={poll} onDeleted={onChanged} />
         </span>
+      </div>
+
+      <div className="px-5 pb-3">
+        <PollOnProjector pollId={poll.id} question={poll.question} closed={poll.status === "closed"} />
       </div>
 
       <div className="border-t border-line/50 px-5 py-4" aria-live="polite">
