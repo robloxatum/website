@@ -153,7 +153,8 @@ export function RsvpToggle({ event, primary = true, className = "" }: { event: C
 
   const going = state.kind === "ready" && state.going;
   return (
-    <div className={`space-y-3 ${className}`}>
+    // While it loads signed out: the height with "First time?" under the button, so nothing below moves.
+    <div className={`space-y-3 ${state.kind === "loading" ? "min-h-20 signed-in:min-h-0" : ""} ${className}`}>
       <button
         type="button"
         aria-pressed={going}

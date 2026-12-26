@@ -4,6 +4,8 @@ import { WebAnalytics } from "@/components/site/WebAnalytics";
 import { InstallableApp } from "@/components/site/InstallableApp";
 import { NoAnswerNotice } from "@/components/site/NoAnswerNotice";
 import { splashImages } from "@/lib/app-install";
+import { firstPaintScript } from "@/lib/first-paint";
+import { IN_APP_PATTERN } from "@/lib/in-app-browser";
 import { SITE_NAME, siteUrl } from "@/lib/metadata";
 import "./globals.css";
 
@@ -43,8 +45,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${montserrat.variable} ${inter.variable}`}>
+    // The script marks <html> before React takes over: not a mismatch.
+    <html lang="en" className={`${montserrat.variable} ${inter.variable}`} suppressHydrationWarning>
       <body className="min-h-dvh">
+        <script dangerouslySetInnerHTML={{ __html: firstPaintScript(IN_APP_PATTERN) }} />
         {children}
         <InstallableApp />
         <NoAnswerNotice />

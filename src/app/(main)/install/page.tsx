@@ -19,7 +19,7 @@ const PERKS: { icon: LucideIcon; title: string; body: string }[] = [
 
 export default function InstallPage() {
   return (
-    <div className={`${container} max-w-3xl! pt-10`}>
+    <div data-install-page className={`${container} max-w-3xl! pt-10`}>
       <PageHeader label="Get the app" title="Add Roblox at UM to your Home Screen" description="No app store needed. It takes about 10 seconds." />
       <div className="space-y-6">
         <InstallStatus />

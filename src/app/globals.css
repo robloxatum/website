@@ -111,6 +111,10 @@
 /* Inside another app's browser, while the steps for leaving it show (InAppBrowserSteps). */
 @custom-variant in-app (html[data-in-app] &);
 
+/* Known before the first paint (lib/first-paint.ts): someone is signed in; "Get the app" is due (never on /install itself). */
+@custom-variant signed-in (html[data-signed-in] &);
+@custom-variant install-bar (html[data-install-bar]:not(:has([data-install-page])) &);
+
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
