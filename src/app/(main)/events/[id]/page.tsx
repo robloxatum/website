@@ -9,6 +9,7 @@ import { EventCover } from "@/components/art/Art";
 import { FlyerViewer } from "@/components/events/FlyerViewer";
 import { AddToCalendar } from "@/components/events/AddToCalendar";
 import { JoinGameIfCheckedIn } from "@/components/events/JoinGame";
+import { RsvpLineArea, RsvpLinePlace } from "@/components/events/RsvpLine";
 import { RsvpToggle } from "@/components/events/RsvpToggle";
 import { CalendarButton } from "@/components/ui/ClubLinkButtons";
 import { CategoryBadge, Skeleton, StatusPill } from "@/components/ui/Primitives";
@@ -141,6 +142,7 @@ async function EventDetails({ params }: { params: PageProps<"/events/[id]">["par
   return (
     // No overflow-hidden here: the "Add to calendar" menu must be able to extend
     // past the card. The cover clips its own corners instead.
+    <RsvpLineArea>
     <article className={`mt-3 ${card}`}>
       <EventCover
         category={event.category}
@@ -207,9 +209,12 @@ async function EventDetails({ params }: { params: PageProps<"/events/[id]">["par
           <Suspense fallback={null}>
             <EventActions event={event} />
           </Suspense>
+          {/* About the member's RSVP, last so it pushes nothing down; room for it, so the footer stays put too. */}
+          <RsvpLinePlace className={rows ? "mt-4 signed-in:min-h-10 sm:signed-in:min-h-5" : ""} />
         </div>
       </div>
     </article>
+    </RsvpLineArea>
   );
 }
 
@@ -341,7 +346,7 @@ async function EventActions({ event }: { event: PublicEvent }) {
   const over = status === "completed" || status === "cancelled";
   return (
     // Wraps to a second row when the buttons don't fit side by side (e.g. tablets).
-    <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+    <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap" data-testid="event-actions">
       {!over && <AddToCalendar event={event} full="phone" />}
       <CalendarButton />
     </div>

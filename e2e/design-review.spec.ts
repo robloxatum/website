@@ -81,7 +81,7 @@ test("event page, days before: RSVP is the yellow action right under the title, 
   await expect(going).toHaveAttribute("aria-pressed", "true");
   await expect(going.locator("svg.lucide-circle-check")).toHaveCount(1);
   expect(await isPrimary(going)).toBe(false);
-  await expect(actions).toContainText("Only officers can see RSVPs");
+  await expect(page.locator("main article")).toContainText("Only officers can see RSVPs"); // at the end of the card
   await page.reload();
   await expect(actions.getByRole("button", { name: "You’re going" })).toHaveAttribute("aria-pressed", "true");
   await page.screenshot({ path: test.info().outputPath("event-before.png"), fullPage: true });

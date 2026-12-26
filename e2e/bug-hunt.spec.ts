@@ -237,7 +237,8 @@ test("Play is never blank when its data can't load", async ({ page, pageErrors }
   const alert = page.getByRole("main").getByRole("alert").filter({ hasText: "Couldn't load." });
   await expect(alert).toBeVisible({ timeout: 20_000 });
   await page.unroute(DB);
-  await alert.getByRole("button", { name: "Try again" }).click();
+  // Play also tries again by itself: if it gets there first, the button is gone, and that's fine.
+  await alert.getByRole("button", { name: "Try again" }).click({ timeout: 5000 }).catch(() => {});
   await expect(page.getByText("Waiting for the game link…")).toBeVisible();
   ignoreFailedRequests(pageErrors);
 });

@@ -5,7 +5,7 @@
 // the first moment, or not at all (src/lib/first-paint.ts).
 import { spawn } from "node:child_process";
 import type { Page } from "@playwright/test";
-import { checkInAs, createEvent, createUser } from "./support/db";
+import { admin, checkInAs, createEvent, createUser } from "./support/db";
 import { expect, isPhone, signIn, test } from "./support/fixtures";
 
 /** Makes every read of the check-ins wait, as on a slow day; resolves when they can go on. */
@@ -75,6 +75,42 @@ for (const [when, times, buttons] of [
     const seen = await frames(page);
     expect([...new Set(seen.map((s) => s.y))]).toHaveLength(1);
     expect(seen.some((s) => s.bar)).toBe(false);
+  });
+}
+
+for (const [when, times] of [
+  ["on event day", { open: true }],
+  ["before event day", { startMin: 5000, endMin: 5120 }],
+] as const) {
+  test(`a member who said they're going: the line about it moves nothing, on load or on a tap, ${when}`, async ({ page }) => {
+    const event = await createEvent({ ...times, location: "BBB 1670" });
+    await admin.from("events").update({ description: "Bring a friend." }).eq("id", event.id).throwOnError();
+    await signIn(page, await createUser(), "/");
+    // Where everything under the button is, at every frame once it has all arrived.
+    await page.addInitScript(() => {
+      const places = new Set<string>();
+      Object.assign(window, { places });
+      const look = () => {
+        const parts = ["main article dl", "main article p.whitespace-pre-line", "main [data-testid=event-actions]", "footer"].map((s) => document.querySelector(s));
+        const button = document.querySelector("main [data-testid=primary-actions] button");
+        if (button && parts.every(Boolean)) places.add(parts.map((el) => Math.round(el!.getBoundingClientRect().top + scrollY)).join(" "));
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    const places = () => page.evaluate(() => [...(window as unknown as { places: Set<string> }).places]);
+    const line = page.locator("main").getByText("Only officers can see RSVPs");
+
+    await page.goto(`/events/${event.id}`);
+    await page.getByRole("button", { name: "I’m going" }).click();
+    await expect(line).toContainText("You're on the list.");
+    await page.waitForTimeout(300);
+    expect(await places(), "tapping it").toHaveLength(1);
+
+    await page.reload();
+    await expect(line).toContainText("You said you're going.");
+    await page.waitForTimeout(300);
+    expect(await places(), "coming back").toHaveLength(1);
   });
 }
 
