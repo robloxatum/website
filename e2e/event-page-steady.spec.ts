@@ -4,7 +4,7 @@
 // the room for "First time?" when signed out. And "Get the app" is there from
 // the first moment, or not at all (src/lib/first-paint.ts).
 import { spawn } from "node:child_process";
-import type { Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import { admin, checkInAs, createEvent, createUser, SEEDED } from "./support/db";
 import { expect, isPhone, signIn, test } from "./support/fixtures";
 
@@ -114,8 +114,8 @@ for (const [when, times] of [
   });
 }
 
-test("Home, a member who said they're going: nothing moves, on a tap or coming back", async ({ page, browser }) => {
-  // Home's list is cached: an officer's save refreshes it, so there's an event to go to.
+/** Home's list is cached: an officer's save refreshes it, so there's an event to go to. */
+async function eventOnHome(browser: Browser) {
   const event = await createEvent({ open: true });
   const officer = await browser.newPage();
   await signIn(officer, SEEDED.officer, `/officer/events/${event.id}?tab=details`);
@@ -123,6 +123,10 @@ test("Home, a member who said they're going: nothing moves, on a tap or coming b
   await officer.getByRole("button", { name: "Save changes" }).click();
   await expect(officer.getByText("Saved!")).toBeVisible();
   await officer.close();
+}
+
+test("Home, a member who said they're going: nothing moves, on a tap or coming back", async ({ page, browser }) => {
+  await eventOnHome(browser);
   await signIn(page, await createUser(), "/");
   // Where every section and the footer are, at every frame once the member's part has arrived.
   await page.addInitScript(() => {
@@ -169,5 +173,54 @@ test("'Get the app' never pushes a page down: there from the start, also when An
       const seen = await frames(page);
       expect([...new Set(seen.map((s) => `${s.y} ${s.bar}`))], `${path} at ${width}`).toHaveLength(1);
     }
+  }
+});
+
+test("Home: “You’re going” is readable over the picture, on the same solid background as “View Events”", async ({ page, browser }) => {
+  await eventOnHome(browser);
+  await signIn(page, await createUser(), "/");
+  const hero = page.getByTestId("member-hero");
+  await hero.getByRole("button", { name: "I’m going" }).click();
+  const going = hero.getByRole("button", { name: "You’re going" });
+  await expect(going).toBeEnabled();
+  const text = await going.evaluate((el) => {
+    const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    c.fillStyle = getComputedStyle(el).color;
+    c.fillRect(0, 0, 1, 1);
+    return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  });
+  for (const width of isPhone(page) ? [390, 320] : [1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    // The button without its words, inside its border: every pixel behind the text.
+    await going.evaluate((el) => el.style.setProperty("color", "transparent", "important"));
+    await going.evaluate((el) => el.querySelectorAll("svg").forEach((s) => (s.style.visibility = "hidden")));
+    await page.waitForTimeout(300);
+    const png = (await going.screenshot()).toString("base64");
+    await going.evaluate((el) => {
+      el.style.removeProperty("color");
+      el.querySelectorAll("svg").forEach((s) => (s.style.visibility = ""));
+    });
+    const worst = await page.evaluate(
+      async ({ png, text }) => {
+        const img = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (ch) => ch.charCodeAt(0))]));
+        const c = new OffscreenCanvas(img.width, img.height).getContext("2d")!;
+        c.drawImage(img, 0, 0);
+        const m = Math.round(img.height * 0.2);
+        const { data } = c.getImageData(m, m, img.width - 2 * m, img.height - 2 * m);
+        const lum = (rgb: number[]) => {
+          const [r, g, b] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const t = lum(text);
+        let low = 21;
+        for (let i = 0; i < data.length; i += 4) {
+          const b = lum([data[i], data[i + 1], data[i + 2]]);
+          low = Math.min(low, (Math.max(t, b) + 0.05) / (Math.min(t, b) + 0.05));
+        }
+        return low;
+      },
+      { png, text },
+    );
+    expect(worst, `contrast at ${width}`).toBeGreaterThanOrEqual(4.5);
   }
 });

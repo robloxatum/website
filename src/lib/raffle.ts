@@ -14,6 +14,17 @@ export const WHEEL_NAME_MAX = 60;
  */
 export const WHEEL_MAX_SLICES = 30;
 
+/** Who a wheel includes besides regular members. Chosen when it's made, then fixed (the database keeps it). */
+export type RaffleGroups = { include_committee: boolean; include_directors: boolean; include_officers: boolean };
+
+/** "Includes committee members, directors and officers", or null for regular members only. */
+export function includesText(w: RaffleGroups): string | null {
+  const groups = [w.include_committee && "committee members", w.include_directors && "directors", w.include_officers && "officers"].filter(Boolean);
+  if (!groups.length) return null;
+  const last = groups.pop();
+  return `Includes ${groups.length ? `${groups.join(", ")} and ` : ""}${last}`;
+}
+
 /** Someone on the wheel: id and "First L." only. */
 export type Entrant = { user_id: string; name: string };
 

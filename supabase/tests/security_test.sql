@@ -2412,6 +2412,112 @@ begin
 end $$;
 reset role;
 
+-- Who a wheel includes: each switch on and off, in the entrants, the draws and
+-- the projector. Fixed once the wheel is made. The owner is never in.
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-00000000fa01', 'groupmember@umich.edu',    '{"full_name":"Mia Member"}'),
+  ('00000000-0000-0000-0000-00000000fa02', 'groupcommittee@umich.edu', '{"full_name":"Cam Committee"}'),
+  ('00000000-0000-0000-0000-00000000fa03', 'groupdirector@umich.edu',  '{"full_name":"Dee Director"}'),
+  ('00000000-0000-0000-0000-00000000fa04', 'groupleft@umich.edu',      '{"full_name":"Lee Left"}'),
+  ('00000000-0000-0000-0000-00000000fa05', 'groupaway@umich.edu',      '{"full_name":"Abe Away"}');
+insert into auth.identities (user_id, provider, provider_id, identity_data)
+select u.id, 'google', u.id::text, u.raw_user_meta_data || jsonb_build_object('email', u.email)
+  from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
+update public.profiles set is_officer = true where id = '00000000-0000-0000-0000-00000000fa03';
+update public.profiles set club_title = 'director' where id = '00000000-0000-0000-0000-00000000fa03';
+update public.profiles set club_title = 'committee'
+ where id in ('00000000-0000-0000-0000-00000000fa02', '00000000-0000-0000-0000-00000000fa04', '00000000-0000-0000-0000-00000000fa05');
+do $$
+declare v_groups uuid;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Groups night', now() - interval '1 hour', now() + interval '1 hour') returning id into v_groups;
+  -- Everyone but fa05, who never checked in; fa04 has left. f1 is an officer, f2 the owner.
+  insert into public.attendance (event_id, user_id)
+  select v_groups, p.id from public.profiles p
+   where p.id in ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f2',
+                  '00000000-0000-0000-0000-00000000fa01', '00000000-0000-0000-0000-00000000fa02',
+                  '00000000-0000-0000-0000-00000000fa03', '00000000-0000-0000-0000-00000000fa04');
+  insert into public.event_presence (event_id, user_id, status) values (v_groups, '00000000-0000-0000-0000-00000000fa04', 'left');
+  perform set_config('test.r_groups', v_groups::text, true);
+end $$;
+-- The projector works while check-in is closed. (Before anything here shows one
+-- that's open: after that, the same connection hid the mistake this guards against.)
+do $$
+declare v_id uuid; v_data jsonb;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Not open yet', now() + interval '3 days', now() + interval '3 days 2 hours') returning id into v_id;
+  v_data := private.projector_payload(v_id);
+  assert v_data ->> 'checkin_open' = 'false' and v_data -> 'code' = 'null', 'projector: check-in closed, so no code';
+end $$;
+
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000f1","email":"raffleofficer@umich.edu","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  v_groups uuid := current_setting('test.r_groups')::uuid;
+  v_w uuid; v_want text[]; v_got text[]; v_drawn text[]; v_draw record; i int;
+  c boolean; d boolean; o boolean;
+begin
+  foreach c in array array[false, true] loop
+    foreach d in array array[false, true] loop
+      foreach o in array array[false, true] loop
+        v_w := public.create_raffle_wheel(v_groups, format('Groups %s %s %s', c, d, o), c, d, o);
+        select array_agg(n order by n) into v_want
+          from unnest(array['Mia M.'] || case when c then array['Cam C.'] else '{}' end
+                                      || case when d then array['Dee D.'] else '{}' end
+                                      || case when o then array['Rae O.'] else '{}' end) n;
+        select array_agg(e.name order by e.name) into v_got from public.raffle_entrants(v_w) e;
+        assert v_got = v_want, format('raffle groups: committee %s, directors %s, officers %s: %s, not %s', c, d, o, v_got, v_want);
+        assert (select (w.include_committee, w.include_directors, w.include_officers) = (c, d, o) from public.raffle_wheels w where w.id = v_w),
+          'raffle groups: officers can read what a wheel includes';
+        -- Draw until it's empty: the same people win, nobody else.
+        v_drawn := '{}';
+        for i in 1..cardinality(v_want) loop
+          select * into v_draw from public.draw_raffle_winner(v_w);
+          v_drawn := v_drawn || v_draw.name;
+        end loop;
+        assert (select array_agg(n order by n) from unnest(v_drawn) n) = v_want, 'raffle groups: exactly the included people are drawn';
+        begin
+          perform public.draw_raffle_winner(v_w);
+          raise exception 'FAIL raffle groups: drew somebody the wheel does not include';
+        exception when raise_exception then
+          if sqlerrm like 'FAIL%' then raise; end if;
+        end;
+      end loop;
+    end loop;
+  end loop;
+
+  -- Left out (as the site called it before the switches) or null: off.
+  v_w := public.create_raffle_wheel(p_event_id => v_groups, p_name => 'Defaults');
+  assert (select array_agg(e.name) from public.raffle_entrants(v_w) e) = array['Mia M.'], 'raffle groups: all off by default';
+  v_w := public.create_raffle_wheel(v_groups, 'Nulls', null, null, null);
+  assert (select array_agg(e.name) from public.raffle_entrants(v_w) e) = array['Mia M.'], 'raffle groups: null is off';
+
+  begin
+    update public.raffle_wheels set include_officers = true where id = v_w;
+    raise exception 'FAIL raffle groups: an officer changed a wheel''s groups directly';
+  exception when insufficient_privilege then null; end;
+  perform public.rename_raffle_wheel(v_w, 'Still nulls');
+  perform set_config('test.r_group_wheel', v_w::text, true);
+  perform public.set_projector(v_groups, 'raffle', public.create_raffle_wheel(v_groups, 'On screen', true, true, true));
+end $$;
+reset role;
+do $$
+declare v_data jsonb := private.projector_payload(current_setting('test.r_groups')::uuid);
+begin
+  begin
+    update public.raffle_wheels set include_officers = true where id = current_setting('test.r_group_wheel')::uuid;
+    raise exception 'FAIL raffle groups: changed after the wheel was made';
+  exception when raise_exception then
+    if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+  assert v_data #> '{data,names}' = '["Cam C.", "Dee D.", "Mia M.", "Rae O."]', 'raffle groups: the projector has the wheel''s people';
+  assert v_data::text !~* 'include', 'raffle groups: the projector isn''t told which groups are in';
+end $$;
+update public.profiles set is_officer = false, club_title = null
+ where id in ('00000000-0000-0000-0000-00000000fa02', '00000000-0000-0000-0000-00000000fa03', '00000000-0000-0000-0000-00000000fa04', '00000000-0000-0000-0000-00000000fa05');
+
 -- Officer: rename any wheel; delete one only while nobody has won it.
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000000f1","email":"raffleofficer@umich.edu","role":"authenticated"}', true);
@@ -2585,7 +2691,7 @@ begin
     raise exception 'FAIL raffle: member inserted a wheel';
   exception when insufficient_privilege then null; end;
   begin
-    perform private.raffle_eligible(current_setting('test.r_night')::uuid);
+    perform private.raffle_eligible(current_setting('test.r_night')::uuid, true, true, true);
     raise exception 'FAIL raffle: member called the eligibility rule';
   exception when insufficient_privilege then null; end;
 end $$;
@@ -3334,9 +3440,9 @@ reset role;
 
 -- Raffle: a manual entry is eligible like a check-in (officers still aren't).
 do $$ begin
-  assert '00000000-0000-0000-0000-0000000000a3'::uuid in (select user_id from private.raffle_eligible(current_setting('test.m_ended')::uuid)),
+  assert '00000000-0000-0000-0000-0000000000a3'::uuid in (select user_id from private.raffle_eligible(current_setting('test.m_ended')::uuid, false, false, false)),
     'manual: a manual entry is in the raffle';
-  assert '00000000-0000-0000-0000-0000000000a2'::uuid not in (select user_id from private.raffle_eligible(current_setting('test.m_ended')::uuid)),
+  assert '00000000-0000-0000-0000-0000000000a2'::uuid not in (select user_id from private.raffle_eligible(current_setting('test.m_ended')::uuid, false, false, false)),
     'manual: an officer added by hand still isn''t in the raffle';
   assert (select total_attendance from public.member_attendance where id = '00000000-0000-0000-0000-0000000000a3') = 1,
     'manual: a manual entry counts in the members view';
@@ -5367,7 +5473,7 @@ begin
   assert array_to_string(pg_temp.mentions('0000000902'), ' ') = current_setting('test.d_before'), 'delete account: nobody else''s data changed';
   assert (select nickname = 'Nick' and deactivated_at is null from public.profiles where id = '00000000-0000-0000-0000-000000000902'), 'delete account: the bystander is untouched';
   -- Never drawn again, though still in attendance.
-  assert array(select e.user_id from private.raffle_eligible(v_event) e) = array['00000000-0000-0000-0000-000000000902']::uuid[],
+  assert array(select e.user_id from private.raffle_eligible(v_event, false, false, false) e) = array['00000000-0000-0000-0000-000000000902']::uuid[],
     'delete account: not in the raffle';
   begin
     insert into public.event_team_members (event_id, user_id, team_id) select v_event, c_uid, id from public.event_teams where event_id = v_event limit 1;
@@ -5909,7 +6015,7 @@ end $$;
 reset role;
 do $$ begin
   assert (select count(*) from public.attendance where event_id = pg_temp.h_event()) = 4, 'left: attendance is unchanged';
-  assert not exists (select 1 from private.raffle_eligible(pg_temp.h_event()) where user_id = pg_temp.h_user(2)), 'left: not in raffles';
+  assert not exists (select 1 from private.raffle_eligible(pg_temp.h_event(), false, false, false) where user_id = pg_temp.h_user(2)), 'left: not in raffles';
   assert private.team_pick_blocked(pg_temp.h_event(), pg_temp.h_user(2)) = 'left', 'left: can''t pick a team';
 end $$;
 select pg_temp.h_as(5);
@@ -5927,7 +6033,7 @@ select public.set_my_presence(pg_temp.h_event(), true);
 reset role;
 do $$ begin
   assert (select team_id from public.event_team_members where event_id = pg_temp.h_event() and user_id = pg_temp.h_user(2)) = (select team_id from h_team), 'back: on the same team';
-  assert exists (select 1 from private.raffle_eligible(pg_temp.h_event()) where user_id = pg_temp.h_user(2)), 'back: in raffles';
+  assert exists (select 1 from private.raffle_eligible(pg_temp.h_event(), false, false, false) where user_id = pg_temp.h_user(2)), 'back: in raffles';
 end $$;
 
 -- Roll call: only 1 answers; 2 (marked here before it), 3 and 4 don't.
@@ -6218,8 +6324,9 @@ reset role;
 
 -- A director: everything officers have, nothing of the owner's.
 do $$ begin
-  assert not exists (select 1 from private.raffle_eligible(pg_temp.k_event()) e where e.user_id = pg_temp.k_user(3)), 'roles: directors aren''t in raffles';
-  assert exists (select 1 from private.raffle_eligible(pg_temp.k_event()) e where e.user_id = pg_temp.k_user(4)), 'roles: committee members are';
+  assert not exists (select 1 from private.raffle_eligible(pg_temp.k_event(), false, false, false) e where e.user_id = pg_temp.k_user(3)), 'roles: directors aren''t in raffles';
+  assert not exists (select 1 from private.raffle_eligible(pg_temp.k_event(), false, false, false) e where e.user_id = pg_temp.k_user(4)), 'roles: nor are committee members';
+  assert exists (select 1 from private.raffle_eligible(pg_temp.k_event(), true, false, false) e where e.user_id = pg_temp.k_user(4)), 'roles: unless the wheel includes them';
 end $$;
 select pg_temp.k_as(3);
 set local role authenticated;

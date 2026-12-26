@@ -16,6 +16,7 @@ import {
   epicSpinCurve,
   epicTicker,
   epicWheelTo,
+  includesText,
   pickEpicEnding,
   sliceAtPointer,
   wheelBlur,
@@ -312,6 +313,18 @@ describe("wheel colors and blur", () => {
       assert.equal(wheelBlur(-perFrame(3), n), 0.97, `${n}: either way round`);
       for (let v = 0; v < perFrame(2); v += slice) assert.ok(wheelBlur(v + slice, n) >= wheelBlur(v, n), "never less blur when faster");
     }
+  });
+});
+
+describe("who a wheel includes, in words", () => {
+  const say = (c, d, o) => includesText({ include_committee: c, include_directors: d, include_officers: o });
+  it("names each group that's in, and says nothing when it's members only", () => {
+    assert.equal(say(false, false, false), null);
+    assert.equal(say(true, false, false), "Includes committee members");
+    assert.equal(say(false, true, false), "Includes directors");
+    assert.equal(say(false, false, true), "Includes officers");
+    assert.equal(say(true, true, false), "Includes committee members and directors");
+    assert.equal(say(true, true, true), "Includes committee members, directors and officers");
   });
 });
 

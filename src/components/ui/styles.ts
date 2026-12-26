@@ -35,6 +35,9 @@ export function button({
   return `${base} ${variants[variant]} ${sizes[size]} ${full ? "w-full" : ""} ${className}`;
 }
 
+/** Solid backdrop for outline buttons over a picture, so it doesn't show through behind the text. */
+export const overPicture = "bg-bg/85! backdrop-blur-sm";
+
 /** Card surface: layered navy with a soft top light. */
 export const card =
   "rounded-2xl border border-line/70 bg-linear-to-b from-surface to-[#0d2741] shadow-card";

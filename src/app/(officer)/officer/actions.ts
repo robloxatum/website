@@ -15,7 +15,7 @@ import { GAME_SERVERS_MAX, defaultServerLabel, moveId, normalizeGameLabel, norma
 import { COVER_MIN_HEIGHT, COVER_MIN_WIDTH, COVER_PATH, FLYER_BUCKET, FLYER_MAX_DIMENSION, FLYER_PATH } from "@/lib/flyers";
 import { claimRaffleWins, notifyGameLinkLive, notifyRollCall, notifyTeams, sendRaffleWins } from "@/lib/push/send";
 import { normalizeTeamName, parseTeamMax, TEAMS_MAX, TEAMS_MIN } from "@/lib/teams";
-import { cleanWheelName, wheelNameError, type DrawResult, type Entrant } from "@/lib/raffle";
+import { cleanWheelName, wheelNameError, type DrawResult, type Entrant, type RaffleGroups } from "@/lib/raffle";
 import { cleanText, questionError } from "@/lib/live-questions";
 import { checkPoll, type PollDraft, type PollKind } from "@/lib/live-polls";
 import { officerName, shortName } from "@/lib/names";
@@ -571,7 +571,10 @@ export async function saveAnnouncement(_prev: AnnouncementFormState, formData: F
 
 export type RaffleFormState = { error?: string; created?: number; name?: string };
 
-/** New raffle wheel at an event (officers only; create_raffle_wheel() enforces it). */
+/**
+ * New raffle wheel at an event, with who it includes besides regular members
+ * (officers only; create_raffle_wheel() enforces it, and the groups are fixed after).
+ */
 export async function createRaffleWheel(eventId: string, _prev: RaffleFormState, formData: FormData): Promise<RaffleFormState> {
   await requireOfficerAction();
   if (!isUuid(eventId)) return { error: "Unknown event." };
@@ -579,17 +582,25 @@ export async function createRaffleWheel(eventId: string, _prev: RaffleFormState,
   const problem = wheelNameError(name);
   if (problem) return { error: problem, name };
   const supabase = await createClient();
+  const on = (field: string) => formData.get(field) === "on";
+  const groups: RaffleGroups = { include_committee: on("committee"), include_directors: on("directors"), include_officers: on("officers") };
   // Trying again after a lost reply (RaffleCreateForm sends the wheels it knew
-  // of at the first try): if a new one has this name, that try worked.
+  // of at the first try): if a new one has this name and groups, that try worked.
   const known = formData.get("known");
   if (typeof known === "string") {
-    const { data } = await supabase.from("raffle_wheels").select("id").eq("event_id", eventId).eq("name", name).returns<{ id: string }[]>();
+    const { data } = await supabase.from("raffle_wheels").select("id").eq("event_id", eventId).eq("name", name).match(groups).returns<{ id: string }[]>();
     if (data?.some((w) => !known.split(",").includes(w.id))) {
       refresh();
       return { created: Date.now() };
     }
   }
-  const { error } = await supabase.rpc("create_raffle_wheel", { p_event_id: eventId, p_name: name });
+  const { error } = await supabase.rpc("create_raffle_wheel", {
+    p_event_id: eventId,
+    p_name: name,
+    p_include_committee: groups.include_committee,
+    p_include_directors: groups.include_directors,
+    p_include_officers: groups.include_officers,
+  });
   if (error) return { error: "Couldn't create the wheel. Please try again.", name };
   refresh();
   return { created: Date.now() };

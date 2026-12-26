@@ -12,7 +12,7 @@ import { EmptyState, Panel } from "@/components/ui/Blocks";
 import { MailingListButton } from "@/components/ui/ClubLinkButtons";
 import { EventCard, EventMeta, NextEventRow } from "@/components/ui/EventCards";
 import { SectionLabel } from "@/components/ui/Primitives";
-import { button, card, container } from "@/components/ui/styles";
+import { button, card, container, overPicture } from "@/components/ui/styles";
 import { art } from "@/content/art";
 import { pitch } from "@/content/join";
 import { getProfile } from "@/lib/auth";
@@ -130,9 +130,6 @@ function EventsLink({ className = "" }: { className?: string }) {
   );
 }
 
-/** Solid backdrop so the scene doesn't show through the outline buttons over it. */
-const OVER_SCENE = "bg-bg/85! backdrop-blur-sm";
-
 function VisitorIntro() {
   return (
     <>
@@ -140,7 +137,7 @@ function VisitorIntro() {
       <p className="mt-3 font-semibold text-fg sm:text-lg">Join with umich to RSVP and check in with one tap.</p>
       <div className="mt-8 flex flex-col gap-3 sm:flex-row">
         <JoinLink />
-        <EventsLink className={OVER_SCENE} />
+        <EventsLink className={overPicture} />
       </div>
     </>
   );
@@ -174,7 +171,7 @@ async function HeroIntro() {
                     Check in
                   </Link>
                 )}
-                <RsvpToggle event={next} primary={!eventDay} />
+                <RsvpToggle event={next} primary={!eventDay} onPicture />
               </>
             )}
           </div>
@@ -183,7 +180,7 @@ async function HeroIntro() {
         <>
           <p className="mt-3 text-lg text-fg">No event on the calendar yet. We&apos;ll post the next one here.</p>
           <div className="mt-6 flex">
-            <EventsLink className={`${OVER_SCENE} max-sm:w-full`} />
+            <EventsLink className={`${overPicture} max-sm:w-full`} />
           </div>
         </>
       )}
