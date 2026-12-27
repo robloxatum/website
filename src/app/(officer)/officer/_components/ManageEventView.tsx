@@ -28,7 +28,7 @@ import { LivePollsPanel } from "./LivePollsPanel";
 import { LiveQuestionsPanel } from "./LiveQuestionsPanel";
 import { RaffleSection } from "./RaffleSection";
 import { RemoveCheckin } from "./RemoveCheckin";
-import { ShowOnProjector } from "./Projector";
+import { OpenOnDevice, ShowOnProjector } from "./Projector";
 import { SectionIntro } from "./SectionIntro";
 import { TeamsPanel } from "./TeamsPanel";
 import { PresenceButtons, PresenceProvider } from "./Presence";
@@ -100,6 +100,7 @@ export function ManageEventView({
         initialCount={attendees.length}
         defaultTab={defaultEventTab(event, isCheckinOpen(event))}
         saved={saved}
+        remote={{ polls, questions, teams, wheels: raffleWheels }}
         tabs={[
           {
             id: "checkin",
@@ -126,7 +127,8 @@ export function ManageEventView({
                           <RefreshCw aria-hidden="true" />
                           New code
                         </ActionButton>
-                        {event.state === "active" && <ShowOnProjector view="idle" name="check-in QR" />}
+                        {event.state === "active" && <ShowOnProjector view="idle" name="check-in QR" primary />}
+                        <OpenOnDevice href={`/officer/events/${event.id}/present`} name="check-in QR" />
                       </div>
                     </div>
                     <p className="text-sm text-fg-2">
@@ -233,7 +235,7 @@ export function ManageEventView({
                   )}
                   {attendees.length === 0 ? (
                     <div className={card}>
-                      <EmptyState title="Nobody has checked in yet">Open check-in and put the QR on screen with Present.</EmptyState>
+                      <EmptyState title="Nobody has checked in yet">Open check-in and put the QR on the projector with the Remote.</EmptyState>
                     </div>
                   ) : (
                     <>

@@ -21,6 +21,7 @@ export const POLL_MIN_VOTERS = 5;
 
 export type PollKind = "single" | "multiple" | "rating" | "quiz";
 export type PollStatus = "draft" | "open" | "closed";
+export const POLL_STATUS_LABELS: Record<PollStatus, string> = { draft: "Draft", open: "Open", closed: "Closed" };
 
 export const POLL_KINDS: { kind: PollKind; label: string; hint: string }[] = [
   { kind: "single", label: "Single choice", hint: "Members pick one option." },

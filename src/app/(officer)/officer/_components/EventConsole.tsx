@@ -1,7 +1,6 @@
 "use client";
 
-import { ClipboardList, MonitorPlay, RefreshCw, WifiOff } from "lucide-react";
-import Link from "next/link";
+import { ClipboardList, Gamepad, RefreshCw, WifiOff } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useCheckinLive } from "@/components/present/checkin-live";
@@ -12,6 +11,7 @@ import type { ProjectorStatus } from "@/lib/projector";
 import type { OfficerEvent } from "@/lib/types";
 import type { CheckinFlags } from "../actions";
 import { CapacityMeter } from "./CapacityMeter";
+import { EventRemote, type RemoteData } from "./EventRemote";
 import { ProjectorBar, ProjectorProvider } from "./Projector";
 import { CheckinToggleView, useCheckinFlags } from "./CheckinControls";
 
@@ -25,7 +25,7 @@ const MANAGE: EventTabId[] = ["attendance", "details"];
 
 /**
  * The officer event page below its title: a bar that stays at the top (check-in
- * state, live count, Present QR, tabs) and one section at a time. The tab is in
+ * state, live count, the remote, tabs) and one section at a time. The tab is in
  * the URL (?tab=raffle), so refreshing and coming back from the projector keep
  * it. Every section stays mounted, so half-typed forms and live updates survive
  * a switch.
@@ -40,6 +40,7 @@ export function EventConsole({
   defaultTab,
   saved,
   tabs,
+  remote,
 }: {
   eventId: string;
   startsAt: string;
@@ -52,6 +53,8 @@ export function EventConsole({
   /** Just created or saved: Details, where the form and its "Saved!" are. */
   saved: boolean;
   tabs: EventTab[];
+  /** What the remote starts with. */
+  remote: RemoteData;
 }) {
   const live = useCheckinFlags(eventId, initialFlags, startsAt);
   const { count } = useCheckinLive(eventId, initialCount, live.setFlags);
@@ -66,7 +69,9 @@ export function EventConsole({
   // The first default sticks: the page doesn't jump to another tab when the event starts or ends.
   const [landing] = useState(defaultTab);
   const param = useSearchParams().get("tab");
-  const active: EventTabId = isEventTab(param) ? param : saved ? "details" : landing;
+  // The remote is a section of its own (?tab=remote), opened from the bar instead of a tab.
+  const onRemote = param === "remote" && state === "active";
+  const active: EventTabId | null = onRemote ? null : isEventTab(param) ? param : saved ? "details" : landing;
 
   // Someone checked in since the list was loaded: reload it while it's on screen.
   const router = useRouter();
@@ -78,9 +83,12 @@ export function EventConsole({
   }, [listStale, count, router]);
 
   const top = useRef<HTMLDivElement>(null);
-  function open(e: React.MouseEvent, id: EventTabId) {
+  function open(e: React.MouseEvent, id: EventTabId | "remote") {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return; // new tab or window
     e.preventDefault();
+    go(id);
+  }
+  function go(id: EventTabId | "remote") {
     window.history.replaceState(null, "", `?tab=${id}`);
     // Scrolled down in the last section: start the next one at its top.
     const el = top.current;
@@ -92,7 +100,7 @@ export function EventConsole({
     on
       ? "text-maize after:absolute after:inset-x-1 after:bottom-0 after:h-[3px] after:rounded-t after:bg-maize"
       : "text-fg-2 hover:text-fg";
-  const inManage = MANAGE.includes(active);
+  const inManage = active !== null && MANAGE.includes(active);
 
   return (
     <LiveContext value={{ ...live, count }}>
@@ -109,10 +117,12 @@ export function EventConsole({
             <span aria-hidden="true" className="max-[379px]:hidden">·</span>
             <span className="tabular-nums" data-testid="live-count">{count} checked in</span>
           </p>
-          <Link href={`/officer/events/${eventId}/present`} className={button({ size: "sm", className: "shrink-0" })}>
-            <MonitorPlay aria-hidden="true" className="max-sm:hidden" />
-            Present QR
-          </Link>
+          {state === "active" && (
+            <a href="?tab=remote" onClick={(e) => open(e, "remote")} aria-current={onRemote ? "page" : undefined} className={button({ variant: onRemote ? "secondary" : "primary", size: "sm", className: `shrink-0 ${onRemote ? "border-maize! text-maize!" : ""}` })}>
+              <Gamepad aria-hidden="true" />
+              Remote
+            </a>
+          )}
         </div>
         <nav aria-label="Event sections" className="mt-1 flex max-md:-mx-3">
           {tabs.map((t) => (
@@ -130,7 +140,7 @@ export function EventConsole({
           ))}
           <a
             href={`?tab=${MANAGE[0]}`}
-            onClick={(e) => open(e, inManage ? active : MANAGE[0])}
+            onClick={(e) => open(e, inManage && active ? active : MANAGE[0])}
             aria-current={inManage ? "true" : undefined}
             className={`${tabLink} ${tone(inManage)} md:hidden`}
           >
@@ -141,7 +151,7 @@ export function EventConsole({
       </div>
 
       <StaleNotice />
-      {state === "active" && <ProjectorBar />}
+      {state === "active" && !onRemote && <ProjectorBar />}
 
       {/* Phones: the two sections under "Manage". */}
       {inManage && (
@@ -162,6 +172,11 @@ export function EventConsole({
         </nav>
       )}
 
+      {onRemote && (
+        <div data-event-tab="remote" className="pt-4 [&_:is(a,button,input,select)]:scroll-mt-52">
+          <EventRemote eventId={eventId} initial={remote} openTab={go} />
+        </div>
+      )}
       {tabs.map((t) => (
         <div
           key={t.id}

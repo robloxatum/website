@@ -2632,6 +2632,51 @@ do $$ begin
   exception when unique_violation then null; end;
 end $$;
 
+-- "You won!" on the winner's phone: their own announced wins, for 12 hours, and nothing before.
+do $$ begin perform set_config('test.w_draw', (select d.id::text from public.raffle_draws d where d.wheel_id = current_setting('test.r_w1')::uuid and d.status = 'won' order by d.id limit 1), true);
+  perform set_config('test.w_user', (select winner_user_id::text from public.raffle_draws where id = current_setting('test.w_draw')::uuid), true);
+  update public.raffle_draws set notified_at = null where winner_user_id = current_setting('test.w_user')::uuid;
+  delete from realtime.messages;
+end $$;
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('test.w_user'), 'email', 'winner@umich.edu', 'role', 'authenticated')::text, true);
+set local role authenticated;
+do $$ begin assert not exists (select 1 from public.my_raffle_wins()), 'wins: nothing before it is announced'; end $$;
+reset role;
+do $$ begin
+  update public.raffle_draws set notified_at = now() where id = current_setting('test.w_draw')::uuid;
+  assert (select count(*) from realtime.messages) = 1
+     and exists (select 1 from realtime.messages where topic = 'wins:' || current_setting('test.w_user') and private and payload - 'id' = '{}'::jsonb), 'wins: one empty, private message, to the winner';
+end $$;
+set local role authenticated;
+do $$ begin
+  assert (select array_agg(draw_id::text) from public.my_raffle_wins()) = array[current_setting('test.w_draw')], 'wins: the winner sees it';
+  assert (select prize <> '' and event_title <> '' from public.my_raffle_wins()), 'wins: with the prize and the event';
+  assert not exists (select 1 from public.raffle_draws), 'wins: the draws themselves stay closed';
+  perform set_config('realtime.topic', 'wins:' || current_setting('test.w_user'), true);
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) = 1, 'wins: the winner hears it';
+end $$;
+-- Anyone else: no row, no message.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000f2","email":"raffleowner@umich.edu","role":"authenticated"}', true);
+do $$ begin
+  assert not exists (select 1 from public.my_raffle_wins() where draw_id::text = current_setting('test.w_draw')), 'wins: not someone else''s, even for the owner';
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) = 0, 'wins: nobody else can listen';
+end $$;
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('test.w_user'), 'email', 'winner@gmail.com', 'role', 'authenticated')::text, true);
+do $$ begin
+  assert not exists (select 1 from public.my_raffle_wins()), 'wins: umich accounts only';
+  assert (select count(*) from realtime.messages where topic = realtime.topic()) = 0, 'wins: umich accounts only, live too';
+end $$;
+reset role;
+do $$ begin
+  assert not has_function_privilege('anon', 'public.my_raffle_wins()', 'execute') and has_function_privilege('authenticated', 'public.my_raffle_wins()', 'execute'), 'wins: grants';
+  assert not has_function_privilege('authenticated', 'private.broadcast_raffle_win()', 'execute'), 'wins: the trigger is private';
+  update public.raffle_draws set notified_at = now() - interval '13 hours' where id = current_setting('test.w_draw')::uuid;
+end $$;
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('test.w_user'), 'email', 'winner@umich.edu', 'role', 'authenticated')::text, true);
+set local role authenticated;
+do $$ begin assert not exists (select 1 from public.my_raffle_wins()), 'wins: gone after 12 hours'; end $$;
+reset role;
+
 -- The owner runs raffles too.
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000000f2","email":"raffleowner@umich.edu","role":"authenticated"}', true);

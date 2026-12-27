@@ -100,6 +100,7 @@ export async function seedDemo({ apiUrl, publishableKey, serviceRoleKey, passwor
 
   const e = `/officer/events/${live}`;
   return [
+    { label: "Event remote", who: "officer", path: `${e}?tab=remote` },
     { label: "Present QR", who: "officer", path: `${e}/present` },
     { label: "Check-in", who: "officer", path: `${e}?tab=checkin` },
     { label: "Attendance", who: "officer", path: `${e}?tab=attendance` },

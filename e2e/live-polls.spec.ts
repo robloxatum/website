@@ -259,7 +259,7 @@ test("quiz and rating polls: projector hides results until shown; Reveal answer 
 
   // Projector: the options, results hidden until Show results.
   const projector = await browser.newPage();
-  await signIn(projector, SEEDED.officer, `/officer/events/${event.id}/polls/${pollIdOf(await quiz.getByRole("link", { name: "Present", exact: true }).getAttribute("href"))}`);
+  await signIn(projector, SEEDED.officer, `/officer/events/${event.id}/polls/${pollIdOf(await quiz.getByRole("link", { name: /^Open on this device/ }).getAttribute("href"))}`);
   const main = projector.getByRole("main");
   await expect(main.getByRole("heading", { level: 1, name: "What year did Roblox launch?" })).toBeVisible();
   await expect(main.getByRole("list", { name: "Options" }).getByRole("listitem")).toHaveText(["2004", "2006", "2010"]);
@@ -297,10 +297,9 @@ test("quiz and rating polls: projector hides results until shown; Reveal answer 
   // Close the quiz right after: voters keep the feedback until they're done with it.
   await closePoll(quiz);
   await expect(quiz.getByText("Closed", { exact: true })).toBeVisible();
-  // Closed: "Present results" is the one projector button, and it opens on the results, also from the old Present address.
-  await expect(quiz.getByRole("link", { name: "Present", exact: true })).toHaveCount(0);
+  // Closed: it opens on the results, also from the address it had while open.
   const resultsUrl = new URL(projector.url()).pathname;
-  await expect(quiz.getByRole("link", { name: "Present results" })).toHaveAttribute("href", resultsUrl);
+  await expect(quiz.getByRole("link", { name: /^Open on this device/ })).toHaveAttribute("href", resultsUrl);
   await projector.goto(resultsUrl.replace("/polls/", "/present/poll/"));
   await expect(projector).toHaveURL(new RegExp(`${resultsUrl}$`));
   await expect(bars.getByRole("listitem").filter({ hasText: "2006" })).toContainText("4 · 80%");

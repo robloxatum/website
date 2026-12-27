@@ -8,8 +8,8 @@ import { LiveQuestionPopup } from "./LiveQuestionPopup";
  * don't ask the database. Except on Check In and Play, where a check-in may
  * have only just happened.
  */
-export function LiveQuestionsHere({ eventIds }: { eventIds: string[] }) {
+export function LiveQuestionsHere({ userId, eventIds }: { userId: string; eventIds: string[] }) {
   const pathname = usePathname();
   if (!eventIds.length && pathname !== "/checkin" && pathname !== "/play") return null;
-  return <LiveQuestionPopup eventIds={eventIds} />;
+  return <LiveQuestionPopup userId={userId} eventIds={eventIds} />;
 }

@@ -197,8 +197,9 @@ export type RaffleWin = {
 };
 
 /**
- * The wheel's wins whose "You won" push hasn't gone out, still "won": claimed
- * (notified_at set) so each is sent once, even if two calls overlap. Called
+ * The wheel's wins whose "You won" hasn't gone out, still "won": claimed
+ * (notified_at set) so each push is sent once, even if two calls overlap, and
+ * the winner's phone shows its "You won!" card, with or without push set up. Called
  * when the next draw happens on the wheel (before drawing, so the new winner
  * isn't included) and when the officer closes the raffle view. A draw marked
  * "not here" is skipped first, so it's never claimed. Nor is a winner the
@@ -207,7 +208,7 @@ export type RaffleWin = {
  */
 export async function claimRaffleWins(wheelId: string): Promise<RaffleWin[]> {
   const db = createAdminClient();
-  if (!db || !vapid()) return [];
+  if (!db) return [];
   const { data, error } = await db
     .from("raffle_draws")
     .update({ notified_at: new Date().toISOString() })

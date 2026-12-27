@@ -54,7 +54,7 @@ test("officer runs a raffle: spin, reveal the full name, not here → draw again
   await expect(raffle.getByLabel("Wheel name")).toHaveValue("");
 
   // Projector: only the three checked-in members, as "First L.".
-  await raffle.getByRole("link", { name: "Open wheel Robux gift card on the projector" }).click();
+  await raffle.getByRole("link", { name: "Open on this device Robux gift card" }).click();
   await expect(page).toHaveURL(new RegExp(`/officer/events/${event.id}/raffle/[0-9a-f-]{36}$`));
   const wheelId = page.url().split("/").pop()!;
   await expect(page.getByRole("heading", { level: 1, name: "Robux gift card" })).toBeVisible();
@@ -302,7 +302,7 @@ test("who a wheel includes: three switches, off by default, only when it's made;
   await expect(all.getByRole("switch", { name: /^Include/ })).toHaveCount(0);
 
   await page.reload();
-  await raffle.getByRole("link", { name: "Open wheel Everyone on the projector" }).click();
+  await raffle.getByRole("link", { name: "Open on this device Everyone" }).click();
   await expect(page.getByTestId("entrant-count")).toHaveText("4");
   for (const name of ["Mia M.", "Cam C.", "Dee D.", "Oz O."]) await expect(page.getByTestId("raffle-wheel")).toContainText(name);
   expect(await page.getByRole("main").innerText()).not.toMatch(/includes|committee members|directors|officers/i);
@@ -529,7 +529,7 @@ test("a winner whose reply got lost is shown before anyone else is drawn, also a
   await page.getByRole("button", { name: "Spin again" }).click();
   await expect(alert).toContainText("Connection lost.");
   await page.goto(`/officer/events/${event.id}?tab=raffle`);
-  const notShown = page.getByText("Not shown yet: open the wheel");
+  const notShown = page.getByText("Not shown yet: Spin shows them");
   await expect(notShown).toBeVisible();
   await notShown.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("raffle-not-shown-list.png") });
@@ -545,7 +545,7 @@ test("a winner whose reply got lost is shown before anyone else is drawn, also a
   await expect(page.getByRole("button", { name: "Spin again" })).toBeDisabled();
   await page.goto(`/officer/events/${event.id}?tab=raffle`);
   await expect(page.getByRole("table", { name: "Draws on the Headset wheel" })).toBeVisible();
-  await expect(page.getByText("Not shown yet: open the wheel")).toHaveCount(0);
+  await expect(page.getByText("Not shown yet: Spin shows them")).toHaveCount(0);
 
   const rest = pageErrors.filter((e) => !/ERR_CONNECTION_RESET/.test(e));
   pageErrors.splice(0, pageErrors.length, ...rest);

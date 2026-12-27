@@ -1,7 +1,6 @@
 "use client";
 
-import { BarChart3, ChevronDown, Eye, MonitorPlay, Play, Plus, Presentation, Square, Trash2, TriangleAlert, X } from "lucide-react";
-import Link from "next/link";
+import { BarChart3, ChevronDown, Eye, Play, Plus, Square, Trash2, TriangleAlert, X } from "lucide-react";
 import { useActionState, useId, useRef, useState, useTransition } from "react";
 import { PollResults } from "@/components/polls/PollResults";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -15,13 +14,14 @@ import {
   POLL_OPTIONS_MAX,
   POLL_OPTIONS_MIN,
   POLL_QUESTION_MAX,
+  POLL_STATUS_LABELS,
   type PollKind,
 } from "@/lib/live-polls";
 import { usePanel } from "@/lib/read-panel";
 import { useLiveTopics } from "@/lib/use-live-topics";
 import { createPoll, pollAction, setPollLiveResults, type PollFormState } from "../actions";
 import { useLiveCount } from "./EventConsole";
-import { PollOnProjector } from "./Projector";
+import { OpenOnDevice, PollOnProjector } from "./Projector";
 import { SectionIntro } from "./SectionIntro";
 import type { EventPollRow } from "../data";
 
@@ -29,8 +29,8 @@ import type { EventPollRow } from "../data";
  * Live polls on the officer event page: create one (a draft), Open it (one
  * open poll per event), see how many voted, Reveal a quiz's answer, Close (then
  * the results show, from 5 voters; or while voting with Show results live),
- * Delete. "Present" puts the poll on the projector, where results stay hidden
- * until you show them there; once it's closed, "Present results" opens on them.
+ * Delete. On the projector, results stay hidden until you show them there; a
+ * closed poll opens on them.
  *
  * Results are counts only: nothing here has (or could get) who voted, or who
  * picked what. Everything is rendered as plain text.
@@ -54,8 +54,8 @@ export function LivePollsPanel({ eventId, initial }: { eventId: string; initial:
       <SectionIntro about="live polls" summary="Members vote in a popup, anonymously.">
         Create a poll, then Open it: members checked in to this event get a popup to vote (once each). Votes are anonymous,
         even to officers. Results show when voting closes, if at least 5 people voted; turn on Show results live first to see
-        them during voting (voters are told). On the projector they stay hidden until you tap Show results, or open Present
-        results after closing.
+        them during voting (voters are told). On the projector they stay hidden until you tap Show results; a closed poll
+        opens on them.
       </SectionIntro>
 
       {/* The open poll, then the form (folded away once there are polls), then the rest. */}
@@ -270,12 +270,16 @@ function PollFields({ state, action, pending }: { state: PollFormState; action: 
 }
 
 const STATUS: Record<EventPollRow["status"], { text: string; className: string }> = {
-  draft: { text: "Draft", className: "border-line bg-white/[0.04] text-fg-2" },
-  open: { text: "Open", className: "border-ok/50 bg-ok/10 text-ok" },
-  closed: { text: "Closed", className: "border-line bg-white/[0.04] text-fg-3" },
+  draft: { text: POLL_STATUS_LABELS.draft, className: "border-line bg-white/[0.04] text-fg-2" },
+  open: { text: POLL_STATUS_LABELS.open, className: "border-ok/50 bg-ok/10 text-ok" },
+  closed: { text: POLL_STATUS_LABELS.closed, className: "border-line bg-white/[0.04] text-fg-3" },
 };
 
-function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; poll: EventPollRow; otherOpen: boolean; onChanged: () => Promise<void> }) {
+/** A closed poll with votes can't be re-opened: its results are out. */
+const canOpenPoll = (poll: EventPollRow) => poll.status !== "open" && !poll.revealed_at && !(poll.results[0]?.voters ?? 0);
+
+/** Open, Reveal answer and Close, with what they ask first. On its card and on the remote. */
+export function PollActions({ poll, otherOpen, onChanged }: { poll: EventPollRow; otherOpen: boolean; onChanged: () => Promise<void> }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   // Which question is up: "open" (results live?) or "close" (there are votes).
@@ -304,18 +308,65 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
     setError(null);
     setAsking(null);
   };
-  const toggleLive = () => act(() => setPollLiveResults(poll.id, !poll.live_results));
   const voters = poll.results[0]?.voters ?? 0;
+  const revealed = !!poll.revealed_at;
+  const canOpen = canOpenPoll(poll);
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 empty:hidden">
+      {canOpen && (
+        <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending || otherOpen} onClick={() => ask("open")} className={button({ variant: poll.status === "draft" ? "primary" : "secondary", size: "sm" })}>
+          <Play aria-hidden="true" />
+          {poll.status === "draft" ? "Open" : "Re-open"}
+        </button>
+      )}
+      {poll.kind === "quiz" && poll.status !== "draft" && !revealed && (
+        <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending} onClick={() => run("reveal")} className={button({ variant: poll.status === "open" ? "primary" : "secondary", size: "sm" })}>
+          <Eye aria-hidden="true" />
+          Reveal answer
+        </button>
+      )}
+      {poll.status === "open" && (
+        <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending} onClick={() => (voters > 0 ? ask("close") : run("close"))} className={button({ variant: "danger", size: "sm" })}>
+          <Square aria-hidden="true" />
+          Close
+        </button>
+      )}
+      {canOpen && otherOpen && <span className="text-xs text-fg-3">Close the open poll to open this one.</span>}
+      {poll.kind === "quiz" && poll.status === "closed" && !revealed && (
+        <span className="text-xs text-fg-3">Reveal the answer to tell voters&apos; phones Correct! or Not quite.</span>
+      )}
+      {error && !asking && (
+        <span role="alert" className="text-xs font-semibold text-bad">
+          {error}
+        </span>
+      )}
+      <OpenPollDialog poll={poll} open={asking === "open"} pending={pending} error={error} onCancel={cancel} onOpen={openWith} />
+      <ClosePollDialog poll={poll} voters={voters} open={asking === "close"} pending={pending} error={error} onCancel={cancel} onClose={() => run("close")} />
+    </div>
+  );
+}
+
+function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; poll: EventPollRow; otherOpen: boolean; onChanged: () => Promise<void> }) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const toggleLive = () => {
+    setError(null);
+    start(async () => {
+      const res = await attempt(() => setPollLiveResults(poll.id, !poll.live_results));
+      if (res.error) setError(res.error);
+      else await onChanged();
+    });
+  };
   const status = STATUS[poll.status];
   const revealed = !!poll.revealed_at;
-  // A closed poll with votes can't be re-opened: its results are out.
-  const canOpen = poll.status !== "open" && !revealed && voters === 0;
   // On only before voting starts (so every voter is told); off any time during it.
-  const canSetLive = canOpen || (poll.status === "open" && !revealed && poll.live_results);
+  const canSetLive = canOpenPoll(poll) || (poll.status === "open" && !revealed && poll.live_results);
+  const closed = poll.status === "closed";
 
   return (
     <article className={`${card} overflow-hidden ${poll.status === "open" ? "border-maize/60" : ""}`} aria-labelledby={`poll-${poll.id}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3 p-5 pb-3">
+      <div className="p-5 pb-3">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 text-xs font-semibold">
             <span className={`rounded-full border px-2.5 py-0.5 ${status.className}`}>{status.text}</span>
@@ -326,24 +377,12 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
             {poll.question}
           </h3>
         </div>
-        <span className="flex flex-wrap justify-end gap-2">
-          {/* Full screen. Until it's closed: the poll beside the check-in QR, results only when you choose. Closed: its results. */}
-          {poll.status === "closed" ? (
-            <Link href={`/officer/events/${eventId}/polls/${poll.id}`} className={button({ size: "sm" })}>
-              <MonitorPlay aria-hidden="true" />
-              Present results
-            </Link>
-          ) : (
-            <Link href={`/officer/events/${eventId}/present/poll/${poll.id}`} className={button({ size: "sm" })}>
-              <Presentation aria-hidden="true" />
-              Present
-            </Link>
-          )}
-        </span>
       </div>
 
-      <div className="px-5 pb-3">
-        <PollOnProjector pollId={poll.id} question={poll.question} closed={poll.status === "closed"} held={poll.status !== "closed" && !poll.live_results && !revealed} />
+      <div className="flex flex-wrap items-center justify-between gap-2 px-5 pb-3">
+        <PollOnProjector pollId={poll.id} question={poll.question} closed={closed} held={!closed && !poll.live_results && !revealed} primary={poll.status === "open"} />
+        {/* Until it's closed: the poll beside the check-in QR, results only when you choose. Closed: its results. */}
+        <OpenOnDevice href={closed ? `/officer/events/${eventId}/polls/${poll.id}` : `/officer/events/${eventId}/present/poll/${poll.id}`} name={poll.question} />
       </div>
 
       <div className="border-t border-line/50 px-5 py-4" aria-live="polite">
@@ -367,43 +406,20 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
             </span>
           </label>
         )}
+        {error && (
+          <p role="alert" className="mt-2 text-sm font-semibold text-bad">
+            {error}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border-t border-line/50 px-5 py-3">
-        {canOpen && (
-          <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending || otherOpen} onClick={() => ask("open")} className={button({ size: "sm" })}>
-            <Play aria-hidden="true" />
-            {poll.status === "draft" ? "Open" : "Re-open"}
-          </button>
-        )}
-        {poll.kind === "quiz" && poll.status !== "draft" && !revealed && (
-          <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending} onClick={() => run("reveal")} className={button({ variant: poll.status === "open" ? "primary" : "secondary", size: "sm" })}>
-            <Eye aria-hidden="true" />
-            Reveal answer
-          </button>
-        )}
-        {poll.status === "open" && (
-          <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending} onClick={() => (voters > 0 ? ask("close") : run("close"))} className={button({ variant: "danger", size: "sm" })}>
-            <Square aria-hidden="true" />
-            Close
-          </button>
-        )}
-        {canOpen && otherOpen && <span className="text-xs text-fg-3">Close the open poll to open this one.</span>}
-        {poll.kind === "quiz" && poll.status === "closed" && !revealed && (
-          <span className="text-xs text-fg-3">Reveal the answer to tell voters&apos; phones Correct! or Not quite.</span>
-        )}
-        {error && !asking && (
-          <span role="alert" className="text-xs font-semibold text-bad">
-            {error}
-          </span>
-        )}
-        {/* Away from Present, so it isn't tapped by mistake. */}
+        <PollActions poll={poll} otherOpen={otherOpen} onChanged={onChanged} />
+        {/* Away from the rest, so it isn't tapped by mistake. */}
         <span className="ml-auto">
           <DeletePoll poll={poll} onDeleted={onChanged} />
         </span>
       </div>
-      <OpenPollDialog poll={poll} open={asking === "open"} pending={pending} error={error} onCancel={cancel} onOpen={openWith} />
-      <ClosePollDialog poll={poll} voters={voters} open={asking === "close"} pending={pending} error={error} onCancel={cancel} onClose={() => run("close")} />
     </article>
   );
 }

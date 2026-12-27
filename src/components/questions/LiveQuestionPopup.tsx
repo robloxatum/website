@@ -7,6 +7,8 @@ import { answerQuestion } from "@/app/(main)/checkin/actions";
 import { PollCard } from "@/components/polls/PollCard";
 import { providePresence, publishPresence, useMyPresence } from "@/components/presence/presence-store";
 import { RollCallCard } from "@/components/presence/RollCallCard";
+import { WinPopupCard } from "@/components/raffle/WinCard";
+import { publishWins, useMyWins } from "@/components/raffle/wins-store";
 import { attempt } from "@/lib/attempt";
 import type { OpenPoll } from "@/lib/live-polls";
 import { ANSWER_MAX, counter, type OpenQuestion } from "@/lib/live-questions";
@@ -14,17 +16,21 @@ import { publishWaiting } from "./waiting-store";
 import { usePopupsHeld } from "@/lib/popup-hold";
 import type { MyPresence } from "@/lib/presence";
 import { dropOldPicks, quizAnswerSeen, wasQuizAnswerSeen } from "@/lib/quiz-picks";
+import { wasWinSeen, winSeen, type MyWin } from "@/lib/raffle-wins";
 import { loadClient } from "@/lib/supabase/client-lazy";
 import { CHECKED_IN_EVENT } from "@/lib/teams";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 
 /**
- * The live popup on the Check In / Play tab: roll calls, live questions and live
- * polls, one at a time, in that order.
+ * The live popup on the Check In / Play tab: roll calls, raffle wins, live
+ * questions and live polls, one at a time, in that order.
  *
  * Roll calls: "Still here?" at events you're checked in to
  * (public.my_event_presence(), live on rollcall:<event id>). The card on Play
  * shows the same rows (presence-store).
+ *
+ * Raffle wins: "You won!" once the win is announced (public.my_raffle_wins(),
+ * live on wins:<your id>). Closed once, it's only on Play (wins-store).
  *
  * Questions: open questions at events you're checked in to
  * (public.my_open_questions()) pop up right away; you send ONE answer (up to 50
@@ -41,7 +47,7 @@ import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
  *
  * `eventIds`: events you're checked in to that haven't ended, to listen to.
  */
-export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
+export function LiveQuestionPopup({ userId, eventIds }: { userId: string; eventIds: string[] }) {
   const [questions, setQuestions] = useState<OpenQuestion[]>([]);
   // Questions you closed with "Not now" (then they're on Play; a reload asks again), and the one you just answered.
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
@@ -103,6 +109,22 @@ export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
     return () => clearTimeout(t);
   }, [presence, reloadPresence]);
 
+  // Raffle wins: yours only, so it's told apart from everyone else's by the topic.
+  const wins = useMyWins();
+  const [closedWins, setClosedWins] = useState<Set<string>>(() => new Set());
+  const reloadWins = useRefresh(
+    useCallback(async (isNewest) => {
+      const supabase = await loadClient();
+      const { data, error } = await supabase.rpc("my_raffle_wins");
+      if (error || !Array.isArray(data) || !isNewest()) return;
+      const rows = data as MyWin[];
+      setClosedWins((s) => new Set([...s, ...rows.map((w) => w.draw_id).filter(wasWinSeen)]));
+      publishWins(rows);
+    }, []),
+  );
+  useLiveTopics([`wins:${userId}`], () => void reloadWins(), 30_000, true);
+  useEffect(() => () => publishWins([]), []);
+
   const callKey = (r: MyPresence) => `${r.event_id}:${r.roll_call_started_at}`;
   const call = answeredCall ?? presence.find((r) => r.state === "waiting" && r.roll_call_started_at && !dismissedCalls.has(callKey(r))) ?? null;
   const dismissCall = (r: MyPresence) => {
@@ -110,13 +132,19 @@ export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
     setAnsweredCall(null);
   };
 
+  const win = call ? null : (wins.find((w) => !closedWins.has(w.draw_id)) ?? null);
+  const closeWin = (w: MyWin) => {
+    winSeen(w.draw_id);
+    setClosedWins((s) => new Set(s).add(w.draw_id));
+  };
+
   const pollKey = (p: OpenPoll) => `${p.poll_id}:${p.revealed ? "revealed" : "vote"}`;
-  const question = call
+  const question = call || win
     ? null
     : (questions.find((q) => q.question_id === sentId) ??
       questions.find((q) => !q.answered && !dismissed.has(q.question_id)) ??
       null);
-  const poll = call || question
+  const poll = call || win || question
     ? null
     : (polls.find((p) => p.poll_id === votedId && !p.revealed && !dismissedPolls.has(pollKey(p))) ??
       polls.find((p) => !p.voted && !p.revealed && !dismissedPolls.has(pollKey(p))) ??
@@ -140,7 +168,7 @@ export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
 
   // The result of a check-in stays on screen until they leave it.
   const held = usePopupsHeld();
-  const currentKey = held ? null : call ? `r:${callKey(call)}` : question ? `q:${question.question_id}` : poll ? `p:${pollKey(poll)}` : null;
+  const currentKey = held ? null : call ? `r:${callKey(call)}` : win ? `w:${win.draw_id}` : question ? `q:${question.question_id}` : poll ? `p:${pollKey(poll)}` : null;
 
   // Open as a modal (focus moves in, Esc works, the page behind is inert); close when it goes away.
   useEffect(() => {
@@ -177,10 +205,11 @@ export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
   return (
     <dialog
       ref={dialog}
-      aria-labelledby={call ? "roll-call-title" : poll ? "live-poll-title" : "live-question-title"}
+      aria-labelledby={call ? "roll-call-title" : win ? "raffle-win-title" : poll ? "live-poll-title" : "live-question-title"}
       onCancel={(e) => {
         e.preventDefault(); // Esc: "Not now", handled here so React state stays in step
         if (call) dismissCall(call);
+        else if (win) closeWin(win);
         else if (question) dismiss(question.question_id);
         else if (poll) dismissPoll(poll);
       }}
@@ -189,6 +218,7 @@ export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
       {call && (
         <RollCallCard key={callKey(call)} row={call} sent={answeredCall === call} onSent={() => setAnsweredCall(call)} onClose={() => dismissCall(call)} />
       )}
+      {win && <WinPopupCard key={win.draw_id} win={win} onClose={() => closeWin(win)} />}
       {question && (
         <QuestionCard
           key={question.question_id}

@@ -1,5 +1,5 @@
 // The officer event page: one section at a time under a bar that stays on
-// screen, with the check-in state, a live count and Present QR.
+// screen, with the check-in state, a live count and the Remote.
 import { checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname } from "./support/db";
 import { expect, isPhone, signIn, test } from "./support/fixtures";
 import type { Page } from "@playwright/test";
@@ -40,20 +40,20 @@ test("tabs: one section at a time, kept in the URL, with typed text and the way 
   // Refreshing, and coming back from the projector, keep the tab.
   await page.reload();
   await expect(raffle).toBeVisible();
-  await raffle.getByRole("link", { name: "Open wheel Plushie on the projector" }).click();
+  await raffle.getByRole("link", { name: "Open on this device Plushie" }).click();
   await page.getByRole("link", { name: "Exit" }).click();
   await expect(page).toHaveURL(new RegExp(`/officer/events/${event.id}\\?tab=raffle$`));
   await expect(raffle).toBeVisible();
 });
 
-test("Open wheel comes first on a wheel; Delete is smaller and well away from it", async ({ page }) => {
+test("Show on projector comes first on a wheel; Delete is smaller and well away from it", async ({ page }) => {
   const event = await createEvent({ open: true });
   const officer = await clientAs(await userByUniqname(SEEDED.officer));
   expect((await officer.rpc("create_raffle_wheel", { p_event_id: event.id, p_name: "Plushie" })).error).toBeNull();
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=raffle`);
   const wheel = page.getByRole("article", { name: "Plushie" });
   const [open, rename, del] = await Promise.all(
-    [wheel.getByRole("link", { name: /^Open wheel/ }), wheel.getByRole("button", { name: /^Rename/ }), wheel.getByRole("button", { name: /^Delete/ })].map(async (l) => (await l.boundingBox())!),
+    [wheel.getByRole("button", { name: /^Show on projector/ }), wheel.getByRole("button", { name: /^Rename/ }), wheel.getByRole("button", { name: /^Delete/ })].map(async (l) => (await l.boundingBox())!),
   );
   expect(open.y + open.height).toBeLessThan(rename.y);
   expect(del.y - (open.y + open.height)).toBeGreaterThan(40);

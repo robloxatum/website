@@ -85,7 +85,7 @@ test("text question: Present → question and how to answer; R shows the word cl
   // "Lava" is left as is: not shown, not hidden.
 
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=questions`);
-  await page.getByRole("region", { name: "Live questions" }).getByRole("link", { name: "Present", exact: true }).click();
+  await page.getByRole("region", { name: "Live questions" }).getByRole("link", { name: /^Open on this device/ }).click();
   await expect(page).toHaveURL(new RegExp(`/officer/events/${event.id}/present/question/${questionId}$`));
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { level: 1, name: "One word for this club?" })).toBeVisible();
@@ -171,7 +171,7 @@ test("single-choice poll: options; Show results → bars with count and %, live;
   for (const [i, pick] of [0, 0, 0, 1, 1].entries()) await vote(people[i], pollId, [pick]);
 
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=polls`);
-  await page.getByRole("article", { name: "Best game night snack?" }).getByRole("link", { name: "Present", exact: true }).click();
+  await page.getByRole("article", { name: "Best game night snack?" }).getByRole("link", { name: /^Open on this device/ }).click();
   await expect(page).toHaveURL(new RegExp(`/officer/events/${event.id}/present/poll/${pollId}$`));
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { level: 1, name: "Best game night snack?" })).toBeVisible();
@@ -264,7 +264,7 @@ test("quiz: options never mark the answer; Show results → bars, Reveal answer 
   for (const [i, pick] of [1, 1, 1, 0, 0].entries()) await vote(people[i], pollId, [pick]);
 
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=polls`);
-  await page.getByRole("article", { name: "What year did Roblox launch?" }).getByRole("link", { name: "Present", exact: true }).click();
+  await page.getByRole("article", { name: "What year did Roblox launch?" }).getByRole("link", { name: /^Open on this device/ }).click();
   const main = page.getByRole("main");
   const options = main.getByRole("list", { name: "Options" });
   await expect(options.getByRole("listitem")).toHaveText(["2004", "2006", "2010"]);
