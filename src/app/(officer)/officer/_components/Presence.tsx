@@ -16,6 +16,12 @@ const PresenceContext = createContext<Presence | null>(null);
 /** Who is still at the event, live, for the Teams tab and the attendance list. */
 export function PresenceProvider({ eventId, initial, children }: { eventId: string; initial: PresenceOverview; children: ReactNode }) {
   const [presence, setData] = useState(initial);
+  // The page was read again (someone checked in): take its newer answer, so they have Here / Left right away.
+  const [read, setRead] = useState(initial);
+  if (read !== initial) {
+    setRead(initial);
+    setData(initial);
+  }
   const reload = usePanel("presence", eventId, setData);
   useLiveTopics([`presence:${eventId}`, `rollcall:${eventId}`], () => void reload());
   return <PresenceContext value={{ ...presence, eventId, reload }}>{children}</PresenceContext>;
