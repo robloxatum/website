@@ -1,7 +1,7 @@
 "use client";
 
 import { BarChart3, ChevronRight, Hand, MessageCircleQuestion, MonitorCheck, MonitorX, QrCode, Swords, Ticket, type LucideIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { button, card } from "@/components/ui/styles";
 import { POLL_STATUS_LABELS } from "@/lib/live-polls";
 import { shortName } from "@/lib/names";
@@ -48,14 +48,28 @@ export function EventRemote({ eventId, initial, openTab }: { eventId: string; in
   const name = poll?.question ?? question?.text ?? wheel?.name;
   const setUp = teams.teams.length > 0;
 
+  // What was just picked has its controls at the top: bring them into view on a phone.
+  const top = useRef<HTMLDivElement>(null);
+  const picked = useRef(false);
+  const pick: typeof show = (...args) => {
+    picked.current = true;
+    show(...args);
+  };
+  useEffect(() => {
+    if (!picked.current) return;
+    picked.current = false;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    top.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+  }, [view, itemId]);
+
   const rollCallTile = () => {
-    if (rollCall?.running) return show("roll_call");
+    if (rollCall?.running) return pick("roll_call");
     if (!window.confirm(`Start a ${ROLL_CALL_DEFAULT}-minute roll call? Everyone checked in is asked “Still here?” on their phone.`)) return;
     run(async () => {
       const res = await startRollCall(eventId, ROLL_CALL_DEFAULT);
       void reloadPresence();
       return res;
-    }, () => show("roll_call"));
+    }, () => pick("roll_call"));
   };
 
   const items = remoteItems(polls, questions, initial.wheels);
@@ -97,7 +111,7 @@ export function EventRemote({ eventId, initial, openTab }: { eventId: string; in
       <h2 id="remote-title" className="sr-only">
         Remote
       </h2>
-      <div className={`${card} space-y-4 p-4 sm:p-5 ${on ? "border-ok/50" : ""}`}>
+      <div ref={top} className={`${card} scroll-mt-48 space-y-4 p-4 sm:p-5 ${on ? "border-ok/50" : ""}`}>
         <div className="flex items-start justify-between gap-3">
           <div role="status" className="min-w-0">
             <p className={`flex items-center gap-1.5 text-sm font-semibold ${on ? "text-ok" : "text-fg-2"}`}>
@@ -123,8 +137,8 @@ export function EventRemote({ eventId, initial, openTab }: { eventId: string; in
 
       <div role="group" aria-label="Show on the projector" className="space-y-3">
         <div className="grid grid-cols-3 gap-2">
-          <Tile Icon={QrCode} label="Check-in QR" on={view === "idle"} disabled={pending} onClick={() => show("idle")} />
-          <Tile Icon={Swords} label="Teams" note={setUp ? undefined : "Not set up"} on={view === "teams"} disabled={pending || !setUp} onClick={() => show("teams")} />
+          <Tile Icon={QrCode} label="Check-in QR" on={view === "idle"} disabled={pending} onClick={() => pick("idle")} />
+          <Tile Icon={Swords} label="Teams" note={setUp ? undefined : "Not set up"} on={view === "teams"} disabled={pending || !setUp} onClick={() => pick("teams")} />
           <Tile Icon={Hand} label="Roll call" note={rollCall?.running ? "Running" : undefined} on={view === "roll_call"} disabled={pending} onClick={rollCallTile} />
         </div>
         {items.length > 0 ? (
@@ -138,7 +152,7 @@ export function EventRemote({ eventId, initial, openTab }: { eventId: string; in
                     type="button"
                     aria-pressed={isOn}
                     disabled={pending}
-                    onClick={() => !isOn && show(i.view, i.id, { results: i.view === "poll" && i.status === "closed" })}
+                    onClick={() => !isOn && pick(i.view, i.id, { results: i.view === "poll" && i.status === "closed" })}
                     className={`flex min-h-15 w-full items-center gap-3 rounded-xl border px-4 py-2 text-left transition-colors disabled:opacity-60 ${tone(isOn)}`}
                   >
                     <Icon aria-hidden="true" className={`size-5 shrink-0 ${isOn ? "" : "text-maize"}`} />

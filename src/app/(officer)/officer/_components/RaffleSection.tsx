@@ -50,7 +50,7 @@ function WheelCard({ eventId, wheel }: { eventId: string; wheel: RaffleWheelRow 
   const included = includesText(wheel);
   return (
     <article className={`${card} overflow-hidden`} aria-labelledby={`wheel-${wheel.id}`}>
-      <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+      <div className="p-5">
         <div className="min-w-0">
           <h3 id={`wheel-${wheel.id}`} className="text-lg break-words text-fg">
             {wheel.name}
@@ -60,10 +60,10 @@ function WheelCard({ eventId, wheel }: { eventId: string; wheel: RaffleWheelRow 
           </p>
           {included && <p className="text-sm text-fg-2">{included}</p>}
         </div>
-        <OpenOnDevice href={`/officer/events/${eventId}/raffle/${wheel.id}`} name={wheel.name} />
       </div>
-      <div className="px-5 pb-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-5 pb-5">
         <WheelOnProjector wheelId={wheel.id} name={wheel.name} />
+        <OpenOnDevice href={`/officer/events/${eventId}/raffle/${wheel.id}`} name={wheel.name} />
       </div>
       {wheel.raffle_draws.length === 0 ? (
         <p className="border-t border-line/50 px-5 py-4 text-sm text-fg-3">No draws yet.</p>

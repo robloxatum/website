@@ -61,6 +61,7 @@ test("the remote runs the projector: QR, a poll opened and closed, a question, t
   await show.getByRole("button", { name: /What should we play\?/ }).click();
   await expect(view(projector)).toHaveAttribute("data-view", "question");
   await expect(remote.getByRole("button", { name: /^Pick answers/ })).toBeVisible();
+  await expect(now(page)).toBeInViewport(); // its controls, not where you tapped
 
   // The roll call asks first: it goes to everyone's phone.
   page.once("dialog", (d) => void d.dismiss());
