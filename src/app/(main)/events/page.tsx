@@ -26,6 +26,14 @@ export default async function EventsPage() {
     </EmptyState>
   );
 
+  const noUpcomingButPast = (
+    <>
+      {noUpcoming}
+      <h2 className="mt-2 mb-4 text-xl text-fg">What we&apos;ve done lately</h2>
+      <EventGrid events={past.slice(0, 6)} />
+    </>
+  );
+
   return (
     <div className={`${container} pt-10`}>
       <PageHeader
@@ -41,7 +49,7 @@ export default async function EventsPage() {
         <Tabs
           label="Events"
           tabs={[
-            { id: "upcoming", label: "Upcoming", count: upcoming.length, content: upcoming.length ? <EventGrid events={upcoming} headingLevel="h2" /> : noUpcoming },
+            { id: "upcoming", label: "Upcoming", count: upcoming.length, content: upcoming.length ? <EventGrid events={upcoming} headingLevel="h2" /> : noUpcomingButPast },
             { id: "past", label: "Past", count: past.length, content: <EventGrid events={past.slice(0, 60)} headingLevel="h2" /> },
             { id: "all", label: "All", count: all.length, content: <EventGrid events={all.slice(0, 80)} headingLevel="h2" /> },
           ]}

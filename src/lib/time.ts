@@ -36,6 +36,10 @@ const dateTimeYearFmt = new Intl.DateTimeFormat("en-US", {
 });
 
 export const formatDate = (iso: string) => dateFmt.format(new Date(iso));
+const dateYearFmt = new Intl.DateTimeFormat("en-US", { timeZone: CLUB_TIME_ZONE, weekday: "short", month: "short", day: "numeric", year: "numeric" });
+/** "Sun, Dec 27", or "Sun, Dec 27, 2026" once that's not this year. */
+export const formatDateYearIfOld = (iso: string, now = new Date()) =>
+  (toClubInputValue(iso).slice(0, 4) === toClubInputValue(now.toISOString()).slice(0, 4) ? dateFmt : dateYearFmt).format(new Date(iso));
 /** "Nov 25, 2026, 3:04 PM" */
 export const formatDateTimeWithYear = (iso: string) => dateTimeYearFmt.format(new Date(iso));
 export const formatLongDate = (iso: string) => longDateFmt.format(new Date(iso));

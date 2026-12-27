@@ -191,11 +191,12 @@ export function Wheel({
                   {!big && (
                     <text
                       transform={`rotate(${mid})`}
-                      x={R - 7}
+                      // Clear of the pointer, which reaches about 12 in from the rim.
+                      x={R - 14}
                       textAnchor="end"
                       dominantBaseline="middle"
                       // As big as fits between the rim and the hub (about 0.62em a letter).
-                      fontSize={Math.min(fontSize, 74 / (short(e.name, 18).length * 0.62)).toFixed(2)}
+                      fontSize={Math.min(fontSize, 68 / (short(e.name, 18).length * 0.62)).toFixed(2)}
                       fontWeight="800"
                       fill={c.text}
                     >
