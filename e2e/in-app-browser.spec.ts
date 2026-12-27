@@ -37,23 +37,33 @@ for (const agent of AGENTS) {
       await expect(page.getByRole("button", { name: /(Sign in|Join) with/ })).toHaveCount(0);
       expect(await page.locator("a[href*='google'], form[action*='google']").count(), path).toBe(0);
 
-      // The same step everywhere, with the arrow in the top-right corner (where
-      // the app's menu is) but below our header, so it covers none of its links.
-      await expect(page.getByRole("list", { name: "How to open this page in your browser" })).toContainText(
-        "Tap the menu at the top right (••• or ⋮) → Open in browser",
-      );
       const arrow = page.getByTestId("menu-arrow");
-      await expect(arrow).toBeVisible();
-      const box = (await arrow.boundingBox())!;
-      expect(box.y).toBeLessThan(100);
-      expect(box.x + box.width).toBeGreaterThan(page.viewportSize()!.width - 40);
-      // The steps are on the first screen of a small phone, with no bottom bar over them.
-      await page.setViewportSize({ width: 375, height: 560 });
-      await expect(page.getByRole("list", { name: "How to open this page in your browser" })).toBeInViewport({ ratio: 1 });
-      await expect(page.getByRole("link", { name: "Check In", exact: true }).filter({ visible: true })).toHaveCount(0);
-      await page.setViewportSize({ width: 390, height: 844 });
-      const header = (await page.locator("header").first().boundingBox())!;
-      expect(box.y, "arrow is below the header").toBeGreaterThanOrEqual(header.y + header.height);
+      const steps = page.getByRole("list", { name: "How to open this page in your browser" });
+      if (path === "/join") {
+        // The page itself first; one line about the browser where the button would be.
+        await expect(page.getByText("Tap the menu at the top right (••• or ⋮), then Open in browser.")).toBeVisible();
+        await expect(arrow).toHaveCount(0);
+        await expect(steps).toHaveCount(0);
+        const h1 = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
+        expect(h1.y).toBeLessThan((await page.locator("#in-app-title").boundingBox())!.y);
+      } else {
+        // The same step everywhere, with the arrow in the top-right corner (where
+        // the app's menu is) but below our header, so it covers none of its links.
+        await expect(steps).toContainText(
+          "Tap the menu at the top right (••• or ⋮) → Open in browser",
+        );
+        await expect(arrow).toBeVisible();
+        const box = (await arrow.boundingBox())!;
+        expect(box.y).toBeLessThan(100);
+        expect(box.x + box.width).toBeGreaterThan(page.viewportSize()!.width - 40);
+        // The steps are on the first screen of a small phone, with no bottom bar over them.
+        await page.setViewportSize({ width: 375, height: 560 });
+        await expect(steps).toBeInViewport({ ratio: 1 });
+        await expect(page.getByRole("link", { name: "Check In", exact: true }).filter({ visible: true })).toHaveCount(0);
+        await page.setViewportSize({ width: 390, height: 844 });
+        const header = (await page.locator("header").first().boundingBox())!;
+        expect(box.y, "arrow is below the header").toBeGreaterThanOrEqual(header.y + header.height);
+      }
 
       // Android only: Open in browser, handing the page to the default browser.
       const open = page.getByRole("link", { name: "Open in browser" });
@@ -100,11 +110,13 @@ test("a normal phone browser still gets Google sign-in", async ({ page }) => {
 for (const agent of [AGENTS[0], AGENTS[4]]) {
   test(`${agent.name} screen: layout and accessibility`, async ({ browser }) => {
     const { context, page } = await inApp(browser, agent.ua);
-    await page.goto("/join");
-    await expect(page.getByTestId("menu-arrow")).toBeVisible();
-    await page.screenshot({ path: test.info().outputPath("in-app.png") });
-    await expectLayoutOk(page, `/join in ${agent.name}`);
-    await expectAccessible(page, `/join in ${agent.name}`);
+    for (const path of ["/login", "/join"]) {
+      await page.goto(path);
+      await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+      await page.screenshot({ path: test.info().outputPath(`in-app-${path.slice(1)}.png`) });
+      await expectLayoutOk(page, `${path} in ${agent.name}`);
+      await expectAccessible(page, `${path} in ${agent.name}`);
+    }
     await context.close();
   });
 }

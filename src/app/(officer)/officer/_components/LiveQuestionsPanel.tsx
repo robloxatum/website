@@ -143,7 +143,7 @@ function OpenQuestion({ eventId, question, onChanged }: { eventId: string; quest
   const [error, setError] = useState<string | null>(null);
   return (
     <article className={`${card} overflow-hidden border-maize/60`} aria-labelledby={`q-${question.id}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3 p-5">
+      <div className="flex items-start justify-between gap-3 p-5 max-sm:flex-col">
         <div className="min-w-0">
           <p className="inline-flex items-center gap-1.5 rounded-full border border-ok/50 bg-ok/10 px-2.5 py-0.5 text-xs font-semibold text-ok">
             Open · asked {formatTime(question.created_at)}
@@ -155,14 +155,13 @@ function OpenQuestion({ eventId, question, onChanged }: { eventId: string; quest
             {answerCount(question.answers.length)}
           </p>
         </div>
-        <span className="inline-flex flex-col items-end gap-1">
-          <span className="flex flex-wrap justify-end gap-2">
+        <span className="inline-flex flex-col gap-1 sm:items-end">
+          <span className="flex flex-wrap gap-2 sm:justify-end">
             {/* Full screen: the question, the check-in QR, and its word cloud when you choose. */}
             <Link href={`/officer/events/${eventId}/present/question/${question.id}`} className={button({ size: "sm" })}>
               <Presentation aria-hidden="true" />
               Present
             </Link>
-            <DeleteQuestion question={question} onDeleted={onChanged} />
             <button
               type="button"
               aria-describedby={`q-${question.id}`}
@@ -193,6 +192,10 @@ function OpenQuestion({ eventId, question, onChanged }: { eventId: string; quest
       </div>
       <div className="border-t border-line/50">
         <AnswerList answers={question.answers} onChanged={onChanged} />
+      </div>
+      {/* Away from Present, so it isn't tapped by mistake. */}
+      <div className="flex justify-end border-t border-line/50 px-5 py-2">
+        <DeleteQuestion question={question} onDeleted={onChanged} />
       </div>
     </article>
   );
@@ -234,13 +237,13 @@ function AnswerRow({ answer, onChanged }: { answer: Answer; onChanged: () => Pro
       </div>
       <span className="flex items-center gap-2">
         {!answer.shown && (
-          <button type="button" aria-describedby={`a-${answer.id}`} disabled={pending} onClick={() => set(true)} className={button({ size: "sm" })}>
+          <button type="button" aria-describedby={`a-${answer.id}`} disabled={pending} onClick={() => set(true)} className={button({ variant: "secondary", size: "sm" })}>
             <Eye aria-hidden="true" />
             Show
           </button>
         )}
         {!answer.hidden && (
-          <button type="button" aria-describedby={`a-${answer.id}`} disabled={pending} onClick={() => set(false)} className={button({ variant: "secondary", size: "sm" })}>
+          <button type="button" aria-describedby={`a-${answer.id}`} disabled={pending} onClick={() => set(false)} className={button({ variant: "ghost", size: "sm" })}>
             <EyeOff aria-hidden="true" />
             Hide
           </button>
@@ -295,7 +298,7 @@ function DeleteQuestion({ question, onDeleted }: { question: EventQuestionRow; o
           setError(null);
           setConfirming(true);
         }}
-        className={button({ variant: "secondary", size: "sm" })}
+        className={button({ variant: "ghost", size: "sm" })}
         aria-label={`Delete the question: ${question.text}`}
       >
         <Trash2 aria-hidden="true" />

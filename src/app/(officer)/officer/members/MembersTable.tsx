@@ -7,7 +7,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { TitleBadge } from "@/components/ui/TitleBadge";
 import { button, card, field, label } from "@/components/ui/styles";
 import { officerName } from "@/lib/names";
-import { formatDate } from "@/lib/time";
+import { formatDateYearIfOld } from "@/lib/time";
 import type { MemberRow } from "@/lib/types";
 import { clearNickname } from "../actions";
 import { ActionButton } from "../_components/ActionButton";
@@ -120,6 +120,22 @@ export function MembersTable({
     setDeleting(m);
   };
 
+  const search = useRef<HTMLInputElement>(null);
+  const noMatch = (
+    <>
+      <p className="break-words">No members match “{query.trim()}”.</p>
+      <button
+        type="button"
+        onClick={() => {
+          setQuery("");
+          search.current?.focus();
+        }}
+        className={button({ variant: "secondary", size: "sm", className: "mt-3" })}
+      >
+        Clear search
+      </button>
+    </>
+  );
   const officerCount = members.filter((m) => m.is_officer).length;
 
   return (
@@ -130,6 +146,7 @@ export function MembersTable({
           <div className="relative">
             <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-fg-3" />
             <input
+              ref={search}
               id="member-search"
               type="search"
               value={query}
@@ -241,7 +258,7 @@ export function MembersTable({
                   <td className="px-4 py-3 text-fg-2">{m.uniqname}</td>
                   <td className="px-4 py-3 text-fg-2">{m.roblox_username ?? ""}</td>
                   <td className="px-4 py-3 text-right font-display text-lg font-bold text-fg tabular-nums">{m.total_attendance}</td>
-                  <td className="px-4 py-3 whitespace-nowrap text-fg-2">{m.last_checked_in_at ? formatDate(m.last_checked_in_at) : "—"}</td>
+                  <td className="px-4 py-3 whitespace-nowrap text-fg-2">{m.last_checked_in_at ? formatDateYearIfOld(m.last_checked_in_at) : "—"}</td>
                   <td className="px-4 py-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <RoleBadge m={m} />
@@ -253,7 +270,7 @@ export function MembersTable({
             })}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={6} className="p-6 text-center text-fg-2">No members match.</td>
+                <td colSpan={6} className="p-6 text-center text-fg-2">{noMatch}</td>
               </tr>
             )}
           </tbody>
@@ -284,7 +301,7 @@ export function MembersTable({
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-fg-3">
-                  Last seen {m.last_checked_in_at ? formatDate(m.last_checked_in_at) : "—"}
+                  Last seen {m.last_checked_in_at ? formatDateYearIfOld(m.last_checked_in_at) : "—"}
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
                   <ClearNickname m={m} />
@@ -295,7 +312,7 @@ export function MembersTable({
             </li>
           );
         })}
-        {rows.length === 0 && <li className="p-6 text-center text-fg-2">No members match.</li>}
+        {rows.length === 0 && <li className="p-6 text-center text-fg-2">{noMatch}</li>}
       </ul>
     </div>
   );

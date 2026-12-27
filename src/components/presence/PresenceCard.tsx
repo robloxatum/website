@@ -50,6 +50,7 @@ function PresenceCard({ row, showEvent }: { row: MyPresence; showEvent: boolean 
   return (
     <section aria-label={`At ${row.event_title}`} data-testid="my-presence" className={`${card} space-y-3 p-4`}>
       {showEvent && <p className="font-semibold text-fg">{row.event_title}</p>}
+      {row.state === "left" && <h2 className="text-lg text-fg">You&apos;ve left</h2>}
       {message && (
         <p ref={status} tabIndex={-1} className={`text-sm font-semibold outline-none ${message.bad ? "text-bad" : "text-ok"}`}>
           {message.text}

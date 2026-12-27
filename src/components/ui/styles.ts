@@ -55,4 +55,10 @@ export const field =
   "box-border block w-full min-w-0 max-w-full min-h-12 rounded-[10px] border border-fg-3/70 bg-bg-2 px-4 py-3 text-base text-fg " +
   "placeholder:text-fg-3/70 transition-[border-color,box-shadow] duration-150 " +
   "focus:border-maize focus:outline-none focus:ring-3 focus:ring-maize/25 disabled:opacity-60";
+/** An on/off setting: put it on `<input type="checkbox" role="switch">`. Forced colors: the browser's own checkbox. */
+export const switchInput =
+  "relative h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full border border-fg-3/70 bg-bg-2 transition-colors duration-150 " +
+  "before:absolute before:top-0.5 before:left-0.5 before:size-4.5 before:rounded-full before:bg-fg-2 before:transition-transform before:duration-150 " +
+  "checked:border-maize checked:bg-maize checked:before:translate-x-5 checked:before:bg-navy disabled:opacity-60 " +
+  "forced-colors:size-5 forced-colors:appearance-auto forced-colors:before:hidden";
 export const label = "mb-1.5 block text-sm font-semibold text-fg";

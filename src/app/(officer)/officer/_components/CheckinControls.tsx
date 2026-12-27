@@ -5,11 +5,12 @@ import { useEffect, useState, useTransition } from "react";
 import { button } from "@/components/ui/styles";
 import { attempt } from "@/lib/attempt";
 import { isCheckinOpen } from "@/lib/checkin-state";
-import { canExtend, extendedEnd } from "@/lib/event-times";
-import { formatTime } from "@/lib/time";
+import { canExtend, extendedEnd, opensEarly } from "@/lib/event-times";
+import { formatDateTime, formatTime } from "@/lib/time";
 import { extendEvent, setCheckinOpen, type CheckinFlags } from "../actions";
 
-export function useCheckinFlags(eventId: string, initial: CheckinFlags) {
+/** `startsAt`: when the event starts, to ask before opening check-in long before it. */
+export function useCheckinFlags(eventId: string, initial: CheckinFlags, startsAt?: string) {
   const [flags, setFlags] = useState(initial);
   const [now, setNow] = useState(() => Date.now());
   const [pending, startTransition] = useTransition();
@@ -32,7 +33,11 @@ export function useCheckinFlags(eventId: string, initial: CheckinFlags) {
       if (res.flags) setFlags(res.flags);
     });
   }
-  const toggle = () => run(() => setCheckinOpen(eventId, !isOpen));
+  const toggle = () => {
+    const early = isOpen || !startsAt ? null : opensEarly(startsAt);
+    if (early && !window.confirm(`This event starts in ${early} (${formatDateTime(startsAt!)}). Open check-in now? Anyone with the code can check in.`)) return;
+    run(() => setCheckinOpen(eventId, !isOpen));
+  };
   const extend = () => {
     if (ended && !window.confirm(`This event ended at ${formatTime(flags.ends_at)}. Keep it going until ${formatTime(extendedEnd(flags.ends_at))}?`)) return;
     run(() => extendEvent(eventId, flags.ends_at));
@@ -63,8 +68,8 @@ export function StatusBadge({ isOpen, label }: { isOpen: boolean; label: string 
   );
 }
 
-export function CheckinToggle({ eventId, initial }: { eventId: string; initial: CheckinFlags }) {
-  return <CheckinToggleView {...useCheckinFlags(eventId, initial)} />;
+export function CheckinToggle({ eventId, initial, startsAt }: { eventId: string; initial: CheckinFlags; startsAt: string }) {
+  return <CheckinToggleView {...useCheckinFlags(eventId, initial, startsAt)} />;
 }
 
 /** `withExtend`: also offer "Extend 30 min" around the event's end. */

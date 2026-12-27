@@ -85,7 +85,7 @@ test("Home: members get a hello and their next event, then Play once they're che
   await updateEvents([live.id], { state: "archived" });
 });
 
-test("Home with nothing planned: the latest event and one way to hear about the next", async ({ page, browser }, testInfo) => {
+test("Home and Events with nothing planned: past events, and one way to hear about the next", async ({ page, browser }, testInfo) => {
   const over = await createEvent({ title: "The Last Game Night", startMin: -26 * HOUR, endMin: -24 * HOUR });
   await withOnly(browser, [over.id], async () => {
     await page.goto("/");
@@ -94,6 +94,13 @@ test("Home with nothing planned: the latest event and one way to hear about the 
     await expect(panel).toContainText("The next one will be announced soon.");
     await expect(page.getByRole("heading", { name: "Upcoming Events" })).toHaveCount(0);
     await expect(page.locator("main").getByRole("link", { name: /event updates|mailing list/i })).toHaveCount(1);
+    await page.goto("/events");
+    await expect(page.locator("main").getByRole("heading", { name: "What we've done lately" })).toBeVisible();
+    await expect(page.locator("main").getByRole("link", { name: /The Last Game Night/ }).filter({ visible: true })).toHaveCount(1);
+    await page.screenshot({ path: testInfo.outputPath("events-none-upcoming.png"), fullPage: true });
+    await expectAccessible(page, "events, none upcoming");
+    await page.goto("/");
+    await expect(panel).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("home-latest.png"), fullPage: true });
     await expectLayoutOk(page, "home, latest event");
     await expectAccessible(page, "home, latest event");
@@ -129,7 +136,8 @@ test("phones: the footer is short", async ({ page }) => {
 test("officer dashboard: the event first on phones, totals in one row, the backup last", async ({ page }) => {
   await createEvent({ open: true });
   await signIn(page, SEEDED.officer, "/officer");
-  const events = page.getByRole("heading", { name: "Upcoming Events" });
+  const events = page.getByRole("heading", { name: "Live and upcoming" });
+  await expect(page.getByText("Next up")).toHaveCount(0); // it's on now
   await expect(events).toBeVisible();
   const totals = await Promise.all(["Upcoming events", "Total members", "Total check-ins"].map((t) => top(page.getByText(t, { exact: true }))));
   expect(Math.max(...totals) - Math.min(...totals)).toBeLessThan(20);

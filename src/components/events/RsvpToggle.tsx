@@ -7,10 +7,10 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { RsvpLine } from "@/components/events/RsvpLine";
 import { button, overPicture } from "@/components/ui/styles";
 import type { CalendarEvent } from "@/lib/calendar";
+import { RSVP_PARAM } from "@/lib/rsvp";
 import { loadClient } from "@/lib/supabase/client-lazy";
 
 /** On the way back from signing in to RSVP: /events/<id>?rsvp=1. */
-const RSVP_PARAM = "rsvp";
 
 type State =
   | { kind: "loading" }

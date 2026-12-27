@@ -28,7 +28,7 @@ test("the owner removes a check-in with a reason, and it's in the activity log",
   await dialog.getByLabel("Reason").fill("Shared the code, wasn't in the room");
   await dialog.getByRole("button", { name: "Remove check-in" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator("tr").filter({ hasText: kai.uniqname })).toHaveCount(0);
+  await expect(page.locator("tr, ul[aria-label=Attendance] li").filter({ hasText: kai.uniqname })).toHaveCount(0);
   await expect(page.locator("#attendance-heading")).toBeFocused();
   expect(await attendanceCount(ev.id)).toBe(1);
 
@@ -108,7 +108,7 @@ test("who sees what: Remove and the log are the owner's; Delete only without att
   try {
     // An officer: attendance is listed, with no Remove and no log (there is one).
     await signIn(page, SEEDED.officer, `/officer/events/${ev.id}?tab=attendance`);
-    const lees = page.locator("tr").filter({ hasText: lee.uniqname });
+    const lees = page.locator("tr, li").filter({ hasText: lee.uniqname, visible: true });
     await expect(lees).toBeVisible();
     // Only Here and Left, which never touch attendance.
     await expect(lees.getByRole("button")).toHaveText(["Here", "Left"]);

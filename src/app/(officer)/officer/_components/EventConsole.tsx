@@ -8,6 +8,7 @@ import { useCheckinLive } from "@/components/present/checkin-live";
 import { button } from "@/components/ui/styles";
 import { useLiveFailing } from "@/lib/read-panel";
 import { isEventTab, type EventTabId } from "@/lib/event-tabs";
+import type { ProjectorStatus } from "@/lib/projector";
 import type { OfficerEvent } from "@/lib/types";
 import type { CheckinFlags } from "../actions";
 import { CapacityMeter } from "./CapacityMeter";
@@ -31,6 +32,8 @@ const MANAGE: EventTabId[] = ["attendance", "details"];
  */
 export function EventConsole({
   eventId,
+  startsAt,
+  projector,
   state,
   initialFlags,
   initialCount,
@@ -39,6 +42,9 @@ export function EventConsole({
   tabs,
 }: {
   eventId: string;
+  startsAt: string;
+  /** What the projector shows, so its bar is there from the start. Null: couldn't be read. */
+  projector: ProjectorStatus | null;
   state: OfficerEvent["state"];
   initialFlags: CheckinFlags;
   initialCount: number;
@@ -47,7 +53,7 @@ export function EventConsole({
   saved: boolean;
   tabs: EventTab[];
 }) {
-  const live = useCheckinFlags(eventId, initialFlags);
+  const live = useCheckinFlags(eventId, initialFlags, startsAt);
   const { count } = useCheckinLive(eventId, initialCount, live.setFlags);
   // Fresh check-in settings from the server (after an edit) replace the ones here.
   const fromServer = `${initialFlags.state}-${initialFlags.checkin_open}-${initialFlags.checkin_reopened_until}-${initialFlags.ends_at}`;
@@ -90,7 +96,7 @@ export function EventConsole({
 
   return (
     <LiveContext value={{ ...live, count }}>
-      <ProjectorProvider eventId={eventId}>
+      <ProjectorProvider eventId={eventId} initial={projector}>
       <div ref={top} className="scroll-mt-[calc(4rem+env(safe-area-inset-top,0px))]" />
       {/* Not sticky on very short screens (a phone on its side), where it would cover most of the page. */}
       <div className="z-20 -mx-4 border-b border-line/70 bg-bg px-4 pt-2 [@media(min-height:500px)]:sticky [@media(min-height:500px)]:top-[calc(4rem+env(safe-area-inset-top,0px))]">

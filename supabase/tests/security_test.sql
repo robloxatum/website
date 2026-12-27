@@ -6493,6 +6493,47 @@ do $$ declare v uuid; begin
   assert jsonb_array_length(public.projector_status(pg_temp.pj()) -> 'screens') = 1, 'pairing: officers see the screen';
 end $$;
 reset role;
+
+-- Quiet for 10 minutes: off the officers' list but still paired, and back once it asks again.
+update private.projector_screens set seen_at = now() - interval '11 minutes' where id = current_setting('test.pj_screen')::uuid;
+select pg_temp.k_as(2);
+set local role authenticated;
+do $$ begin
+  assert jsonb_array_length(public.projector_status(pg_temp.pj()) -> 'screens') = 0, 'pairing: a quiet screen isn''t listed';
+end $$;
+reset role;
+set local role anon;
+do $$ begin
+  assert public.projector_screen_view(pg_temp.pj_token(1)) ->> 'status' = 'paired', 'pairing: a quiet screen is still paired';
+end $$;
+reset role;
+select pg_temp.k_as(2);
+set local role authenticated;
+do $$ begin
+  assert jsonb_array_length(public.projector_status(pg_temp.pj()) -> 'screens') = 1, 'pairing: back on the list';
+end $$;
+reset role;
+
+-- Ten per event: quiet ones make room, live ones don't.
+do $$ declare
+  v_quiet uuid[];
+  i int;
+begin
+  for i in 1..9 loop
+    insert into private.projector_screens (token_hash, event_id, paired_at, seen_at)
+    values (sha256(('quiet' || i)::bytea), pg_temp.pj(), now(), now());
+  end loop;
+  perform pg_temp.k_as(2);
+  set local role authenticated;
+  assert pg_temp.k_err(format('select public.pair_projector_screen(%L, %L)', pg_temp.pj(), 'IIIIII')) = 'P0001', 'pairing: ten live screens is the limit';
+  reset role;
+  update private.projector_screens set seen_at = now() - interval '11 minutes' where event_id = pg_temp.pj() and id <> current_setting('test.pj_screen')::uuid;
+  perform pg_temp.k_as(2);
+  set local role authenticated;
+  assert pg_temp.k_err(format('select public.pair_projector_screen(%L, %L)', pg_temp.pj(), 'IIIIII')) = 'P0002', 'pairing: quiet screens don''t count';
+  reset role;
+  delete from private.projector_screens where event_id = pg_temp.pj() and id <> current_setting('test.pj_screen')::uuid;
+end $$;
 update private.projector_screens set code_expires_at = now() - interval '1 second' where event_id is null;
 select pg_temp.k_as(2);
 set local role authenticated;

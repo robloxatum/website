@@ -37,14 +37,15 @@ export function RsvpCount({ count, capacity, className = "" }: { count: number; 
  */
 export function OfficerEventCard({ event, highlight = false, headingLevel: Heading = "h3" }: { event: OfficerEventWithCount; highlight?: boolean; headingLevel?: "h2" | "h3" }) {
   const status = eventStatus(event);
+  const next = highlight && status !== "live";
   return (
     <article className={`${card} p-4 ${highlight ? "border-maize/40" : ""}`}>
       <div className="flex gap-4">
         <EventCover category={event.category} cover={coverFor(event)} className="aspect-[2/1] w-24 shrink-0 self-start rounded-xl sm:w-32" sizes="128px" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            {highlight && <span className="rounded-md bg-maize px-2 py-0.5 text-[11px] font-bold tracking-wider text-navy uppercase">Next up</span>}
-            <CategoryBadge category={event.category} className={highlight ? "bg-elevated! text-fg!" : ""} />
+            {next && <span className="rounded-md bg-maize px-2 py-0.5 text-[11px] font-bold tracking-wider text-navy uppercase">Next up</span>}
+            <CategoryBadge category={event.category} className={next ? "bg-elevated! text-fg!" : ""} />
             <StatusPill status={status} />
           </div>
           <Heading className="mt-1.5 text-lg leading-snug">
@@ -75,6 +76,7 @@ export function OfficerEventCard({ event, highlight = false, headingLevel: Headi
           <CheckinToggle
             key={`${event.checkin_open}-${event.checkin_reopened_until}-${event.ends_at}`}
             eventId={event.id}
+            startsAt={event.starts_at}
             initial={{ state: event.state, checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, checkin_reopened_until: event.checkin_reopened_until, ends_at: event.ends_at }}
           />
           <Link href={`/officer/events/${event.id}/present`} className={button({ variant: "secondary", size: "sm" })}>

@@ -4,6 +4,7 @@ import { CornerCubes } from "@/components/art/Cubes";
 import { EmptyState, Panel } from "@/components/ui/Blocks";
 import { PageHeader } from "@/components/ui/Primitives";
 import { button, card } from "@/components/ui/styles";
+import { eventStatus } from "@/lib/events";
 import type { OfficerEventWithCount } from "../data";
 import { OfficerEventCard, PastEventRow } from "./OfficerEventCards";
 
@@ -56,7 +57,7 @@ export function DashboardView({
 
       <div className="max-sm:contents sm:grid sm:grid-cols-[minmax(0,1fr)] sm:gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <Panel
-          title="Upcoming Events"
+          title={upcoming.some((e) => eventStatus(e) === "live") ? "Live and upcoming" : "Upcoming Events"}
           action={
             <Link href="/officer/events" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-fg-2 hover:text-maize">
               View all <ArrowRight aria-hidden="true" className="size-4" />

@@ -3,7 +3,7 @@
 import { BarChart3, Cloud, ExternalLink, Flame, List, MonitorCheck, MonitorPlay, MonitorX, QrCode, RotateCw, Unplug, UserX } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { button, field, label as labelStyle } from "@/components/ui/styles";
+import { button, field, label as labelStyle, switchInput } from "@/components/ui/styles";
 import { attempt } from "@/lib/attempt";
 import { shortName } from "@/lib/names";
 import { projectorIsOn, VIEW_NAMES, winnerAfterMs, type ProjectorStatus, type ProjectorView } from "@/lib/projector";
@@ -20,13 +20,15 @@ type Projector = {
   pending: boolean;
   error: string | null;
   run: (action: () => Promise<{ error?: string }>, done?: () => void) => void;
+  clearError: () => void;
+  reload: () => Promise<void>;
   show: (view: ProjectorView, itemId?: string | null, options?: Options) => void;
 };
 const ProjectorContext = createContext<Projector | null>(null);
 
 /** What the event's projector shows, live, for every section of the officer event page. */
-export function ProjectorProvider({ eventId, children }: { eventId: string; children: ReactNode }) {
-  const [status, setStatus] = useState<ProjectorStatus | null>(null);
+export function ProjectorProvider({ eventId, initial, children }: { eventId: string; initial: ProjectorStatus | null; children: ReactNode }) {
+  const [status, setStatus] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const reload = usePanel("projector-status", eventId, setStatus);
@@ -42,7 +44,7 @@ export function ProjectorProvider({ eventId, children }: { eventId: string; chil
     });
   };
   const show: Projector["show"] = (view, itemId = null, options = {}) => run(() => showOnProjector(eventId, view, itemId, options));
-  return <ProjectorContext value={{ eventId, status, pending, error, run, show }}>{children}</ProjectorContext>;
+  return <ProjectorContext value={{ eventId, status, pending, error, run, show, reload, clearError: () => setError(null) }}>{children}</ProjectorContext>;
 }
 
 function useProjector() {
@@ -59,9 +61,10 @@ function useShowing(view: ProjectorView, itemId: string | null) {
 
 /** What the projector shows, on every section, with the way back to the QR and to its settings. */
 export function ProjectorBar() {
-  const { eventId, status, pending, error, show } = useProjector();
+  const { eventId, status, pending, error, show, clearError } = useProjector();
   const [open, setOpen] = useState(false);
-  if (!status) return null;
+  // The first read failed: the bar's place, kept until the next one works.
+  if (!status) return <div className="mt-3 min-h-[3.875rem] rounded-xl border border-line/70 bg-bg-2" data-testid="projector-bar" />;
   const p = status.projector;
   const view = p?.view ?? "idle";
   const on = projectorIsOn(status);
@@ -96,29 +99,43 @@ export function ProjectorBar() {
           </button>
         </span>
       </div>
-      {error && (
+      {/* In the dialog, while that's open. */}
+      {error && !open && (
         <p role="alert" className="pb-1 text-sm font-semibold text-bad">
           {error}
         </p>
       )}
-      <ProjectorDialog eventId={eventId} open={open} onClose={() => setOpen(false)} />
+      <ProjectorDialog eventId={eventId} open={open} onClose={() => {
+          setOpen(false);
+          clearError();
+        }}
+      />
     </div>
   );
 }
 
 /** Open the projector on this computer, or pair another one; unpair; hide the count. */
 function ProjectorDialog({ eventId, open, onClose }: { eventId: string; open: boolean; onClose: () => void }) {
-  const { status, pending, error, run } = useProjector();
+  const { status, pending, error, run, reload } = useProjector();
   const [code, setCode] = useState("");
+  // Pairing says how it went beside its own box, not at the end of the dialog.
+  const [paired, setPaired] = useState<{ error?: string } | null>(null);
+  const [pairing, startPairing] = useTransition();
+  const input = useRef<HTMLInputElement>(null);
+  const close = () => {
+    setPaired(null);
+    setCode("");
+    onClose();
+  };
   const screens = status?.screens ?? [];
   return (
     <ConfirmDialog
       open={open}
       title="Projector"
-      onCancel={onClose}
+      onCancel={close}
       error={error}
       actions={
-        <button type="button" onClick={onClose} className={button({ variant: "ghost", full: true })}>
+        <button type="button" onClick={close} className={button({ variant: "ghost", full: true })}>
           Close
         </button>
       }
@@ -132,7 +149,14 @@ function ProjectorDialog({ eventId, open, onClose }: { eventId: string; open: bo
         className="border-t border-line/60 pt-3"
         onSubmit={(e) => {
           e.preventDefault();
-          run(() => pairScreen(eventId, code), () => setCode(""));
+          setPaired(null);
+          startPairing(async () => {
+            const res = await attempt(() => pairScreen(eventId, code));
+            setPaired(res);
+            if (res.error) input.current?.focus();
+            else setCode("");
+            await reload();
+          });
         }}
       >
         <label htmlFor={`${eventId}-pair`} className={labelStyle}>
@@ -143,6 +167,7 @@ function ProjectorDialog({ eventId, open, onClose }: { eventId: string; open: bo
         </p>
         <div className="flex gap-2">
           <input
+            ref={input}
             id={`${eventId}-pair`}
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
@@ -152,13 +177,17 @@ function ProjectorDialog({ eventId, open, onClose }: { eventId: string; open: bo
             autoCorrect="off"
             autoCapitalize="characters"
             spellCheck={false}
-            aria-describedby={`${eventId}-pair-hint`}
+            aria-invalid={!!paired?.error}
+            aria-describedby={`${eventId}-pair-hint ${eventId}-pair-result`}
             placeholder="ABCDEF"
             className={`${field} min-w-0 flex-1 font-bold tracking-[0.2em] uppercase`}
           />
-          <button type="submit" disabled={pending} className={button({ variant: "secondary" })}>
+          <button type="submit" disabled={pairing} className={button({ variant: "secondary" })}>
             Pair
           </button>
+        </div>
+        <div id={`${eventId}-pair-result`} className="mt-2 font-semibold empty:hidden">
+          {paired && (paired.error ? <p role="alert" className="text-bad">{paired.error}</p> : <p role="status" className="text-ok">Screen paired. It shows what you pick.</p>)}
         </div>
       </form>
       {screens.length > 0 && (
@@ -192,7 +221,7 @@ function ProjectorDialog({ eventId, open, onClose }: { eventId: string; open: bo
             const hide = !e.target.checked;
             run(() => hideProjectorCount(eventId, hide));
           }}
-          className="size-5 shrink-0 accent-maize"
+          className={switchInput}
         />
         <span className="font-semibold text-fg">Show how many are checked in</span>
       </label>
@@ -234,25 +263,33 @@ export function ShowOnProjector({ view, itemId = null, name, options, disabled, 
   );
 }
 
-function Toggle({ on, onClick, Icon, children }: { on: boolean; onClick: () => void; Icon: typeof Cloud; children: ReactNode }) {
+function Toggle({ on, disabled, describedBy, onClick, Icon, children }: { on: boolean; disabled?: boolean; describedBy?: string; onClick: () => void; Icon: typeof Cloud; children: ReactNode }) {
   const { pending } = useProjector();
   return (
-    <button type="button" aria-pressed={on} disabled={pending} onClick={onClick} className={button({ variant: on ? "primary" : "secondary", size: "sm" })}>
+    <button type="button" aria-pressed={on} aria-describedby={describedBy} disabled={pending || disabled} onClick={onClick} className={button({ variant: on ? "primary" : "secondary", size: "sm" })}>
       <Icon aria-hidden="true" />
       {children}
     </button>
   );
 }
 
-/** A poll on the projector: its results when you choose (a closed one opens on them). */
-export function PollOnProjector({ pollId, question, closed }: { pollId: string; question: string; closed: boolean }) {
+/**
+ * A poll on the projector: its results when you choose (a closed one opens on
+ * them). `held`: they're kept back until voting closes, so there's nothing to show.
+ */
+export function PollOnProjector({ pollId, question, closed, held }: { pollId: string; question: string; closed: boolean; held: boolean }) {
   const { show } = useProjector();
   const now = useShowing("poll", pollId);
   return (
     <ShowOnProjector view="poll" itemId={pollId} name={question} options={{ results: closed }}>
-      <Toggle on={!!now?.show_results} Icon={BarChart3} onClick={() => show("poll", pollId, { results: !now?.show_results })}>
+      <Toggle on={!!now?.show_results} disabled={held && !now?.show_results} describedBy={held ? `held-${pollId}` : undefined} Icon={BarChart3} onClick={() => show("poll", pollId, { results: !now?.show_results })}>
         Show results
       </Toggle>
+      {held && (
+        <p id={`held-${pollId}`} className="text-sm text-fg-3">
+          Results show once voting closes.
+        </p>
+      )}
     </ShowOnProjector>
   );
 }
@@ -266,7 +303,7 @@ export function QuestionOnProjector({ questionId, text }: { questionId: string; 
   return (
     <ShowOnProjector view="question" itemId={questionId} name={text}>
       <Toggle on={list} Icon={List} onClick={() => show("question", questionId, { results: !list })}>
-        Shown answers
+        Show picked answers
       </Toggle>
       <Toggle on={cloud} Icon={Cloud} onClick={() => show("question", questionId, { results: !cloud, cloud: !cloud })}>
         Word cloud
@@ -304,10 +341,11 @@ export function WheelOnProjector({ wheelId, name }: { wheelId: string; name: str
   return (
     <div className="space-y-3">
       <ShowOnProjector view="raffle" itemId={wheelId} name={name}>
-        <button type="button" role="switch" aria-checked={epic} disabled={pending || spinning} onClick={() => show("raffle", wheelId, { epic: !epic })} className={button({ variant: "secondary", size: "sm", className: epic ? "border-maize/70 text-maize" : "" })}>
-          <Flame aria-hidden="true" />
-          Epic {epic ? "on" : "off"}
-        </button>
+        <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 px-1 text-sm font-semibold text-fg">
+          <Flame aria-hidden="true" className="size-4 text-maize" />
+          Epic mode
+          <input type="checkbox" role="switch" checked={epic} disabled={pending || spinning} onChange={() => show("raffle", wheelId, { epic: !epic })} className={switchInput} />
+        </label>
       </ShowOnProjector>
       {now && (
         <div className="rounded-xl border border-line/70 bg-bg-2/60 p-4">

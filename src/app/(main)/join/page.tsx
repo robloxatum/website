@@ -57,7 +57,6 @@ async function JoinLanding() {
   const chats = links.filter((l) => ["groupme", "discord"].includes(linkPlatform(l.url) ?? ""));
   return (
     <div className={`${container} max-w-2xl! pt-4 sm:pt-10`}>
-      <InAppBrowserSteps />
       {/* Short: who we are, what we do, the next event, join. */}
       <JoinBanner className="mb-5" />
       <section className="relative">
@@ -129,7 +128,9 @@ async function NextEvent() {
 function SignUp() {
   return (
     <div>
-      <GoogleButton next="/join/done" label="Join with umich" />
+      {/* Inside Instagram, TikTok, ...: how to get to a browser that can sign in, where the button would be. */}
+      <InAppBrowserSteps compact />
+      <GoogleButton next="/join/done" label="Join with umich" hideInApp />
       <p className="mt-2 text-center text-sm text-fg-2">After that, RSVP and check-in take one tap.</p>
       <p className="mt-1 text-center text-sm text-fg-2">
         Already a member?{" "}

@@ -98,7 +98,7 @@ test("closing check-in updates the bar; a new check-in shows up in the attendanc
   await expect(page.getByText("Nobody has checked in yet")).toBeVisible();
   const zoe = await createUser({ fullName: "Zoe Newcomer" });
   expect(await checkInAs(zoe, event.code)).toBe("ok");
-  await expect(page.getByRole("row", { name: /Zoe Newcomer/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Left: Zoe Newcomer/ })).toBeVisible();
   await tab(page, /^Check-in/).click();
   await expect(page.getByText("Check-in open", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close check-in" }).click();

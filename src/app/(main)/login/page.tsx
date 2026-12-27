@@ -9,7 +9,9 @@ import { Alert } from "@/components/ui/Alert";
 import { Skeleton } from "@/components/ui/Primitives";
 import { card, container } from "@/components/ui/styles";
 import { getProfile } from "@/lib/auth";
+import { getPublicEvent } from "@/lib/events";
 import { CLUB_EMAIL } from "@/lib/links";
+import { rsvpEventId } from "@/lib/rsvp";
 import { safeNext } from "@/lib/safe-next";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -54,7 +56,9 @@ async function LoginPanel({ searchParams }: { searchParams: PageProps<"/login">[
   // here and `next` forever.
   if (await getProfile()) redirect(next);
 
-  const checkingIn = next.startsWith("/checkin");
+  const rsvpTo = rsvpEventId(next);
+  const event = rsvpTo ? await getPublicEvent(rsvpTo) : null;
+  const why = next.startsWith("/checkin") ? "Sign in to finish checking in." : event && `Sign in to RSVP to ${event.title}.`;
 
   return (
     <div className="space-y-4">
@@ -64,8 +68,8 @@ async function LoginPanel({ searchParams }: { searchParams: PageProps<"/login">[
         </Alert>
       )}
       <div className={`${card} space-y-5 p-5 sm:p-6`}>
-        <p className="text-lg text-fg">
-          {checkingIn ? "Sign in to finish checking in. We'll bring you right back." : "Use your umich.edu Google account."}
+        <p className="text-lg break-words text-fg">
+          {why ? `${why} We'll bring you right back.` : "Use your umich.edu Google account."}
         </p>
         <GoogleButton next={next} />
         <p className="text-center text-sm font-semibold text-fg-2">First time? Signing in creates your account.</p>

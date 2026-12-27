@@ -42,6 +42,8 @@ async function rpc(fn: string, args: Record<string, unknown>) {
 
 const NAMES = ["Ada Lovelace", "Ben Okafor", "Cleo Park", "Dev Shah", "Eva Rossi", "Finn Murphy", "Gia Tran", "Hugo Diaz"];
 
+/** Number of teams, Reshuffle, Lock and the switches are folded under the teams once they're drawn. */
+const openOptions = (panel: Locator) => panel.getByRole("button", { name: /^Team options/ }).click();
 const openTeams = (panel: Locator) => panel.getByRole("button", { name: "Open all teams" }).click();
 /** Taps someone's name in `where`, then a team (or "Remove from team") in their dialog. */
 async function move(page: Page, where: Locator, name: string, to: string | RegExp) {
@@ -102,6 +104,13 @@ test("officer: set up, randomly assign (balanced, no officers), rename, links, m
   const green = teams.getByRole("listitem", { name: "Team Green", exact: true });
   await expect(green.getByLabel("3 members")).toBeVisible();
   await expect(green.getByText(blueOne)).toBeVisible();
+  await expect(panel.getByRole("status")).toHaveText(/ moved to Team Green\.$/);
+  // Undo puts them back.
+  await panel.getByRole("button", { name: "Undo" }).click();
+  await expect(panel.getByRole("status")).toHaveText(/ is back on Team Blue\.$/);
+  await expect(teams.getByRole("listitem", { name: "Team Blue", exact: true }).getByText(blueOne)).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await move(page, teams.getByRole("listitem", { name: "Team Blue", exact: true }), blueOne, /^Team Green/);
   await move(page, green, blueOne, "Remove from team");
   await expect(panel.getByRole("heading", { name: "Not on a team (2)" })).toBeVisible();
 
@@ -112,6 +121,9 @@ test("officer: set up, randomly assign (balanced, no officers), rename, links, m
   expect(balanced(await overview(event.id))).toBe(true);
 
   await page.screenshot({ path: testInfo.outputPath("teams-locked.png") });
+  // Folded now they're drawn.
+  await expect(panel.getByRole("button", { name: "Reshuffle" })).toBeHidden();
+  await openOptions(panel);
   // The draw locked the teams: unlock to reshuffle. Reshuffle asks first; cancelling does nothing.
   await expect(panel.getByRole("button", { name: "Reshuffle" })).toBeDisabled();
   await panel.getByRole("button", { name: "Unlock teams" }).click();
@@ -233,6 +245,7 @@ test("team limits: set and clear a limit (12/20), “N people don’t fit”, Mo
   await expect(green.getByLabel("2 members")).toHaveText("2");
   await expect(green.getByText("No size limit")).toBeVisible();
 
+  await openOptions(panel);
   // Include officers + Reshuffle: officers go first, one per team, and count toward the limits
   // (Red 2, Blue 3, Green none → 2, 3, 5 for 10 people).
   await panel.getByRole("switch", { name: /Include officers/ }).click(); // saved first, then shown

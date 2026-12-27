@@ -2,7 +2,7 @@
 import { admin, attendanceCount, checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname } from "./support/db";
 import { expect, signIn, test } from "./support/fixtures";
 
-const row = (page: import("@playwright/test").Page, uniqname: string) => page.locator("tr").filter({ hasText: uniqname });
+const row = (page: import("@playwright/test").Page, uniqname: string) => page.locator("tr, li").filter({ hasText: uniqname, visible: true });
 
 test("the owner adds someone after the event ended, sees the tag and the CSV column, then removes it", async ({ page }) => {
   const jane = await createUser({ fullName: "Jane Doe" });

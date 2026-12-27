@@ -15,10 +15,13 @@ export function GoogleButton({
   next,
   label = "Sign in with Google",
   size = "lg",
+  hideInApp = false,
 }: {
   next: string;
   label?: string;
   size?: "md" | "lg";
+  /** In an in-app browser, nothing: the steps are right where the button would be. */
+  hideInApp?: boolean;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +46,7 @@ export function GoogleButton({
     }
   }
 
+  if (inApp && hideInApp) return null;
   if (inApp) {
     return (
       <a href="#in-app-title" className={button({ variant: "secondary", size, full: true })}>

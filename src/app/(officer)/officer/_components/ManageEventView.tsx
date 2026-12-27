@@ -33,6 +33,7 @@ import { SectionIntro } from "./SectionIntro";
 import { TeamsPanel } from "./TeamsPanel";
 import { PresenceButtons, PresenceProvider } from "./Presence";
 import type { PresenceOverview } from "@/lib/presence";
+import type { ProjectorStatus } from "@/lib/projector";
 import type { TeamsOverview } from "@/lib/teams";
 
 const th = "px-4 py-3 text-xs font-semibold tracking-wider text-fg-3 uppercase";
@@ -48,6 +49,7 @@ export function ManageEventView({
   polls,
   teams,
   presence,
+  projector,
   saved,
   isOwner,
   auditLog,
@@ -62,6 +64,7 @@ export function ManageEventView({
   polls: EventPollRow[];
   teams: TeamsOverview;
   presence: PresenceOverview;
+  projector: ProjectorStatus | null;
   saved: boolean;
   /** The owner can mark members as attended and undo those entries. */
   isOwner: boolean;
@@ -90,6 +93,8 @@ export function ManageEventView({
       <PresenceProvider eventId={event.id} initial={presence}>
       <EventConsole
         eventId={event.id}
+        startsAt={event.starts_at}
+        projector={projector}
         state={event.state}
         initialFlags={{ state: event.state, checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, checkin_reopened_until: event.checkin_reopened_until, ends_at: event.ends_at }}
         initialCount={attendees.length}
@@ -125,7 +130,7 @@ export function ManageEventView({
                       </div>
                     </div>
                     <p className="text-sm text-fg-2">
-                      While Present QR is open and check-in is on, the code changes every minute. Each old code works for 3
+                      While the QR is on a screen and check-in is on, the code changes every minute. Each old code works for 3
                       more minutes.
                     </p>
                     <LiveCapacity capacity={event.capacity} />
@@ -231,7 +236,34 @@ export function ManageEventView({
                       <EmptyState title="Nobody has checked in yet">Open check-in and put the QR on screen with Present.</EmptyState>
                     </div>
                   ) : (
-                    <div role="region" aria-label="Attendance table" tabIndex={0} className={`${card} relative overflow-x-auto`}>
+                    <>
+                    {/* Phones: a card row each, so Here / Left and Remove are always on screen. */}
+                    <ul aria-label="Attendance" className={`${card} divide-y divide-line/40 md:hidden`}>
+                      {attendees.map((a) => {
+                        const name = a.profiles ? officerName(a.profiles) : "this member";
+                        return (
+                          <li key={a.user_id} className="px-4 py-2.5">
+                            <div className="flex items-center gap-3">
+                              <Avatar name={a.profiles?.full_name || a.profiles?.uniqname || "?"} src={a.avatar} size="sm" />
+                              <div className="min-w-0 flex-1">
+                                <p className="font-semibold break-words text-fg">{a.profiles ? name : "—"}</p>
+                                <p className="text-sm break-words text-fg-2">
+                                  {a.profiles?.uniqname} · {a.is_manual ? formatDateTime(a.checked_in_at) : formatTime(a.checked_in_at)}
+                                </p>
+                              </div>
+                              <PresenceButtons userId={a.user_id} name={name} />
+                            </div>
+                            {(a.is_manual || isOwner) && (
+                              <div className="mt-1 flex min-h-11 items-center justify-between gap-3 pl-11">
+                                <span className="text-xs font-semibold text-fg-2">{a.is_manual && "Added manually"}</span>
+                                {isOwner && <RemoveAttendee eventId={event.id} attendee={a} name={name} />}
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <div role="region" aria-label="Attendance table" tabIndex={0} className={`${card} relative overflow-x-auto max-md:hidden`}>
                       <table className="w-full text-left text-sm">
                         <thead className="border-b border-line/60 bg-bg-2/60">
                           <tr>
@@ -271,24 +303,14 @@ export function ManageEventView({
                                 {a.is_manual ? formatDateTime(a.checked_in_at) : formatTime(a.checked_in_at)}
                               </td>
                               <td className="px-4 py-2 text-right">
-                                {a.is_manual ? (
-                                  isOwner && (
-                                    <ActionButton
-                                      action={ownerRemoveAttendance.bind(null, event.id, a.user_id)}
-                                      confirmText={`Remove the manual entry for ${a.profiles ? officerName(a.profiles) : "this member"}?`}
-                                    >
-                                      Remove<span className="sr-only"> {a.profiles ? officerName(a.profiles) : "this member"}</span>
-                                    </ActionButton>
-                                  )
-                                ) : (
-                                  isOwner && <RemoveCheckin eventId={event.id} userId={a.user_id} name={a.profiles ? officerName(a.profiles) : "this member"} />
-                                )}
+                                {isOwner && <RemoveAttendee eventId={event.id} attendee={a} name={a.profiles ? officerName(a.profiles) : "this member"} />}
                               </td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
+                    </>
                   )}
                   {auditLog.length > 0 && <ActivityLog rows={auditLog} />}
                 </section>
@@ -387,6 +409,16 @@ export function ManageEventView({
       />
       </PresenceProvider>
     </div>
+  );
+}
+
+/** Owner only: takes a manual entry off, or (with a reason) a real check-in. */
+function RemoveAttendee({ eventId, attendee, name }: { eventId: string; attendee: AttendeeRow; name: string }) {
+  if (!attendee.is_manual) return <RemoveCheckin eventId={eventId} userId={attendee.user_id} name={name} />;
+  return (
+    <ActionButton action={ownerRemoveAttendance.bind(null, eventId, attendee.user_id)} confirmText={`Remove the manual entry for ${name}?`}>
+      Remove<span className="sr-only"> {name}</span>
+    </ActionButton>
   );
 }
 

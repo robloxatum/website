@@ -100,7 +100,7 @@ test.describe("officer", () => {
   }
 });
 
-test("attendance and RSVP tables too wide for a phone: the keyboard can scroll them", async ({ page }) => {
+test("phones: attendance fits as a list, and the keyboard can scroll the RSVP table", async ({ page }) => {
   const event = await createEvent({ title: "Late Night" });
   const wide = await createUser({ fullName: "Maximiliana Featherstonehaugh", nickname: "Maximiliana" });
   // 10:45 PM in Ann Arbor: a two-digit hour is the widest the time gets.
@@ -110,8 +110,11 @@ test("attendance and RSVP tables too wide for a phone: the keyboard can scroll t
 
   await page.setViewportSize({ width: 320, height: 700 });
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=attendance`);
-  await expect(page.getByRole("cell", { name: "10:45 PM" })).toBeVisible();
-  for (const name of ["Attendance table", "RSVP table"]) {
+  const list = page.getByRole("list", { name: "Attendance" });
+  await expect(list.getByText(/10:45 PM$/)).toBeVisible();
+  await list.scrollIntoViewIfNeeded();
+  await expect(list.getByRole("button", { name: /^Left: / })).toBeInViewport({ ratio: 1 });
+  for (const name of ["RSVP table"]) {
     const table = page.getByRole("region", { name });
     expect(await table.evaluate((el) => el.scrollWidth > el.clientWidth), `${name} is wider than the screen`).toBe(true);
     await table.focus();
