@@ -3,7 +3,7 @@
 // (src/lib/refresh-cache.ts). The ordinary case is in events.spec.ts. And if the
 // database stops answering, the last good lists stay up (src/lib/last-good.ts).
 import { spawnSync } from "node:child_process";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { admin, createEvent, SEEDED } from "./support/db";
 import { expect, signIn, test } from "./support/fixtures";
 
@@ -115,6 +115,72 @@ test("saves made while the public pages are being refreshed still show", async (
     await admin.from("events").delete().like("title", `Cache % ${run}`);
     await admin.from("events").delete().eq("id", other.id);
   }
+});
+
+// Saves to events called "Left …" take a moment, so an officer can leave during one.
+const LEFT = "e2e_slow_save";
+const slowSaves = () =>
+  sql(`create or replace function private.${LEFT}() returns trigger language plpgsql as $$ begin perform pg_catalog.pg_sleep(0.7); return new; end $$;
+       create or replace trigger ${LEFT} before update on public.events for each row when (new.title like 'Left %') execute function private.${LEFT}();`);
+test.afterEach(() => void sql(`drop trigger if exists ${LEFT} on public.events; drop function if exists private.${LEFT}();`));
+
+test("an officer who leaves before their save has answered: the old lists still can't stay up", async ({ browser, request }) => {
+  test.skip(test.info().project.name !== "desktop", "server caching: once is enough");
+  const run = Date.now().toString(36);
+  const [edited, cancelled, other] = [
+    await createEvent({ title: `Left edited ${run}`, startMin: -45 * HOUR, endMin: 3 * HOUR, location: `Old Place ${run}` }),
+    await createEvent({ title: `Left cancelled ${run}`, startMin: -44 * HOUR, endMin: 3 * HOUR }),
+    await createEvent({ title: `Left first ${run}` }),
+  ];
+  const context = await browser.newContext();
+  const tab = async (id: string) => {
+    const p = await context.newPage();
+    p.on("dialog", (d) => void d.accept());
+    await signIn(p, SEEDED.officer, `/officer/events/${id}?tab=details`);
+    return p;
+  };
+  const [edit, cancel, first] = [await tab(edited.id), await tab(cancelled.id), await tab(other.id)];
+  await edit.getByLabel("Location").fill(`New Place ${run}`);
+  const read = async () => (await request.get("/events")).text();
+  const row = async (id: string) => (await admin.from("events").select("state, location").eq("id", id).single()).data;
+  const andLeave = async (button: Locator) => {
+    await button.click();
+    await button.page().waitForTimeout(250);
+    await button.page().goto("about:blank");
+  };
+  try {
+    slowSaves();
+    // As above: a refresh of the page is under way, with the old list in hand…
+    // (That officer left too: nobody's second refresh covers for another's.)
+    slowDown(1.8);
+    await andLeave(first.getByRole("button", { name: "Cancel event" }));
+    await expect.poll(async () => (await row(other.id))?.state).toBe("cancelled");
+    await edit.waitForTimeout(300);
+    const refresh = read();
+    await edit.waitForTimeout(200);
+    fullSpeed();
+    // …when two officers save, and leave while the save is still running.
+    await Promise.all([andLeave(edit.getByRole("button", { name: "Save changes" })), andLeave(cancel.getByRole("button", { name: "Cancel event" }))]);
+    await expect.poll(async () => [(await row(edited.id))?.location, (await row(cancelled.id))?.state]).toEqual([`New Place ${run}`, "cancelled"]);
+    // The refresh ends, and its old copy is what visitors get, until the second pass.
+    await refresh;
+    await edit.waitForTimeout(1200);
+    expect(await read()).toContain(`Old Place ${run}`);
+    await expect.poll(async () => [(await read()).includes(`New Place ${run}`), (await read()).includes(`Old Place ${run}`)], { timeout: 15_000, intervals: [500] }).toEqual([true, false]);
+  } finally {
+    await context.close();
+    await admin.from("events").delete().in("id", [edited.id, cancelled.id, other.id]);
+  }
+});
+
+test("the refresh address answers only the site itself, and only for what a save refreshes", async ({ request }) => {
+  const ask = async (data: unknown, secret = process.env.CRON_SECRET) => (await request.post("/api/refresh", { data, headers: { Authorization: `Bearer ${secret}` } })).status();
+  expect((await request.post("/api/refresh", { data: { tag: "events" } })).status()).toBe(401);
+  expect(await ask({ tag: "events" }, "wrong")).toBe(401);
+  expect((await request.get("/api/refresh")).status()).toBe(405);
+  for (const bad of [{}, [], { tag: "everything" }, { tag: "events", path: "/" }, { tag: "events", path: "/events/x" }, { tag: ["events"] }]) expect(await ask(bad), JSON.stringify(bad)).toBe(400);
+  expect(await ask({ tag: "events" })).toBe(200);
+  expect(await ask({ tag: "events", path: "/events/00000000-0000-4000-8000-000000000000" })).toBe(200);
 });
 
 /** The local database's API, which every read goes through. Signing in is separate. */
