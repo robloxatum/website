@@ -136,9 +136,12 @@ test("signed-out header: a yellow Join (to /join) and a plain Sign in; neither o
   await expect(signIn_).toHaveAttribute("href", "/login");
   expect(await isPrimary(signIn_)).toBe(false);
   expect(await signIn_.getAttribute("class")).not.toContain("border");
-  const [inBox, upBox] = [(await signIn_.boundingBox())!, (await join.boundingBox())!];
-  expect(inBox.x + inBox.width).toBeLessThanOrEqual(upBox.x);
-  expect(upBox.x - (inBox.x + inBox.width)).toBeLessThan(24);
+  // Retried: the header can be swapped while the page streams in, and then has no box for a moment.
+  await expect(async () => {
+    const [inBox, upBox] = [(await signIn_.boundingBox())!, (await join.boundingBox())!];
+    expect(inBox.x + inBox.width).toBeLessThanOrEqual(upBox.x);
+    expect(upBox.x - (inBox.x + inBox.width)).toBeLessThan(24);
+  }).toPass({ timeout: 10_000 });
   if (!isPhone(page)) {
     const checkIn = header.getByRole("link", { name: "Check In" });
     await expect(checkIn).toBeVisible();
