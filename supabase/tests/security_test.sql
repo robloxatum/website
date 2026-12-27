@@ -2643,7 +2643,8 @@ set local role authenticated;
 do $$ begin assert not exists (select 1 from public.my_raffle_wins()), 'wins: nothing before it is announced'; end $$;
 reset role;
 do $$ begin
-  update public.raffle_draws set notified_at = now() where id = current_setting('test.w_draw')::uuid;
+  -- Marked by the site's server, whose clock is ahead of the database's: it still shows at once.
+  update public.raffle_draws set notified_at = now() + interval '2 seconds' where id = current_setting('test.w_draw')::uuid;
   assert (select count(*) from realtime.messages) = 1
      and exists (select 1 from realtime.messages where topic = 'wins:' || current_setting('test.w_user') and private and payload - 'id' = '{}'::jsonb), 'wins: one empty, private message, to the winner';
 end $$;

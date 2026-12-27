@@ -106,7 +106,7 @@ The first officer becomes the owner the same way (`is_owner = true`). After that
 | `NEXT_PUBLIC_SUPABASE_URL` | `https://<project-ref>.supabase.co` |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase → Project Settings → API Keys → publishable key (or legacy anon key) |
 | `NEXT_PUBLIC_SITE_URL` | `http://localhost:3000` locally; `https://robloxatum.vercel.app` on Vercel (used in QR codes) |
-| `CRON_SECRET` | Any long random string. Vercel sends it to the daily crons (`/api/keep-alive`, `/api/cron/reminders`) |
+| `CRON_SECRET` | Any long random string. Vercel sends it to the daily crons (`/api/keep-alive`, `/api/cron/reminders`), and the site sends it to itself for a save's second refresh (`/api/refresh`) |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Push notifications: `npx web-push generate-vapid-keys`. The public key is built into the site, so redeploy after setting it. Never change them casually: every device would have to turn notifications on again |
 | `VAPID_SUBJECT` | Optional. A `mailto:` or `https:` contact for push services; defaults to `NEXT_PUBLIC_SITE_URL` |
 | `SUPABASE_SECRET_KEY` | Push notifications, and saving looked-up Roblox user IDs: Supabase → Project Settings → API Keys → secret key. Server only, never `NEXT_PUBLIC_` |
