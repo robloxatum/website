@@ -44,7 +44,7 @@ async function ManageEvent({ params, searchParams }: PageProps<"/officer/events/
     getEventTeams(id),
     getEventPresence(id),
     getProjectorStatus(id),
-    officer.is_owner ? getAuditLog(id) : [],
+    officer.is_owner ? getAuditLog({ eventId: id }) : [],
   ]);
   if (!data) notFound();
   // Roblox headshots (cached ~1 hour; null → initial-letter icon).

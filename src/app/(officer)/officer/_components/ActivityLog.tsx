@@ -1,5 +1,6 @@
 import { card } from "@/components/ui/styles";
-import { ACTION_LABELS } from "@/lib/activity";
+import { ACTION_LABELS, describeChange } from "@/lib/activity";
+import { categoryInfo } from "@/lib/categories";
 import { ROLE_NAMES } from "@/lib/roles";
 import { formatDateTimeWithYear } from "@/lib/time";
 import type { AuditRow } from "../data";
@@ -14,6 +15,9 @@ export function ActivityLog({ rows }: { rows: AuditRow[] }) {
     </details>
   );
 }
+
+const showValue = (field: string, value: string | number) =>
+  field === "starts_at" || field === "ends_at" ? formatDateTimeWithYear(String(value)) : field === "category" ? categoryInfo(String(value)).label : String(value);
 
 /** What officers and the owner did, newest first. Nobody can edit it. */
 export function ActivityRows({ rows, showEvent = false, className = "" }: { rows: AuditRow[]; showEvent?: boolean; className?: string }) {
@@ -35,7 +39,20 @@ export function ActivityRows({ rows, showEvent = false, className = "" }: { rows
               {r.members.join(", ")}
             </>
           )}
-          <br />
+          {r.message && (
+            <>
+              <br />
+              &ldquo;{r.message}&rdquo;
+            </>
+          )}
+          {r.changes && (
+            <ul aria-label="What changed" className="my-1 list-disc space-y-0.5 pl-5">
+              {r.changes.map((c) => (
+                <li key={c.field}>{describeChange(c, showValue)}</li>
+              ))}
+            </ul>
+          )}
+          {!r.changes && <br />}
           {formatDateTimeWithYear(r.at)} by {r.actor || "someone outside the site"}
           {r.reason && <> · Reason: {r.reason}</>}
         </li>
