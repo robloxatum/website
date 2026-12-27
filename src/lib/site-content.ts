@@ -228,10 +228,11 @@ export function initials(name: string): string {
 }
 
 /** Known community sites get their own icon and button wording. */
-export type LinkPlatform = "instagram" | "groupme" | "discord" | "roblox" | "linkedin" | "maizepages";
+export type LinkPlatform = "instagram" | "tiktok" | "groupme" | "discord" | "roblox" | "linkedin" | "maizepages";
 
 const PLATFORMS: [RegExp, LinkPlatform][] = [
   [/(^|\.)instagram\.com$/, "instagram"],
+  [/(^|\.)tiktok\.com$/, "tiktok"],
   [/(^|\.)groupme\.com$/, "groupme"],
   [/(^|\.)(discord\.gg|discord\.com)$/, "discord"],
   [/(^|\.)roblox\.com$/, "roblox"],

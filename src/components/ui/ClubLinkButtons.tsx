@@ -1,6 +1,6 @@
 import { ArrowUpRight, CalendarPlus, Gamepad2, GraduationCap, Link2, MailPlus } from "lucide-react";
-import type { ComponentType } from "react";
-import { DiscordIcon, GroupMeIcon, InstagramIcon, LinkedInIcon } from "@/components/BrandIcons";
+import type { ComponentType, CSSProperties } from "react";
+import { DiscordIcon, GroupMeIcon, InstagramIcon, LinkedInIcon, TikTokIcon } from "@/components/BrandIcons";
 import { CALENDAR_URL, CLUB_EMAIL, MAILING_LIST_URL } from "@/lib/links";
 import { type CommunityLink, type LinkPlatform, linkPlatform } from "@/lib/site-content";
 import { CopyEmailButton } from "./CopyEmailButton";
@@ -11,6 +11,7 @@ type Icon = ComponentType<{ className?: string }>;
 /** Known sites get their own icon and button wording; anything else uses the label and a link icon. */
 const PLATFORM_META: Record<LinkPlatform, { action: string; icon: Icon }> = {
   instagram: { action: "Follow our Instagram", icon: InstagramIcon },
+  tiktok: { action: "Follow our TikTok", icon: TikTokIcon },
   groupme: { action: "Join our GroupMe", icon: GroupMeIcon },
   discord: { action: "Join our Discord", icon: DiscordIcon },
   roblox: { action: "Join our Roblox Group", icon: Gamepad2 },
@@ -90,10 +91,17 @@ export function ClubLinkButtons({
   );
 }
 
-/** Small round icon links (footer). */
+/**
+ * Small icon links (footer), 44px each to tap. Seven fit one row from 360px
+ * wide; on narrower phones, and where the footer has columns but little room,
+ * more than six split into two even rows.
+ */
 export function ClubLinkIcons({ links }: { links: CommunityLink[] }) {
   return (
-    <ul className="flex flex-wrap gap-2">
+    <ul
+      className={`flex flex-wrap gap-[3px] md:gap-2 ${links.length > 6 ? "max-[359px]:grid max-[359px]:w-fit max-[359px]:grid-cols-(--half) max-[359px]:gap-2 sm:max-md:grid sm:max-md:w-fit sm:max-md:grid-cols-(--half) sm:max-md:gap-2" : ""}`}
+      style={{ "--half": `repeat(${Math.ceil(links.length / 2)}, auto)` } as CSSProperties}
+    >
       {links.map((link, i) => {
         const Icon = linkMeta(link).icon;
         return (
