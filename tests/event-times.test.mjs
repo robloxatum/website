@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canExtend, eventTimeWarning, extendedEnd } from "../src/lib/event-times.ts";
+import { canExtend, eventTimeWarning, extendedEnd, opensEarly } from "../src/lib/event-times.ts";
 import { isCheckinOpen } from "../src/lib/checkin-state.ts";
 
 const now = Date.parse("2026-12-25T00:00:00Z");
@@ -24,6 +24,15 @@ describe("event time warnings", () => {
     assert.equal(warn(-120, -1, { startsAt: at(-120), endsAt: at(-1) }), null);
     assert.match(warn(-120, -1, { startsAt: at(-120), endsAt: at(60) }), /already passed/);
   });
+});
+
+it("asks before opening check-in more than 2 hours before the start", () => {
+  assert.equal(opensEarly(at(120), now), null);
+  assert.equal(opensEarly(at(-30), now), null);
+  assert.equal(opensEarly(at(121), now), "2 hours");
+  assert.equal(opensEarly(at(47 * 60), now), "47 hours");
+  assert.equal(opensEarly(at(5 * 24 * 60 + 90), now), "5 days");
+  assert.equal(opensEarly("nonsense", now), null);
 });
 
 describe("extend 30 min", () => {

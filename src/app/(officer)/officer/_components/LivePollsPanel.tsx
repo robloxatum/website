@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useActionState, useId, useRef, useState, useTransition } from "react";
 import { PollResults } from "@/components/polls/PollResults";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { button, card, field, label } from "@/components/ui/styles";
+import { button, card, field, label, switchInput } from "@/components/ui/styles";
 import { attempt, CHECK_FIRST } from "@/lib/attempt";
 import {
   kindLabel,
@@ -339,12 +339,11 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
               Present
             </Link>
           )}
-          <DeletePoll poll={poll} onDeleted={onChanged} />
         </span>
       </div>
 
       <div className="px-5 pb-3">
-        <PollOnProjector pollId={poll.id} question={poll.question} closed={poll.status === "closed"} />
+        <PollOnProjector pollId={poll.id} question={poll.question} closed={poll.status === "closed"} held={poll.status !== "closed" && !poll.live_results && !revealed} />
       </div>
 
       <div className="border-t border-line/50 px-5 py-4" aria-live="polite">
@@ -358,7 +357,7 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
               disabled={pending}
               onChange={toggleLive}
               aria-describedby={`poll-${poll.id}`}
-              className="size-5 shrink-0 accent-maize"
+              className={switchInput}
             />
             <span>
               <span className="block font-semibold text-fg">Show results live</span>
@@ -370,7 +369,7 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-line/50 px-5 py-3 empty:hidden">
+      <div className="flex flex-wrap items-center gap-2 border-t border-line/50 px-5 py-3">
         {canOpen && (
           <button type="button" aria-describedby={`poll-${poll.id}`} disabled={pending || otherOpen} onClick={() => ask("open")} className={button({ size: "sm" })}>
             <Play aria-hidden="true" />
@@ -398,6 +397,10 @@ function PollCard({ eventId, poll, otherOpen, onChanged }: { eventId: string; po
             {error}
           </span>
         )}
+        {/* Away from Present, so it isn't tapped by mistake. */}
+        <span className="ml-auto">
+          <DeletePoll poll={poll} onDeleted={onChanged} />
+        </span>
       </div>
       <OpenPollDialog poll={poll} open={asking === "open"} pending={pending} error={error} onCancel={cancel} onOpen={openWith} />
       <ClosePollDialog poll={poll} voters={voters} open={asking === "close"} pending={pending} error={error} onCancel={cancel} onClose={() => run("close")} />
@@ -493,7 +496,7 @@ function DeletePoll({ poll, onDeleted }: { poll: EventPollRow; onDeleted: () => 
           setError(null);
           setConfirming(true);
         }}
-        className={button({ variant: "secondary", size: "sm" })}
+        className={button({ variant: "ghost", size: "sm" })}
         aria-label={`Delete the poll: ${poll.question}`}
       >
         <Trash2 aria-hidden="true" />

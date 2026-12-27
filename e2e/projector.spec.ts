@@ -38,7 +38,7 @@ async function eventNight(title: string, people = ["Ada Lovelace", "Ben Okafor",
 }
 
 test("two officers switch the projector at once: the last pick wins, and every officer sees what's on", async ({ page, browser }, testInfo) => {
-  const { event } = await eventNight("Two Officers Night");
+  const { event, poll } = await eventNight("Two Officers Night");
   const url = `/officer/events/${event.id}`;
   await signIn(page, SEEDED.officer, `${url}?tab=polls`);
   await expect(bar(page)).toContainText("Projector isn't open");
@@ -59,7 +59,13 @@ test("two officers switch the projector at once: the last pick wins, and every o
   // Nothing for officers on it.
   await expect(view(projector).getByRole("button")).toHaveCount(0);
   await expect(view(projector).getByRole("link")).toHaveCount(0);
-  await page.getByRole("button", { name: "Show results", exact: true }).click();
+  // Kept back while people vote: there's nothing to show yet, and it says why.
+  const results = page.getByRole("button", { name: "Show results", exact: true });
+  await expect(results).toBeDisabled();
+  await expect(page.getByText("Results show once voting closes.")).toBeVisible();
+  // As if they had been made live before it opened.
+  expect((await admin.from("event_polls").update({ live_results: true }).eq("id", poll)).error).toBeNull();
+  await results.click();
   await expect(projector.getByTestId("voter-count")).toBeVisible();
   await expectAccessible(projector, "projector: poll");
   await projector.screenshot({ path: testInfo.outputPath("projector-poll.png") });
@@ -157,10 +163,18 @@ test("pairing: any computer, no sign-in; it gets only what the room may see, any
   await dialog.getByLabel("Or pair another computer").fill("QQQQQQ");
   await dialog.getByRole("button", { name: "Pair", exact: true }).click();
   await expect(dialog.getByRole("alert")).toContainText("doesn't match a screen");
+  await expect(dialog.getByLabel("Or pair another computer")).toBeFocused();
+  // Said once, in the dialog, and gone after closing it.
+  await expect(page.getByText("doesn't match a screen")).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByText("doesn't match a screen")).toHaveCount(0);
+  await bar(page).getByRole("button", { name: "Projector" }).click();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
   const used = code();
   await dialog.getByLabel("Or pair another computer").fill(used);
   await dialog.getByRole("button", { name: "Pair", exact: true }).click();
   await expect(dialog.getByRole("list", { name: "Paired screens" })).toContainText("Screen 1");
+  await expect(dialog.getByRole("status")).toContainText("Screen paired");
   await expect(view(screen)).toHaveAttribute("data-view", "idle");
   await expect(screen.getByRole("heading", { name: "Pairing Night" })).toBeVisible();
   await expectAccessible(page, "projector dialog");

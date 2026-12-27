@@ -9,7 +9,7 @@ import { getOfficer } from "@/lib/auth";
 import { isUuid } from "@/lib/events";
 import { headshotsFor } from "@/lib/roblox";
 import { ManageEventView } from "../../_components/ManageEventView";
-import { getAttendees, getAuditLog, getEventPolls, getEventPresence, getEventQuestions, getEventTeams, getGameServers, getOfficerEvent, getRaffleWheels, getRsvps } from "../../data";
+import { getAttendees, getAuditLog, getEventPolls, getEventPresence, getEventQuestions, getEventTeams, getGameServers, getOfficerEvent, getProjectorStatus, getRaffleWheels, getRsvps } from "../../data";
 
 export const metadata: Metadata = { title: "Manage event" };
 
@@ -33,7 +33,7 @@ async function ManageEvent({ params, searchParams }: PageProps<"/officer/events/
   if (!officer) return <OfficersOnly />;
   if (!isUuid(id)) notFound();
 
-  const [data, attendees, gameServers, rsvps, raffleWheels, questions, polls, teams, presence, auditLog] = await Promise.all([
+  const [data, attendees, gameServers, rsvps, raffleWheels, questions, polls, teams, presence, projector, auditLog] = await Promise.all([
     getOfficerEvent(id),
     getAttendees(id),
     getGameServers(id),
@@ -43,6 +43,7 @@ async function ManageEvent({ params, searchParams }: PageProps<"/officer/events/
     getEventPolls(id),
     getEventTeams(id),
     getEventPresence(id),
+    getProjectorStatus(id),
     officer.is_owner ? getAuditLog(id) : [],
   ]);
   if (!data) notFound();
@@ -63,6 +64,7 @@ async function ManageEvent({ params, searchParams }: PageProps<"/officer/events/
       polls={polls}
       teams={teams}
       presence={presence}
+      projector={projector}
       saved={!!saved}
       isOwner={officer.is_owner}
       auditLog={auditLog}

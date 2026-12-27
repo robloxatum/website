@@ -29,6 +29,18 @@ export function eventTimeWarning(
   return null;
 }
 
+/** Opening check-in this long before the start is probably a slip: ask first. */
+const EARLY_MIN = 120;
+
+/** "4 days", "5 hours": how far off the start is, if opening check-in now should be asked about; otherwise null. */
+export function opensEarly(startsAt: string, now = Date.now()): string | null {
+  const minutes = (new Date(startsAt).getTime() - now) / MIN;
+  if (!(minutes > EARLY_MIN)) return null;
+  const hours = Math.floor(minutes / 60);
+  const [n, unit] = hours >= 48 ? [Math.floor(hours / 24), "days"] : [hours, "hours"];
+  return `${n} ${unit}`;
+}
+
 /** Offer "Extend 30 min" from an hour before the end until 3 hours after it. */
 export function canExtend(endsAt: string, now = Date.now()): boolean {
   const left = new Date(endsAt).getTime() - now;

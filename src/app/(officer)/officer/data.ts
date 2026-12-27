@@ -228,8 +228,11 @@ export const getEventTeams = (eventId: string) => firstRead("teams", eventId, pa
 /** Who is still at the event, and its roll call (officers only; event_presence_overview()). */
 export const getEventPresence = (eventId: string) => firstRead("presence", eventId, parsePresence(null));
 
+/** What the event's projector shows (officers only; projector_status()). Null: couldn't be read. */
+export const getProjectorStatus = (eventId: string) => firstRead("projector-status", eventId, null);
+
 /** What a live panel starts with. If the read fails the page still opens; the panel reads again by itself. */
-async function firstRead<P extends Panel>(panel: P, eventId: string, empty: PanelData[P]): Promise<PanelData[P]> {
+async function firstRead<P extends Panel, E extends PanelData[P] | null>(panel: P, eventId: string, empty: E): Promise<PanelData[P] | E> {
   try {
     return await PANEL_READS[panel](await createClient(), eventId);
   } catch (e) {

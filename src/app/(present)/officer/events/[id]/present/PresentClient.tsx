@@ -30,7 +30,7 @@ export function PresentClient({
   initialCount: number;
   initialFlags: CheckinFlags;
 }) {
-  const { flags, setFlags, isOpen, ended, pending, error, toggle } = useCheckinFlags(eventId, initialFlags);
+  const { flags, setFlags, isOpen, ended, pending, error, toggle } = useCheckinFlags(eventId, initialFlags, startsAt);
   const { count, bump } = useCheckinLive(eventId, initialCount, setFlags);
   const code = useRotatingCode(eventId, initialCode) ?? initialCode;
   // Only HOW MANY game servers are up: this screen is projected, so the links

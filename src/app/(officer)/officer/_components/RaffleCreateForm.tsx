@@ -2,7 +2,7 @@
 
 import { Plus } from "lucide-react";
 import { useActionState, useId, useRef, useTransition } from "react";
-import { button, field, label } from "@/components/ui/styles";
+import { button, field, label, switchInput } from "@/components/ui/styles";
 import { attemptForm, CHECK_FIRST } from "@/lib/attempt";
 import { submitKeepingFields } from "@/lib/form-submit";
 import { WHEEL_NAME_MAX } from "@/lib/raffle";
@@ -57,7 +57,7 @@ export function RaffleCreateForm({ eventId, wheelIds }: { eventId: string; wheel
         <div className="mt-1 flex flex-col lg:flex-row lg:flex-wrap lg:gap-x-6">
           {GROUPS.map((g) => (
             <label key={g.name} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-fg">
-              <input type="checkbox" role="switch" name={g.name} className="size-5 shrink-0 accent-maize" />
+              <input type="checkbox" role="switch" name={g.name} className={switchInput} />
               <span>
                 <span className="font-semibold">{g.label}</span>
                 {g.hint && <span className="text-fg-3"> {g.hint}</span>}
