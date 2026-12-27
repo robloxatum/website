@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { JoinGamePanel } from "@/components/events/JoinGame";
 import { PresenceCards } from "@/components/presence/PresenceCard";
+import { WaitingCards } from "@/components/questions/WaitingCards";
 import { EventTeam } from "@/components/teams/EventTeam";
 import { HideWhenOnTeam } from "@/components/teams/HideWhenOnTeam";
 import { MyTeams } from "@/components/teams/MyTeams";
@@ -28,11 +29,11 @@ export const metadata: Metadata = {
 export default function PlayPage() {
   return (
     <div className={`${container} max-w-md! pt-10`}>
-      <p className="flex items-center gap-2 text-sm font-semibold tracking-[0.18em] text-fg-2 uppercase">
-        <Gamepad2 aria-hidden="true" className="size-5 text-maize" />
+      {/* Just the page's name: what's below says whether the event is on, over, or you've left. */}
+      <h1 className="flex items-center gap-3 text-4xl text-fg">
+        <Gamepad2 aria-hidden="true" className="size-9 text-maize" />
         Play
-      </p>
-      <h1 className="mt-2 text-4xl text-fg">Join the game</h1>
+      </h1>
       <div className="mt-6">
         <Suspense>
           <MyTeams className="mb-4" />
@@ -40,6 +41,7 @@ export default function PlayPage() {
         <Suspense fallback={<Skeleton className="h-48" />}>
           <PlayContent />
         </Suspense>
+        <WaitingCards />
         <PresenceCards />
       </div>
     </div>

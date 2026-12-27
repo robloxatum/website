@@ -10,6 +10,7 @@ import { RollCallCard } from "@/components/presence/RollCallCard";
 import { attempt } from "@/lib/attempt";
 import type { OpenPoll } from "@/lib/live-polls";
 import { ANSWER_MAX, counter, type OpenQuestion } from "@/lib/live-questions";
+import { publishWaiting } from "./waiting-store";
 import { usePopupsHeld } from "@/lib/popup-hold";
 import type { MyPresence } from "@/lib/presence";
 import { dropOldPicks, quizAnswerSeen, wasQuizAnswerSeen } from "@/lib/quiz-picks";
@@ -42,7 +43,7 @@ import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
  */
 export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
   const [questions, setQuestions] = useState<OpenQuestion[]>([]);
-  // Questions you closed with "Not now" (until you reload), and the one you just answered.
+  // Questions you closed with "Not now" (then they're on Play; a reload asks again), and the one you just answered.
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
   const [sentId, setSentId] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -121,6 +122,22 @@ export function LiveQuestionPopup({ eventIds }: { eventIds: string[] }) {
       polls.find((p) => !p.voted && !p.revealed && !dismissedPolls.has(pollKey(p))) ??
       polls.find((p) => p.revealed && p.voted && !dismissedPolls.has(pollKey(p))) ??
       null);
+  // Closed with "Not now", but still open: Play lists them, and brings them back.
+  useEffect(() => {
+    publishWaiting(
+      [
+        ...questions.filter((q) => !q.answered && dismissed.has(q.question_id)).map((q) => ({ key: q.question_id, kind: "question" as const, text: q.text })),
+        ...polls.filter((p) => !p.voted && !p.revealed && dismissedPolls.has(`${p.poll_id}:vote`)).map((p) => ({ key: `${p.poll_id}:vote`, kind: "poll" as const, text: p.question })),
+      ],
+      (key) => {
+        const without = (s: Set<string>) => new Set([...s].filter((k) => k !== key));
+        setDismissed(without);
+        setDismissedPolls(without);
+      },
+    );
+  }, [questions, dismissed, polls, dismissedPolls]);
+  useEffect(() => () => publishWaiting([], () => {}), []);
+
   // The result of a check-in stays on screen until they leave it.
   const held = usePopupsHeld();
   const currentKey = held ? null : call ? `r:${callKey(call)}` : question ? `q:${question.question_id}` : poll ? `p:${pollKey(poll)}` : null;
