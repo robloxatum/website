@@ -2,7 +2,7 @@
 // being refreshed, with the old list in hand, at that very moment
 // (src/lib/refresh-cache.ts). The ordinary case is in events.spec.ts. And if the
 // database stops answering, the last good lists stay up (src/lib/last-good.ts).
-import { spawnSync } from "node:child_process";
+import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
 import type { Locator, Page } from "@playwright/test";
 import { admin, createEvent, SEEDED } from "./support/db";
 import { expect, signIn, test } from "./support/fixtures";
@@ -117,12 +117,34 @@ test("saves made while the public pages are being refreshed still show", async (
   }
 });
 
-// Saves to events called "Left …" take a moment, so an officer can leave during one.
-const LEFT = "e2e_slow_save";
-const slowSaves = () =>
-  sql(`create or replace function private.${LEFT}() returns trigger language plpgsql as $$ begin perform pg_catalog.pg_sleep(0.7); return new; end $$;
-       create or replace trigger ${LEFT} before update on public.events for each row when (new.title like 'Left %') execute function private.${LEFT}();`);
-test.afterEach(() => void sql(`drop trigger if exists ${LEFT} on public.events; drop function if exists private.${LEFT}();`));
+// Saves to events called "Left …" wait for a lock this file holds, so an officer
+// can leave during one, however slow the machine is.
+const HELD = "e2e_held_save";
+const LOCK = 727_001;
+let holder: ChildProcessWithoutNullStreams | null = null;
+const holdSaves = async () => {
+  sql(`create or replace function private.${HELD}() returns trigger language plpgsql security definer as $$ begin perform pg_catalog.pg_advisory_xact_lock_shared(${LOCK}); return new; end $$;
+       create or replace trigger ${HELD} before update on public.events for each row when (new.title like 'Left %') execute function private.${HELD}();`);
+  const held = spawn("docker", ["exec", "-i", "supabase_db_website", "psql", "-U", "postgres", "-qAt"]);
+  holder = held;
+  const ready = new Promise<void>((resolve) => held.stdout.once("data", () => resolve()));
+  held.stdin.write(`select pg_advisory_lock(${LOCK});\n`);
+  await ready;
+};
+const waitingSaves = () => Number(sql(`select count(*) from pg_locks where locktype = 'advisory' and objid = ${LOCK} and not granted`));
+/** The saves go through (closing the session drops its lock). */
+const letSavesGo = async () => {
+  const held = holder;
+  holder = null;
+  if (!held) return;
+  const closed = new Promise((resolve) => held.once("close", resolve));
+  held.stdin.end();
+  await closed;
+};
+test.afterEach(async () => {
+  await letSavesGo();
+  sql(`drop trigger if exists ${HELD} on public.events; drop function if exists private.${HELD}();`);
+});
 
 test("an officer who leaves before their save has answered: the old lists still can't stay up", async ({ browser, request }) => {
   test.skip(test.info().project.name !== "desktop", "server caching: once is enough");
@@ -143,29 +165,32 @@ test("an officer who leaves before their save has answered: the old lists still 
   await edit.getByLabel("Location").fill(`New Place ${run}`);
   const read = async () => (await request.get("/events")).text();
   const row = async (id: string) => (await admin.from("events").select("state, location").eq("id", id).single()).data;
-  const andLeave = async (button: Locator) => {
-    await button.click();
-    await button.page().waitForTimeout(250);
-    await button.page().goto("about:blank");
+  /** Press each button, and leave its page while its save is still waiting. */
+  const pressAndLeave = async (...buttons: Locator[]) => {
+    await holdSaves();
+    await Promise.all(buttons.map((b) => b.click()));
+    await expect.poll(waitingSaves).toBe(buttons.length);
+    await Promise.all(buttons.map((b) => b.page().goto("about:blank")));
   };
   try {
-    slowSaves();
-    // As above: a refresh of the page is under way, with the old list in hand…
-    // (That officer left too: nobody's second refresh covers for another's.)
-    slowDown(1.8);
-    await andLeave(first.getByRole("button", { name: "Cancel event" }));
+    // An earlier save makes the lists out of date. (That officer leaves too:
+    // nobody's second refresh covers for another's.)
+    await pressAndLeave(first.getByRole("button", { name: "Cancel event" }));
+    slowDown(1.4); // well under the 2 seconds a read gets
+    await letSavesGo();
     await expect.poll(async () => (await row(other.id))?.state).toBe("cancelled");
     await edit.waitForTimeout(300);
+    // Two officers save and leave; a visitor's refresh reads the old list just before those saves go through.
+    await pressAndLeave(edit.getByRole("button", { name: "Save changes" }), cancel.getByRole("button", { name: "Cancel event" }));
     const refresh = read();
     await edit.waitForTimeout(200);
     fullSpeed();
-    // …when two officers save, and leave while the save is still running.
-    await Promise.all([andLeave(edit.getByRole("button", { name: "Save changes" })), andLeave(cancel.getByRole("button", { name: "Cancel event" }))]);
+    await letSavesGo();
     await expect.poll(async () => [(await row(edited.id))?.location, (await row(cancelled.id))?.state]).toEqual([`New Place ${run}`, "cancelled"]);
     // The refresh ends, and its old copy is what visitors get, until the second pass.
     await refresh;
-    await edit.waitForTimeout(1200);
-    expect(await read()).toContain(`Old Place ${run}`);
+    await edit.waitForTimeout(1500);
+    expect((await read()).includes(`Old Place ${run}`), "the old copy is up before the second pass").toBe(true);
     await expect.poll(async () => [(await read()).includes(`New Place ${run}`), (await read()).includes(`Old Place ${run}`)], { timeout: 15_000, intervals: [500] }).toEqual([true, false]);
   } finally {
     await context.close();
