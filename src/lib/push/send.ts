@@ -225,6 +225,48 @@ export async function claimRaffleWins(wheelId: string): Promise<RaffleWin[]> {
   return data ?? [];
 }
 
+/**
+ * Wins nobody has announced that are due by themselves: 2 minutes after the
+ * wheel stopped, or when the event ended (private.raffle_win_due_at() in the
+ * database decides). Claimed and sent, each once.
+ */
+export async function sendDueRaffleWins(): Promise<void> {
+  const db = createAdminClient();
+  if (!db) return;
+  const { data: ids, error } = await db.rpc("claim_due_raffle_wins").returns<string[]>();
+  if (error) return console.error("Couldn't claim due raffle wins", error.message);
+  if (!Array.isArray(ids) || !ids.length) return;
+  const { data: wins, error: readError } = await db
+    .from("raffle_draws")
+    .select("id, winner_user_id, raffle_wheels(name, events(id, title))")
+    .in("id", ids)
+    .returns<RaffleWin[]>();
+  if (readError) return console.error("Couldn't read due raffle wins", readError.message);
+  await sendRaffleWins(wins ?? []);
+}
+
+/** Well inside the 5 minutes a request may run on the host. */
+const WATCH_MS = 220_000;
+const LOOK_MS = 15_000;
+
+/**
+ * After a spin, once the response is sent: waits until the win is due and
+ * announces it, whatever happens to the officers' screens. Stops as soon as
+ * it's announced another way or "Not here?" takes it back.
+ */
+export async function announceAfterSpin(drawId: string): Promise<void> {
+  const db = createAdminClient();
+  if (!db) return;
+  const until = Date.now() + WATCH_MS;
+  while (Date.now() < until) {
+    const { data: left, error } = await db.rpc("raffle_win_due_in", { p_draw_id: drawId });
+    if (!error && typeof left !== "number") return;
+    if (!error && left <= 0) return sendDueRaffleWins();
+    // Looked at again now and then: it depends on when the wheel stopped, and when the event ends.
+    await new Promise((r) => setTimeout(r, error ? LOOK_MS : Math.min(left * 1000 + 500, LOOK_MS)));
+  }
+}
+
 /** "You won <wheel> at <event>!" to each winner's devices. */
 export async function sendRaffleWins(wins: RaffleWin[]): Promise<SendResult> {
   const total = { sent: 0, removed: 0, failed: 0 };

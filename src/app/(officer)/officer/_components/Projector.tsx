@@ -10,6 +10,7 @@ import { shortName } from "@/lib/names";
 import { projectorIsOn, VIEW_NAMES, winnerAfterMs, type ProjectorStatus, type ProjectorView } from "@/lib/projector";
 import { usePanel } from "@/lib/read-panel";
 import { formatTime } from "@/lib/time";
+import { useAnnounceWin } from "@/lib/use-announce-win";
 import { useLiveTopics } from "@/lib/use-live-topics";
 import { revealRaffleWinner } from "../actions";
 import { hideProjectorCount, pairScreen, projectorWinnerSeen, showOnProjector, spinOnProjector, unpairScreen } from "../projector-actions";
@@ -369,6 +370,7 @@ export function WheelOnProjector({ wheelId, name, inRemote }: { wheelId: string;
   }, [seen, on]);
 
   const stopped = !!draw && seen === draw;
+  useAnnounceWin(stopped ? draw : null);
   const spinning = !!draw && !stopped;
   const epic = !!now?.epic;
   return (
@@ -388,7 +390,7 @@ export function WheelOnProjector({ wheelId, name, inRemote }: { wheelId: string;
             ) : stopped ? (
               <p className="text-fg-2">
                 Winner: <strong className="text-lg text-maize">{fullName?.draw === draw ? fullName.name : now.draw_name}</strong>
-                <span className="block text-sm">Their phone says so once you spin again or show something else.</span>
+                <span className="block text-sm">Their phone says so in 2 minutes, or as soon as you spin again or show something else.</span>
               </p>
             ) : (
               <p className="text-sm text-fg-2">{on ? "Ready. The wheel turns on the projector when you spin." : "Open the projector first, so the room sees the wheel."}</p>

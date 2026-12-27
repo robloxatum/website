@@ -2677,6 +2677,76 @@ set local role authenticated;
 do $$ begin assert not exists (select 1 from public.my_raffle_wins()), 'wins: gone after 12 hours'; end $$;
 reset role;
 
+-- Nobody spins again or changes the projector: a win announces itself 2 minutes
+-- after the wheel stops, or when the event ends.
+do $$
+declare
+  v_wheel uuid; v_draw uuid; v_user uuid; v_event uuid := current_setting('test.r_night')::uuid; v_ends timestamptz;
+begin
+  select ends_at into v_ends from public.events where id = v_event;
+  update public.events set ends_at = now() + interval '1 hour' where id = v_event;
+  perform set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000f1","email":"raffleofficer@umich.edu","role":"authenticated"}', true);
+  v_wheel := public.create_raffle_wheel(v_event, 'Last spin');
+  select d.draw_id into v_draw from public.draw_raffle_winner(v_wheel) d;
+  select winner_user_id into v_user from public.raffle_draws where id = v_draw;
+
+  -- Shown 100 seconds ago: not yet, and "Not here?" still works (checked last, on another draw).
+  update public.raffle_draws set shown_at = now() - interval '100 seconds' where id = v_draw;
+  assert public.raffle_win_due_in(v_draw) = 20, 'due wins: 2 minutes after the wheel stops';
+  assert not exists (select 1 from public.claim_due_raffle_wins() c where c = v_draw), 'due wins: not before';
+  -- The event ends first.
+  update public.events set ends_at = now() + interval '5 seconds' where id = v_event;
+  assert public.raffle_win_due_in(v_draw) = 5, 'due wins: when the event ends, if that is sooner';
+  -- The wheel stopped after the end: it still gets its 2 minutes.
+  update public.events set ends_at = now() - interval '110 seconds' where id = v_event;
+  assert public.raffle_win_due_in(v_draw) = 20, 'due wins: a spin after the end gets 2 minutes too';
+  -- Never shown: the end of the event.
+  update public.events set ends_at = now() + interval '1 hour' where id = v_event;
+  update public.raffle_draws set shown_at = null where id = v_draw;
+  assert public.raffle_win_due_in(v_draw) = 3600, 'due wins: never shown, so at the end';
+  -- Spun on the projector, and every officer's screen was off before it stopped.
+  insert into public.event_projector (event_id, spin, spun_at) values (v_event, jsonb_build_object('draw_id', v_draw), now() - interval '100 seconds')
+    on conflict (event_id) do update set spin = excluded.spin, spun_at = excluded.spun_at;
+  assert public.raffle_win_due_in(v_draw) = 36, 'due wins: spun on the projector counts from when it stops';
+
+  -- Due: the winner sees it even before the server has claimed it, and it can't be taken back.
+  update public.raffle_draws set shown_at = now() - interval '121 seconds' where id = v_draw;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_user, 'email', 'winner@umich.edu', 'role', 'authenticated')::text, true);
+  assert exists (select 1 from public.my_raffle_wins() m where m.draw_id = v_draw), 'due wins: on the phone by itself';
+  perform set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000f1","email":"raffleofficer@umich.edu","role":"authenticated"}', true);
+  begin
+    perform public.skip_raffle_draw(v_draw);
+    raise exception 'FAIL due wins: taken back after it was due';
+  exception when raise_exception then assert sqlerrm = 'This winner was already notified', 'due wins: a clear refusal'; end;
+  assert (select count(*) from public.claim_due_raffle_wins() c where c = v_draw) = 1, 'due wins: claimed';
+  assert not exists (select 1 from public.claim_due_raffle_wins()), 'due wins: once';
+  assert public.raffle_win_due_in(v_draw) is null, 'due wins: nothing left to wait for';
+
+  -- "Not here?" in time: never announced.
+  v_wheel := public.create_raffle_wheel(v_event, 'Not here in time');
+  select d.draw_id into v_draw from public.draw_raffle_winner(v_wheel) d;
+  update public.raffle_draws set shown_at = now() - interval '100 seconds' where id = v_draw;
+  perform public.skip_raffle_draw(v_draw);
+  update public.raffle_draws set shown_at = now() - interval '10 minutes' where id = v_draw;
+  assert public.raffle_win_due_in(v_draw) is null and not exists (select 1 from public.claim_due_raffle_wins()), 'due wins: not a skipped one';
+
+  -- Old wins from before this are left alone.
+  v_wheel := public.create_raffle_wheel(v_event, 'Last month');
+  select d.draw_id into v_draw from public.draw_raffle_winner(v_wheel) d;
+  update public.raffle_draws set shown_at = now() - interval '13 hours', drawn_at = now() - interval '13 hours' where id = v_draw;
+  assert not exists (select 1 from public.claim_due_raffle_wins()), 'due wins: not old ones';
+
+  assert not has_function_privilege('authenticated', 'public.claim_due_raffle_wins()', 'execute')
+     and not has_function_privilege('anon', 'public.claim_due_raffle_wins()', 'execute')
+     and not has_function_privilege('authenticated', 'public.raffle_win_due_in(uuid)', 'execute')
+     and not has_function_privilege('anon', 'public.raffle_win_due_in(uuid)', 'execute')
+     and has_function_privilege('service_role', 'public.claim_due_raffle_wins()', 'execute')
+     and has_function_privilege('service_role', 'public.raffle_win_due_in(uuid)', 'execute'), 'due wins: the server only';
+
+  delete from public.event_projector where event_id = v_event;
+  update public.events set ends_at = v_ends where id = v_event;
+end $$;
+
 -- The owner runs raffles too.
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000000f2","email":"raffleowner@umich.edu","role":"authenticated"}', true);
