@@ -5,7 +5,7 @@
 //     never changes. Also: whose server a game link opens.
 import type { Page } from "@playwright/test";
 import { admin, attendanceCount, checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname, type TestUser } from "./support/db";
-import { expect, expectAccessible, signIn, test } from "./support/fixtures";
+import { expect, expectAccessible, isPhone, signIn, test } from "./support/fixtures";
 
 const LINK = "https://www.roblox.com/share?code=presence123&type=Server";
 
@@ -138,7 +138,8 @@ test("I'm leaving, and back; Not now and a missed roll call leave a way to answe
 test("attendance list: Here and Left, undone with a second tap", async ({ page }, testInfo) => {
   const { event, people } = await eventWith(["Finn Murphy", "Gia Tran"], "Marking Night");
   await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=attendance`);
-  const table = page.getByRole("region", { name: "Attendance table" });
+  // Phones: a list, with both buttons always on screen.
+  const table = isPhone(page) ? page.getByRole("list", { name: "Attendance" }) : page.getByRole("region", { name: "Attendance table" });
   const left = table.getByRole("button", { name: /^Left: Finn Murphy/ });
   await left.click();
   await expect(left).toHaveAttribute("aria-pressed", "true");

@@ -2,7 +2,7 @@
 
 import { Hand, Square, UserX, X } from "lucide-react";
 import { createContext, useContext, useEffect, useState, useTransition, type ReactNode } from "react";
-import { button, field, label as labelStyle } from "@/components/ui/styles";
+import { button, field } from "@/components/ui/styles";
 import { attempt } from "@/lib/attempt";
 import { clock, ROLL_CALL_DEFAULT, ROLL_CALL_MINUTES, type PresenceOverview } from "@/lib/presence";
 import { usePanel } from "@/lib/read-panel";
@@ -71,6 +71,9 @@ export function PresenceButtons({ userId, name, onChanged }: { userId: string; n
         {option("here", "Here")}
         {option("left", "Left")}
       </span>
+      {(state === "waiting" || state === "no_answer") && (
+        <span className={`text-xs font-semibold ${state === "waiting" ? "text-fg-2" : "text-maize"}`}>{state === "waiting" ? "Waiting for an answer" : "No answer"}</span>
+      )}
       {error && (
         <span role="alert" className="text-xs font-semibold text-bad">
           {error}
@@ -103,10 +106,7 @@ export function RollCallControl({ onChanged }: { onChanged: () => Promise<void> 
   const startForm = (label: string, variant: "primary" | "secondary") => (
     <div className="flex flex-wrap items-end gap-3">
       <div>
-        <label htmlFor={`${eventId}-roll-minutes`} className={labelStyle}>
-          Runs for
-        </label>
-        <select id={`${eventId}-roll-minutes`} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} className={`${field} w-32`}>
+        <select aria-label="Runs for" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} className={`${field} w-32`}>
           {ROLL_CALL_MINUTES.map((m) => (
             <option key={m} value={m}>
               {m} {m === 1 ? "minute" : "minutes"}
@@ -122,13 +122,13 @@ export function RollCallControl({ onChanged }: { onChanged: () => Promise<void> 
   );
 
   return (
-    <section aria-labelledby={`${eventId}-here`} className="space-y-3 rounded-xl border border-line/70 bg-bg-2/50 p-4">
+    <section aria-labelledby={`${eventId}-here`} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line/70 bg-bg-2/50 p-4">
       <h3 id={`${eventId}-here`} data-testid="here-count" className="text-lg text-fg tabular-nums">
         {here} here / {checked_in} checked in
       </h3>
       {rollCall && <ShowOnProjector view="roll_call" name="roll call" />}
       {running ? (
-        <>
+        <div className="w-full space-y-3">
           <p className="text-fg" data-testid="roll-call-count">
             <span className="font-display text-3xl font-extrabold text-maize tabular-nums">{answered}</span> answered, {waiting} to go
             <span className="text-fg-2">
@@ -140,9 +140,9 @@ export function RollCallControl({ onChanged }: { onChanged: () => Promise<void> 
             <Square aria-hidden="true" />
             End roll call
           </button>
-        </>
+        </div>
       ) : rollCall ? (
-        <>
+        <div className="w-full space-y-3">
           <p className="text-sm text-fg-2" data-testid="roll-call-result">
             <strong className="font-semibold text-fg">Roll call done.</strong> Draws, reshuffles and auto-assign use only people who answered, were
             marked here or checked in after it started.
@@ -169,14 +169,11 @@ export function RollCallControl({ onChanged }: { onChanged: () => Promise<void> 
               Clear roll call
             </button>
           </div>
-        </>
+        </div>
       ) : (
-        <>
-          <p className="text-sm text-fg-2">Ask everyone checked in to tap “I&apos;m here”, so teams only have people who stayed.</p>
-          {startForm("Roll call", "secondary")}
-        </>
+        startForm("Roll call", "secondary")
       )}
-      <div aria-live="polite">
+      <div aria-live="polite" className={message ? "w-full" : "contents"}>
         {message && (
           <p role={message.bad ? "alert" : "status"} className={`text-sm font-semibold ${message.bad ? "text-bad" : "text-ok"}`}>
             {message.text}

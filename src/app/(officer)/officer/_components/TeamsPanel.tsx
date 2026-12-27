@@ -3,7 +3,7 @@
 import { Check, ChevronDown, ChevronRight, Link2, Lock, LockOpen, MonitorPlay, Pencil, Search, Shuffle, Swords, Trash2, TriangleAlert, UserPlus, UsersRound, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
-import { button, card, field, label as labelStyle } from "@/components/ui/styles";
+import { button, card, field, label as labelStyle, switchInput } from "@/components/ui/styles";
 import { GAME_LINK_MAX, SERVER_HOST_MAX } from "@/lib/game-links";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { attempt, CHECK_FIRST } from "@/lib/attempt";
@@ -45,7 +45,7 @@ import {
 } from "../actions";
 
 type Result = Promise<{ error?: string }>;
-type Message = { tone: "ok" | "bad"; text: string } | null;
+type Message = { tone: "ok" | "bad"; text: string; undo?: () => void } | null;
 
 const COUNTS = Array.from({ length: TEAMS_MAX - TEAMS_MIN + 1 }, (_, i) => i + TEAMS_MIN);
 
@@ -89,22 +89,31 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
 
   const { teams, settings, unassigned, dont_fit: dontFit } = overview;
 
-  /** Move someone (or take them off, teamId null); into a full team only after "Move anyway?". */
+  /** Move someone (or take them off, teamId null); into a full team only after "Move anyway?". Then says so, with Undo. */
   function moveTo(userId: string, teamId: string | null) {
     const target = teams.find((t) => t.id === teamId);
-    const alreadyThere = !!target?.members.some((m) => m.user_id === userId);
-    if (target && !alreadyThere && isTeamFull(target)) {
+    const from = teams.find((t) => t.members.some((m) => m.user_id === userId)) ?? null;
+    const person = (from?.members ?? unassigned).find((p) => p.user_id === userId);
+    const name = person ? officerName(person) : "They";
+    let override = false;
+    if (target && target !== from && isTeamFull(target)) {
       if (!window.confirm(fullTeamQuestion(target))) return;
-      return run(() => moveTeamMember(eventId, userId, teamId, true));
+      override = true;
     }
     setMessage(null);
     start(async () => {
-      let result = await attempt(() => moveTeamMember(eventId, userId, teamId));
+      let result = await attempt(() => moveTeamMember(eventId, userId, teamId, override));
       // It filled up since this page last updated: ask now.
       if (result.full && target) {
-        result = window.confirm(`${result.error ?? `${target.name} is full`}. Move anyway?`) ? await attempt(() => moveTeamMember(eventId, userId, teamId, true)) : {};
+        if (!window.confirm(`${result.error ?? `${target.name} is full`}. Move anyway?`)) return void (await reload());
+        result = await attempt(() => moveTeamMember(eventId, userId, teamId, true));
       }
       if (result.error) setMessage({ tone: "bad", text: result.error });
+      else {
+        // Back where they were, even if that team is at its limit.
+        const undo = () => run(() => moveTeamMember(eventId, userId, from?.id ?? null, true), from ? `${name} is back on ${teamLabel(from.name)}.` : `${name} isn't on a team.`);
+        setMessage({ tone: "ok", text: target ? `${name} moved to ${teamLabel(target.name)}.` : `${name} isn't on a team now.`, undo });
+      }
       await reload();
     });
   }
@@ -125,6 +134,10 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
   const left = unassigned.filter((p) => states[p.user_id] === "left");
   const newcomers = present.filter((p) => settings.include_officers || !p.is_officer);
 
+  // Folded once teams are drawn, until someone opens or closes them.
+  const [options, setOptions] = useState<boolean | null>(null);
+  const showOptions = options ?? assigned === 0;
+
   const allOpen = teams.length > 0 && teams.every((t) => openTeams.has(t.id));
   const pickedTeam = teams.find((t) => t.members.some((p) => p.user_id === picked)) ?? null;
   const pickedPerson = (pickedTeam?.members ?? unassigned).find((p) => p.user_id === picked) ?? null;
@@ -137,7 +150,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
       </h2>
       <SectionIntro about="teams" summary="Split everyone who's here into even teams.">
         Split everyone who&apos;s here into random, even teams (sizes differ by at most 1, unless a team has a size limit).
-        Everyone checked in counts as here, unless they left or missed the roll call. Each
+        Everyone checked in counts as here, unless they left or missed the roll call (it asks everyone to tap “I&apos;m here”). Each
         team can have its own private server link: members see only their own team, its link and their teammates, on Play
         and Check In. While the event is live, members can also pick or switch teams on the event page, until you
         draw teams: that locks them.
@@ -149,50 +162,13 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
           <SetUp pending={pending} onSetUp={(n) => run(() => setTeamCount(eventId, n))} />
         ) : (
           <>
-            <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <label htmlFor={`${eventId}-team-count`} className={labelStyle}>
-                  Number of teams
-                </label>
-                <select
-                  id={`${eventId}-team-count`}
-                  value={teams.length}
-                  disabled={pending || settings.locked}
-                  onChange={(e) => {
-                    const n = Number(e.target.value);
-                    const dropped = teams.slice(n);
-                    const people = dropped.reduce((sum, t) => sum + t.members.length, 0);
-                    if (people && !window.confirm(`Remove ${dropped.map((t) => teamLabel(t.name)).join(", ")}? ${people} ${people === 1 ? "person" : "people"} on ${dropped.length === 1 ? "it" : "them"} won't be on a team.`)) return;
-                    run(() => setTeamCount(eventId, n));
-                  }}
-                  className={`${field} w-28`}
-                >
-                  {COUNTS.map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
               {assigned === 0 ? (
                 <button type="button" disabled={pending || running || settings.locked} onClick={() => run(() => shuffleTeams(eventId), "Teams assigned and locked.", CHECK_FIRST)} className={button()}>
                   <Shuffle aria-hidden="true" />
                   Randomly assign
                 </button>
               ) : (
-                <button
-                  type="button"
-                  disabled={pending || running || settings.locked}
-                  onClick={() => {
-                    if (window.confirm("Reshuffle everyone here into new random teams? Everyone's team can change.")) run(() => shuffleTeams(eventId), "Teams reshuffled and locked.", CHECK_FIRST);
-                  }}
-                  className={button({ variant: "secondary" })}
-                >
-                  <Shuffle aria-hidden="true" />
-                  Reshuffle
-                </button>
-              )}
-              {assigned > 0 && (
                 <button
                   type="button"
                   disabled={pending || running || newcomers.length === 0}
@@ -211,57 +187,8 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
                   Assign newcomers{newcomers.length ? ` (${newcomers.length})` : ""}
                 </button>
               )}
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => run(() => updateTeamSettings(eventId, { locked: !settings.locked }), settings.locked ? "Teams unlocked." : "Teams locked.")}
-                className={button({ variant: settings.locked ? "primary" : "secondary" })}
-              >
-                {settings.locked ? <LockOpen aria-hidden="true" /> : <Lock aria-hidden="true" />}
-                {settings.locked ? "Unlock teams" : "Lock teams"}
-              </button>
-              <Link href={`/officer/events/${eventId}/teams`} className={button({ variant: "secondary" })}>
-                <MonitorPlay aria-hidden="true" />
-                Present teams
-              </Link>
               <ShowOnProjector view="teams" name="teams" />
-            </div>
-
-            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-6">
-              <Toggle
-                checked={settings.include_officers}
-                disabled={pending}
-                onChange={(v) => run(() => updateTeamSettings(eventId, { include_officers: v }))}
-                label="Include officers"
-                hint="spread one per team first, in random assignment and newcomers"
-              />
-              <Toggle
-                checked={settings.auto_assign}
-                disabled={pending}
-                onChange={(v) => run(() => updateTeamSettings(eventId, { auto_assign: v }))}
-                label="Auto-assign new check-ins"
-                hint="to the smallest team with room"
-              />
-            </div>
-
-            {running && <p className="text-sm text-fg-2">Teams can be drawn once the roll call ends.</p>}
-
-            {settings.locked && (
-              <p className="flex items-start gap-2 text-sm text-fg-2">
-                <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-maize" />
-                <span>
-                  <strong className="font-semibold text-fg">Teams are locked.</strong> Members can&apos;t pick, switch or leave. Unlock to
-                  reshuffle or change the number of teams. You can still rename, set links, move people and place newcomers.
-                </span>
-              </p>
-            )}
-
-            <div aria-live="polite" className={message ? "" : "mb-0!"}>
-              {message && (
-                <p role={message.tone === "bad" ? "alert" : "status"} className={`text-sm font-semibold ${message.tone === "bad" ? "text-bad" : "text-ok"}`}>
-                  {message.text}
-                </p>
-              )}
+              {running && <p className="w-full text-sm text-fg-2">Teams can be drawn once the roll call ends.</p>}
             </div>
 
             {dontFit > 0 && (
@@ -272,28 +199,6 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
                   clear it, then Assign newcomers; or move someone in by hand.
                 </span>
               </p>
-            )}
-
-            {isOwner && <AddToTeam eventId={eventId} eventTitle={eventTitle} teams={teams} onDone={reload} />}
-
-            {[
-              { title: "Not on a team", people: present },
-              { title: "Didn't answer the roll call", people: noAnswer },
-              { title: "Left", people: left },
-            ].map(
-              ({ title, people }) =>
-                people.length > 0 && (
-                  <div key={title} className="rounded-xl border border-dashed border-line p-4">
-                    <h3 className="text-base font-semibold text-fg">
-                      {title} <span className="text-fg-3 tabular-nums">({people.length})</span>
-                    </h3>
-                    <ul className="mt-2 divide-y divide-line/40" aria-label={title}>
-                      {people.map((p) => (
-                        <PersonRow key={p.user_id} person={p} onPick={setPicked} />
-                      ))}
-                    </ul>
-                  </div>
-                ),
             )}
 
             <div className="space-y-3">
@@ -324,6 +229,29 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
                 ))}
               </ul>
             </div>
+
+            {[
+              { title: "Not on a team", people: present },
+              { title: "Didn't answer the roll call", people: noAnswer },
+              { title: "Left", people: left },
+            ].map(
+              ({ title, people }) =>
+                people.length > 0 && (
+                  <div key={title} className="rounded-xl border border-dashed border-line p-4">
+                    <h3 className="text-base font-semibold text-fg">
+                      {title} <span className="text-fg-3 tabular-nums">({people.length})</span>
+                    </h3>
+                    <ul className="mt-2 divide-y divide-line/40" aria-label={title}>
+                      {people.map((p) => (
+                        <PersonRow key={p.user_id} person={p} onPick={setPicked} />
+                      ))}
+                    </ul>
+                  </div>
+                ),
+            )}
+
+            {isOwner && <AddToTeam eventId={eventId} eventTitle={eventTitle} teams={teams} onDone={reload} />}
+
             <PersonDialog
               person={pickedPerson}
               team={pickedTeam}
@@ -337,19 +265,109 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
               onPresence={reload}
             />
 
-            <div className="border-t border-line/50 pt-4">
-              <button
-                type="button"
-                disabled={pending || settings.locked}
-                onClick={() => {
-                  if (window.confirm("Remove all teams? Everyone's team and every team link go away.")) run(() => deleteTeams(eventId), "Teams removed.");
-                }}
-                className={button({ variant: "ghost", size: "sm" })}
-              >
-                <Trash2 aria-hidden="true" />
-                Remove teams
-              </button>
+            {/* Below the teams: set once, then rarely needed. */}
+            <div className="border-t border-line/50 pt-2">
+              <h3>
+                <button type="button" aria-expanded={showOptions} aria-controls={`${eventId}-team-options`} onClick={() => setOptions(!showOptions)} className="flex min-h-11 w-full items-center gap-2 text-left font-semibold text-fg hover:text-maize">
+                  <span className="flex-1">Team options</span>
+                  {settings.locked && (
+                    <span className="inline-flex items-center gap-1.5 text-sm font-normal text-fg-2">
+                      <Lock aria-hidden="true" className="size-4 text-maize" />
+                      Locked
+                    </span>
+                  )}
+                  <ChevronDown aria-hidden="true" className={`size-5 text-fg-3 transition-transform ${showOptions ? "rotate-180" : ""}`} />
+                </button>
+              </h3>
+              <div id={`${eventId}-team-options`} hidden={!showOptions} className="space-y-4 pt-2">
+                {settings.locked && (
+                  <p className="text-sm text-fg-2">
+                    <strong className="font-semibold text-fg">Teams are locked.</strong> Members can&apos;t pick, switch or leave. Unlock to reshuffle or
+                    change the number of teams. You can still move people.
+                  </p>
+                )}
+                <div className="flex flex-wrap items-end gap-3">
+                  <div>
+                    <label htmlFor={`${eventId}-team-count`} className={labelStyle}>
+                      Number of teams
+                    </label>
+                    <select
+                      id={`${eventId}-team-count`}
+                      value={teams.length}
+                      disabled={pending || settings.locked}
+                      onChange={(e) => {
+                        const n = Number(e.target.value);
+                        const dropped = teams.slice(n);
+                        const people = dropped.reduce((sum, t) => sum + t.members.length, 0);
+                        if (people && !window.confirm(`Remove ${dropped.map((t) => teamLabel(t.name)).join(", ")}? ${people} ${people === 1 ? "person" : "people"} on ${dropped.length === 1 ? "it" : "them"} won't be on a team.`)) return;
+                        run(() => setTeamCount(eventId, n));
+                      }}
+                      className={`${field} w-28`}
+                    >
+                      {COUNTS.map((n) => (
+                        <option key={n} value={n}>
+                          {n}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {assigned > 0 && (
+                    <button
+                      type="button"
+                      disabled={pending || running || settings.locked}
+                      onClick={() => {
+                        if (window.confirm("Reshuffle everyone here into new random teams? Everyone's team can change.")) run(() => shuffleTeams(eventId), "Teams reshuffled and locked.", CHECK_FIRST);
+                      }}
+                      className={button({ variant: "secondary" })}
+                    >
+                      <Shuffle aria-hidden="true" />
+                      Reshuffle
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => run(() => updateTeamSettings(eventId, { locked: !settings.locked }), settings.locked ? "Teams unlocked." : "Teams locked.")}
+                    className={button({ variant: "secondary" })}
+                  >
+                    {settings.locked ? <LockOpen aria-hidden="true" /> : <Lock aria-hidden="true" />}
+                    {settings.locked ? "Unlock teams" : "Lock teams"}
+                  </button>
+                  <Link href={`/officer/events/${eventId}/teams`} className={button({ variant: "secondary" })}>
+                    <MonitorPlay aria-hidden="true" />
+                    Present teams
+                  </Link>
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-6">
+                  <Toggle
+                    checked={settings.include_officers}
+                    disabled={pending}
+                    onChange={(v) => run(() => updateTeamSettings(eventId, { include_officers: v }))}
+                    label="Include officers"
+                    hint="spread one per team first, in random assignment and newcomers"
+                  />
+                  <Toggle
+                    checked={settings.auto_assign}
+                    disabled={pending}
+                    onChange={(v) => run(() => updateTeamSettings(eventId, { auto_assign: v }))}
+                    label="Auto-assign new check-ins"
+                    hint="to the smallest team with room"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={pending || settings.locked}
+                  onClick={() => {
+                    if (window.confirm("Remove all teams? Everyone's team and every team link go away.")) run(() => deleteTeams(eventId), "Teams removed.");
+                  }}
+                  className={button({ variant: "ghost", size: "sm" })}
+                >
+                  <Trash2 aria-hidden="true" />
+                  Remove teams
+                </button>
+              </div>
             </div>
+            <Toast message={message} pending={pending} onClose={() => setMessage(null)} />
           </>
         )}
       </div>
@@ -388,6 +406,32 @@ function SetUp({ pending, onSetUp }: { pending: boolean; onSetUp: (n: number) =>
   );
 }
 
+/** What just happened, in view wherever you've scrolled to: above the phone tab bar, or in the corner. */
+function Toast({ message, pending, onClose }: { message: Message; pending: boolean; onClose: () => void }) {
+  return (
+    <div className="pointer-events-none fixed inset-x-4 bottom-tab-bar z-30 flex justify-center lg:right-6 lg:bottom-6 lg:left-auto">
+      {/* Always here, so screen readers hear what's put in it. */}
+      <div aria-live="polite">
+        {message && (
+          <div className={`flex max-w-md items-center gap-1 rounded-xl border bg-elevated py-1 pr-1 pl-4 shadow-lift ${message.tone === "bad" ? "border-bad/60" : "border-ok/60"}`}>
+            <p role={message.tone === "bad" ? "alert" : "status"} className={`min-w-0 flex-1 py-2 text-sm font-semibold ${message.tone === "bad" ? "text-bad" : "text-fg"}`}>
+              {message.text}
+            </p>
+            {message.undo && (
+              <button type="button" disabled={pending} onClick={message.undo} className={button({ variant: "ghost", size: "sm", className: "pointer-events-auto text-maize!" })}>
+                Undo
+              </button>
+            )}
+            <button type="button" aria-label="Dismiss" onClick={onClose} className={button({ variant: "ghost", size: "sm", className: "pointer-events-auto px-2.5" })}>
+              <X aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Toggle({ checked, disabled, onChange, label, hint }: { checked: boolean; disabled: boolean; onChange: (v: boolean) => void; label: string; hint: string }) {
   return (
     <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-fg">
@@ -397,7 +441,7 @@ function Toggle({ checked, disabled, onChange, label, hint }: { checked: boolean
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="size-5 shrink-0 accent-maize"
+        className={switchInput}
       />
       <span>
         <span className="font-semibold">{label}</span> <span className="text-fg-3">{hint}</span>
