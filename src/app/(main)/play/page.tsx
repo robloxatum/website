@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { JoinGamePanel } from "@/components/events/JoinGame";
 import { PresenceCards } from "@/components/presence/PresenceCard";
+import { MyWins } from "@/components/raffle/WinCard";
 import { WaitingCards } from "@/components/questions/WaitingCards";
 import { EventTeam } from "@/components/teams/EventTeam";
 import { HideWhenOnTeam } from "@/components/teams/HideWhenOnTeam";
@@ -35,6 +36,7 @@ export default function PlayPage() {
         Play
       </h1>
       <div className="mt-6">
+        <MyWins />
         <Suspense>
           <MyTeams className="mb-4" />
         </Suspense>

@@ -100,6 +100,25 @@ export const VIEW_NAMES: Record<ProjectorView, string> = {
   roll_call: "Roll call",
 };
 
+/** What the remote lists: what's open now first, then wheels, drafts, and what's closed. */
+export type RemoteItem =
+  | { view: "poll" | "question"; id: string; text: string; status: PollStatus }
+  | { view: "raffle"; id: string; text: string; entrants: number };
+
+export function remoteItems(
+  polls: { id: string; question: string; status: PollStatus }[],
+  questions: { id: string; text: string; is_open: boolean }[],
+  wheels: { id: string; name: string; entrants: number }[],
+): RemoteItem[] {
+  const items: RemoteItem[] = [
+    ...polls.map((p) => ({ view: "poll" as const, id: p.id, text: p.question, status: p.status })),
+    ...questions.map((q) => ({ view: "question" as const, id: q.id, text: q.text, status: q.is_open ? ("open" as const) : ("closed" as const) })),
+    ...wheels.map((w) => ({ view: "raffle" as const, id: w.id, text: w.name, entrants: w.entrants })),
+  ];
+  const rank = (i: RemoteItem) => (i.view === "raffle" ? 1 : { open: 0, draft: 2, closed: 3 }[i.status]);
+  return items.sort((a, b) => rank(a) - rank(b));
+}
+
 /**
  * How long after a spin the officers' screens name the winner: once the wheel
  * has surely stopped on the projector (it may start a few seconds late, when

@@ -90,7 +90,7 @@ export function PresenceButtons({ userId, name, onChanged }: { userId: string; n
 }
 
 /** "12 here / 15 checked in" and the roll call, at the top of the Teams tab. */
-export function RollCallControl({ onChanged }: { onChanged: () => Promise<void> }) {
+export function RollCallControl({ onChanged, inRemote = false }: { onChanged: () => Promise<void>; inRemote?: boolean }) {
   const { eventId, checked_in, here, answered, roll_call: rollCall, states, reload } = usePresence();
   const [minutes, setMinutes] = useState<number>(ROLL_CALL_DEFAULT);
   const [message, setMessage] = useState<{ bad: boolean; text: string } | null>(null);
@@ -132,7 +132,7 @@ export function RollCallControl({ onChanged }: { onChanged: () => Promise<void> 
       <h3 id={`${eventId}-here`} data-testid="here-count" className="text-lg text-fg tabular-nums">
         {here} here / {checked_in} checked in
       </h3>
-      {rollCall && <ShowOnProjector view="roll_call" name="roll call" />}
+      {rollCall && !inRemote && <ShowOnProjector view="roll_call" name="roll call" />}
       {running ? (
         <div className="w-full space-y-3">
           <p className="text-fg" data-testid="roll-call-count">

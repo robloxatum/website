@@ -369,6 +369,52 @@ test("raffle on a paired screen: the phone that spun is gone and another officer
   await screen.context().close();
 });
 
+test("the last spin of the night: nobody touches anything, and the winner still hears, once; not if they weren't here", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const { event, screen, draws, won } = await pairedRaffle(page, browser, "Last Spin Night");
+  const winner = screen.getByTestId("projector-winner");
+  const pastDue = async (id: string) => {
+    // As if 2 minutes had passed since the wheel stopped.
+    expect((await admin.from("raffle_draws").update({ shown_at: new Date(Date.now() - 121_000).toISOString() }).eq("id", id)).error).toBeNull();
+  };
+  await page.getByRole("button", { name: "Spin", exact: true }).click();
+  await expect(winner).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("Winner:")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Not here? Draw again" }).click();
+  await expect.poll(async () => (await draws()).length).toBe(2);
+  const [gone, last] = await draws();
+  expect([gone.status, last.status]).toEqual(["skipped", "won"]);
+  await expect(winner).toBeVisible({ timeout: 15_000 });
+
+  // Every screen is closed: only the server is left.
+  await page.goto("about:blank");
+  await screen.context().close();
+  expect(await won(last.winner_user_id)).toEqual([]);
+  await pastDue(gone.id);
+  await pastDue(last.id);
+  await expect.poll(() => won(last.winner_user_id), { timeout: 40_000 }).toHaveLength(1);
+  const after = await draws();
+  expect(after[1].notified_at).not.toBeNull();
+  expect(after[0].notified_at).toBeNull();
+  expect(await won(gone.winner_user_id)).toEqual([]);
+
+  // The event ends right after a spin: told then, not 2 minutes later.
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=remote`);
+  await page.context().newPage().then((p) => p.goto(`/officer/events/${event.id}/projector`));
+  const spin = page.getByTestId("remote").getByRole("button", { name: /^Spin/ });
+  await expect(spin).toBeEnabled({ timeout: 20_000 });
+  await spin.click();
+  await expect.poll(async () => (await draws()).length).toBe(3);
+  await expect.poll(async () => (await draws())[2].shown_at, { timeout: 25_000 }).not.toBeNull();
+  const third = (await draws())[2];
+  await page.goto("about:blank");
+  await admin.from("events").update({ starts_at: new Date(Date.now() - 7200_000).toISOString(), ends_at: new Date().toISOString() }).eq("id", event.id);
+  // Stopped just before that end.
+  await admin.from("raffle_draws").update({ shown_at: new Date(Date.now() - 10_000).toISOString() }).eq("id", third.id);
+  await expect.poll(() => won(third.winner_user_id), { timeout: 40_000 }).toHaveLength(1);
+  expect(await won(last.winner_user_id)).toHaveLength(1);
+});
+
 test.afterAll(async () => {
   await admin.from("push_subscriptions").delete().like("endpoint", `${PUSH_BASE}/e2e-%`);
 });

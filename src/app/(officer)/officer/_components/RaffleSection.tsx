@@ -1,12 +1,11 @@
-import { MonitorPlay, Ticket } from "lucide-react";
-import Link from "next/link";
+import { Ticket } from "lucide-react";
 import { EmptyState } from "@/components/ui/Blocks";
-import { button, card } from "@/components/ui/styles";
+import { card } from "@/components/ui/styles";
 import { officerName } from "@/lib/names";
 import { includesText } from "@/lib/raffle";
 import { formatTime } from "@/lib/time";
 import type { RaffleWheelRow } from "../data";
-import { WheelOnProjector } from "./Projector";
+import { OpenOnDevice, WheelOnProjector } from "./Projector";
 import { RaffleCreateForm } from "./RaffleCreateForm";
 import { RaffleWheelActions } from "./RaffleWheelActions";
 import { SectionIntro } from "./SectionIntro";
@@ -14,7 +13,7 @@ import { SectionIntro } from "./SectionIntro";
 const th = "px-4 py-3 text-xs font-semibold tracking-wider text-fg-3 uppercase";
 
 /**
- * The event's raffle wheels: make one, open it on the projector, and see every
+ * The event's raffle wheels: make one, spin it on the projector, and see every
  * draw (full name, won or skipped, who drew it, when). Only officers see this.
  */
 export function RaffleSection({ eventId, wheels }: { eventId: string; wheels: RaffleWheelRow[] }) {
@@ -51,7 +50,7 @@ function WheelCard({ eventId, wheel }: { eventId: string; wheel: RaffleWheelRow 
   const included = includesText(wheel);
   return (
     <article className={`${card} overflow-hidden`} aria-labelledby={`wheel-${wheel.id}`}>
-      <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+      <div className="p-5">
         <div className="min-w-0">
           <h3 id={`wheel-${wheel.id}`} className="text-lg break-words text-fg">
             {wheel.name}
@@ -61,16 +60,10 @@ function WheelCard({ eventId, wheel }: { eventId: string; wheel: RaffleWheelRow 
           </p>
           {included && <p className="text-sm text-fg-2">{included}</p>}
         </div>
-        <Link
-          href={`/officer/events/${eventId}/raffle/${wheel.id}`}
-          className={button({ size: "lg", className: "max-sm:w-full" })}
-        >
-          <MonitorPlay aria-hidden="true" />
-          Open wheel<span className="sr-only"> {wheel.name} on the projector</span>
-        </Link>
       </div>
-      <div className="px-5 pb-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-5 pb-5">
         <WheelOnProjector wheelId={wheel.id} name={wheel.name} />
+        <OpenOnDevice href={`/officer/events/${eventId}/raffle/${wheel.id}`} name={wheel.name} />
       </div>
       {wheel.raffle_draws.length === 0 ? (
         <p className="border-t border-line/50 px-5 py-4 text-sm text-fg-3">No draws yet.</p>
@@ -96,7 +89,7 @@ function WheelCard({ eventId, wheel }: { eventId: string; wheel: RaffleWheelRow 
                     {d.status === "won" ? (
                       <>
                         <span className="font-semibold text-ok">Won</span>
-                        {!d.shown_at && <span className="block text-xs text-maize">Not shown yet: open the wheel</span>}
+                        {!d.shown_at && <span className="block text-xs text-maize">Not shown yet: Spin shows them</span>}
                       </>
                     ) : (
                       <span className="text-fg-3">Skipped (not here)</span>
@@ -110,7 +103,7 @@ function WheelCard({ eventId, wheel }: { eventId: string; wheel: RaffleWheelRow 
           </table>
         </div>
       )}
-      {/* Away from Open wheel, so neither is tapped by mistake. */}
+      {/* Away from the projector buttons, so neither is tapped by mistake. */}
       <div className="border-t border-line/50 px-3 py-1.5">
         <RaffleWheelActions key={wheel.name} wheelId={wheel.id} name={wheel.name} />
       </div>

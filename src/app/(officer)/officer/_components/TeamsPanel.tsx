@@ -1,7 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, ChevronRight, Link2, Lock, LockOpen, MonitorPlay, Pencil, Search, Shuffle, Swords, Trash2, TriangleAlert, UserPlus, UsersRound, X } from "lucide-react";
-import Link from "next/link";
+import { Check, ChevronDown, ChevronRight, Link2, Lock, LockOpen, Pencil, Search, Shuffle, Swords, Trash2, TriangleAlert, UserPlus, UsersRound, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { button, card, field, label as labelStyle, switchInput } from "@/components/ui/styles";
 import { GAME_LINK_MAX, SERVER_HOST_MAX } from "@/lib/game-links";
@@ -25,7 +24,7 @@ import {
 } from "@/lib/teams";
 import { useFocusBack } from "@/lib/use-focus-back";
 import { atEvent } from "@/lib/presence";
-import { ShowOnProjector } from "./Projector";
+import { OpenOnDevice, ShowOnProjector } from "./Projector";
 import { PresenceButtons, RollCallControl, usePresence } from "./Presence";
 import { SectionIntro } from "./SectionIntro";
 import { useLiveTopics } from "@/lib/use-live-topics";
@@ -187,7 +186,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
                   Assign newcomers{newcomers.length ? ` (${newcomers.length})` : ""}
                 </button>
               )}
-              <ShowOnProjector view="teams" name="teams" />
+              <ShowOnProjector view="teams" name="teams" primary={assigned > 0} />
               {running && <p className="w-full text-sm text-fg-2">Teams can be drawn once the roll call ends.</p>}
             </div>
 
@@ -333,10 +332,7 @@ export function TeamsPanel({ eventId, eventTitle, initial, isOwner }: { eventId:
                     {settings.locked ? <LockOpen aria-hidden="true" /> : <Lock aria-hidden="true" />}
                     {settings.locked ? "Unlock teams" : "Lock teams"}
                   </button>
-                  <Link href={`/officer/events/${eventId}/teams`} className={button({ variant: "secondary" })}>
-                    <MonitorPlay aria-hidden="true" />
-                    Present teams
-                  </Link>
+                  <OpenOnDevice href={`/officer/events/${eventId}/teams`} name="teams" />
                 </div>
                 <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-6">
                   <Toggle

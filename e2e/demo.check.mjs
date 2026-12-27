@@ -92,7 +92,7 @@ try {
 
   await page.goto(`${URL_}/demo`);
   const shortcuts = await page.locator("section[aria-labelledby=screens] button").allTextContents();
-  check(shortcuts.length === 9, `${shortcuts.length} shortcuts`);
+  check(shortcuts.length === 10, `${shortcuts.length} shortcuts`);
   for (const s of shortcuts) {
     const url = await open(s.trim());
     check(url.pathname.startsWith("/officer") && !(await page.getByText("Officers only").count()), `${s.trim()}: ${url.pathname.replace(/[0-9a-f-]{36}/g, "…")}`);

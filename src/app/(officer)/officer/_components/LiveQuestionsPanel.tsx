@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, EyeOff, MessageCircleQuestion, MonitorPlay, Presentation, Send, Square, Trash2 } from "lucide-react";
+import { Eye, EyeOff, MessageCircleQuestion, MonitorPlay, Send, Square, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { button, card, field, label } from "@/components/ui/styles";
@@ -10,7 +10,7 @@ import { usePanel } from "@/lib/read-panel";
 import { formatTime } from "@/lib/time";
 import { useLiveTopics } from "@/lib/use-live-topics";
 import { askQuestion, closeQuestion, deleteQuestion, setAnswerShown, type AskFormState } from "../actions";
-import { QuestionOnProjector } from "./Projector";
+import { OpenOnDevice, QuestionOnProjector } from "./Projector";
 import { SectionIntro } from "./SectionIntro";
 import type { EventQuestionRow } from "../data";
 
@@ -40,9 +40,9 @@ export function LiveQuestionsPanel({ eventId, initial }: { eventId: string; init
           <MessageCircleQuestion aria-hidden="true" className="size-6 text-maize" />
           Live questions
         </h2>
-        <Link href={`/officer/events/${eventId}/answers`} className={button({ variant: "secondary", size: "sm" })}>
+        <Link href={`/officer/events/${eventId}/answers`} className={button({ variant: "ghost", size: "sm" })}>
           <MonitorPlay aria-hidden="true" />
-          Present answers
+          Answers full screen
         </Link>
       </div>
       <SectionIntro about="live questions" summary="Members answer in a popup, anonymously.">
@@ -157,11 +157,6 @@ function OpenQuestion({ eventId, question, onChanged }: { eventId: string; quest
         </div>
         <span className="inline-flex flex-col gap-1 sm:items-end">
           <span className="flex flex-wrap gap-2 sm:justify-end">
-            {/* Full screen: the question, the check-in QR, and its word cloud when you choose. */}
-            <Link href={`/officer/events/${eventId}/present/question/${question.id}`} className={button({ size: "sm" })}>
-              <Presentation aria-hidden="true" />
-              Present
-            </Link>
             <button
               type="button"
               aria-describedby={`q-${question.id}`}
@@ -187,13 +182,14 @@ function OpenQuestion({ eventId, question, onChanged }: { eventId: string; quest
           )}
         </span>
       </div>
-      <div className="px-5 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-5 pb-4">
         <QuestionOnProjector questionId={question.id} text={question.text} />
+        <OpenOnDevice href={`/officer/events/${eventId}/present/question/${question.id}`} name={question.text} />
       </div>
       <div className="border-t border-line/50">
         <AnswerList answers={question.answers} onChanged={onChanged} />
       </div>
-      {/* Away from Present, so it isn't tapped by mistake. */}
+      {/* Away from the rest, so it isn't tapped by mistake. */}
       <div className="flex justify-end border-t border-line/50 px-5 py-2">
         <DeleteQuestion question={question} onDeleted={onChanged} />
       </div>

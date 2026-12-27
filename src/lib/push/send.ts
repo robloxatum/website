@@ -197,8 +197,9 @@ export type RaffleWin = {
 };
 
 /**
- * The wheel's wins whose "You won" push hasn't gone out, still "won": claimed
- * (notified_at set) so each is sent once, even if two calls overlap. Called
+ * The wheel's wins whose "You won" hasn't gone out, still "won": claimed
+ * (notified_at set) so each push is sent once, even if two calls overlap, and
+ * the winner's phone shows its "You won!" card, with or without push set up. Called
  * when the next draw happens on the wheel (before drawing, so the new winner
  * isn't included) and when the officer closes the raffle view. A draw marked
  * "not here" is skipped first, so it's never claimed. Nor is a winner the
@@ -207,7 +208,7 @@ export type RaffleWin = {
  */
 export async function claimRaffleWins(wheelId: string): Promise<RaffleWin[]> {
   const db = createAdminClient();
-  if (!db || !vapid()) return [];
+  if (!db) return [];
   const { data, error } = await db
     .from("raffle_draws")
     .update({ notified_at: new Date().toISOString() })
@@ -222,6 +223,48 @@ export async function claimRaffleWins(wheelId: string): Promise<RaffleWin[]> {
     return [];
   }
   return data ?? [];
+}
+
+/**
+ * Wins nobody has announced that are due by themselves: 2 minutes after the
+ * wheel stopped, or when the event ended (private.raffle_win_due_at() in the
+ * database decides). Claimed and sent, each once.
+ */
+export async function sendDueRaffleWins(): Promise<void> {
+  const db = createAdminClient();
+  if (!db) return;
+  const { data: ids, error } = await db.rpc("claim_due_raffle_wins").returns<string[]>();
+  if (error) return console.error("Couldn't claim due raffle wins", error.message);
+  if (!Array.isArray(ids) || !ids.length) return;
+  const { data: wins, error: readError } = await db
+    .from("raffle_draws")
+    .select("id, winner_user_id, raffle_wheels(name, events(id, title))")
+    .in("id", ids)
+    .returns<RaffleWin[]>();
+  if (readError) return console.error("Couldn't read due raffle wins", readError.message);
+  await sendRaffleWins(wins ?? []);
+}
+
+/** Well inside the 5 minutes a request may run on the host. */
+const WATCH_MS = 220_000;
+const LOOK_MS = 15_000;
+
+/**
+ * After a spin, once the response is sent: waits until the win is due and
+ * announces it, whatever happens to the officers' screens. Stops as soon as
+ * it's announced another way or "Not here?" takes it back.
+ */
+export async function announceAfterSpin(drawId: string): Promise<void> {
+  const db = createAdminClient();
+  if (!db) return;
+  const until = Date.now() + WATCH_MS;
+  while (Date.now() < until) {
+    const { data: left, error } = await db.rpc("raffle_win_due_in", { p_draw_id: drawId });
+    if (!error && typeof left !== "number") return;
+    if (!error && left <= 0) return sendDueRaffleWins();
+    // Looked at again now and then: it depends on when the wheel stopped, and when the event ends.
+    await new Promise((r) => setTimeout(r, error ? LOOK_MS : Math.min(left * 1000 + 500, LOOK_MS)));
+  }
 }
 
 /** "You won <wheel> at <event>!" to each winner's devices. */

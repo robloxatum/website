@@ -1,4 +1,4 @@
-import { CalendarDays, Hand, MapPin, MonitorPlay, Users } from "lucide-react";
+import { CalendarDays, Gamepad, Hand, MapPin, Users } from "lucide-react";
 import Link from "next/link";
 import { EventCover } from "@/components/art/Art";
 import { CategoryBadge, StatusPill } from "@/components/ui/Primitives";
@@ -79,9 +79,9 @@ export function OfficerEventCard({ event, highlight = false, headingLevel: Headi
             startsAt={event.starts_at}
             initial={{ state: event.state, checkin_open: event.checkin_open, checkin_reopened: event.checkin_reopened, checkin_reopened_until: event.checkin_reopened_until, ends_at: event.ends_at }}
           />
-          <Link href={`/officer/events/${event.id}/present`} className={button({ variant: "secondary", size: "sm" })}>
-            <MonitorPlay aria-hidden="true" />
-            Present
+          <Link href={`/officer/events/${event.id}?tab=remote`} className={button({ variant: "secondary", size: "sm" })}>
+            <Gamepad aria-hidden="true" />
+            Remote<span className="sr-only"> for {event.title}</span>
           </Link>
         </div>
       )}

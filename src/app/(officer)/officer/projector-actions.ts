@@ -6,7 +6,7 @@ import { after } from "next/server";
 import { getProfile } from "@/lib/auth";
 import { isUuid } from "@/lib/events";
 import { cleanPairingCode, isProjectorView, parseProjectorStatus, spinIsOver, type ProjectorStatus, type ProjectorView } from "@/lib/projector";
-import { claimRaffleWins, sendRaffleWins } from "@/lib/push/send";
+import { announceAfterSpin, claimRaffleWins, sendDueRaffleWins, sendRaffleWins } from "@/lib/push/send";
 import { createClient } from "@/lib/supabase/server";
 
 // The projector. The SQL functions are the gate (officers only); these give
@@ -105,11 +105,13 @@ export async function spinOnProjector(eventId: string, wheelId: string, skipDraw
   if (waiting) return { error: waiting === "spinning" ? "The wheel is already spinning." : "Couldn't spin. Please try again." };
   // Earlier wins that still stand hear about it now, as on the wheel's own page.
   await notifyWinners(wheelId);
-  const { error } = await supabase.rpc("spin_projector_wheel", { p_event_id: eventId, p_wheel_id: wheelId });
+  const { data: drawn, error } = await supabase.rpc("spin_projector_wheel", { p_event_id: eventId, p_wheel_id: wheelId }).maybeSingle<{ draw_id: string }>();
   if (error) {
     if (/nobody/i.test(error.message)) return { error: skipDrawId ? "Nobody else is left to draw on this wheel." : "Nobody is left to draw on this wheel." };
     return { error: say(error, "Couldn't spin. Please try again.") };
   }
+  // The last spin of the night: nobody may touch the projector again.
+  if (drawn) after(() => announceAfterSpin(drawn.draw_id).catch((e) => console.error("Raffle announcement failed", e)));
   return {};
 }
 
@@ -120,6 +122,13 @@ export async function projectorWinnerSeen(drawId: string): Result {
   const { error } = await supabase.rpc("mark_raffle_draw_shown", { p_draw_id: drawId });
   if (error) return { error: "Couldn't update the draw." };
   refresh();
+  return {};
+}
+
+/** An officer's screen says it's time: whatever is due is announced (the database decides what is). */
+export async function announceDueWins(): Result {
+  await officerClient();
+  after(() => sendDueRaffleWins().catch((e) => console.error("Raffle announcement failed", e)));
   return {};
 }
 

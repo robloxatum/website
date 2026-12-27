@@ -1,6 +1,7 @@
 "use client";
 
-import { BarChart3, Cloud, ExternalLink, Flame, List, MonitorCheck, MonitorPlay, MonitorX, QrCode, RotateCw, Unplug, UserX } from "lucide-react";
+import { BarChart3, Cloud, ExternalLink, Flame, List, Maximize, MonitorCheck, MonitorPlay, MonitorX, QrCode, RotateCw, Unplug, UserX } from "lucide-react";
+import Link from "next/link";
 import { createContext, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { button, field, label as labelStyle, switchInput } from "@/components/ui/styles";
@@ -9,6 +10,7 @@ import { shortName } from "@/lib/names";
 import { projectorIsOn, VIEW_NAMES, winnerAfterMs, type ProjectorStatus, type ProjectorView } from "@/lib/projector";
 import { usePanel } from "@/lib/read-panel";
 import { formatTime } from "@/lib/time";
+import { useAnnounceWin } from "@/lib/use-announce-win";
 import { useLiveTopics } from "@/lib/use-live-topics";
 import { revealRaffleWinner } from "../actions";
 import { hideProjectorCount, pairScreen, projectorWinnerSeen, showOnProjector, spinOnProjector, unpairScreen } from "../projector-actions";
@@ -47,7 +49,7 @@ export function ProjectorProvider({ eventId, initial, children }: { eventId: str
   return <ProjectorContext value={{ eventId, status, pending, error, run, show, reload, clearError: () => setError(null) }}>{children}</ProjectorContext>;
 }
 
-function useProjector() {
+export function useProjector() {
   const p = useContext(ProjectorContext);
   if (!p) throw new Error("Use inside ProjectorProvider");
   return p;
@@ -59,10 +61,19 @@ function useShowing(view: ProjectorView, itemId: string | null) {
   return p?.view === view && p.item_id === itemId ? p : null;
 }
 
+/** The old way: the same thing full screen on whatever device this is, with no projector window. */
+export function OpenOnDevice({ href, name }: { href: string; name: string }) {
+  return (
+    <Link href={href} className={button({ variant: "ghost", size: "sm" })}>
+      <Maximize aria-hidden="true" />
+      Open on this device<span className="sr-only"> {name}</span>
+    </Link>
+  );
+}
+
 /** What the projector shows, on every section, with the way back to the QR and to its settings. */
 export function ProjectorBar() {
-  const { eventId, status, pending, error, show, clearError } = useProjector();
-  const [open, setOpen] = useState(false);
+  const { status, pending, error, show } = useProjector();
   // The first read failed: the bar's place, kept until the next one works.
   if (!status) return <div className="mt-3 min-h-[3.875rem] rounded-xl border border-line/70 bg-bg-2" data-testid="projector-bar" />;
   const p = status.projector;
@@ -93,24 +104,38 @@ export function ProjectorBar() {
               Back to QR
             </button>
           )}
-          <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={button({ variant: on ? "ghost" : "secondary", size: "sm" })}>
-            <MonitorPlay aria-hidden="true" />
-            Projector
-          </button>
+          <ProjectorButton />
         </span>
       </div>
-      {/* In the dialog, while that's open. */}
-      {error && !open && (
+      {error && (
         <p role="alert" className="pb-1 text-sm font-semibold text-bad">
           {error}
         </p>
       )}
-      <ProjectorDialog eventId={eventId} open={open} onClose={() => {
+    </div>
+  );
+}
+
+/** "Projector": opens its settings. `primary` while none is open, on the remote. */
+export function ProjectorButton({ primary = false }: { primary?: boolean }) {
+  const { eventId, status, clearError } = useProjector();
+  const [open, setOpen] = useState(false);
+  const on = !!status && projectorIsOn(status);
+  return (
+    <>
+      <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={button({ variant: primary ? "primary" : on ? "ghost" : "secondary", size: "sm", className: "shrink-0" })}>
+        <MonitorPlay aria-hidden="true" />
+        Projector
+      </button>
+      <ProjectorDialog
+        eventId={eventId}
+        open={open}
+        onClose={() => {
           setOpen(false);
           clearError();
         }}
       />
-    </div>
+    </>
   );
 }
 
@@ -229,31 +254,40 @@ function ProjectorDialog({ eventId, open, onClose }: { eventId: string; open: bo
   );
 }
 
-/** Switches the projector to this. While it's on: says so, with `children` as its controls. */
-export function ShowOnProjector({ view, itemId = null, name, options, disabled, children }: {
+/**
+ * Switches the projector to this. While it's picked: says whether the room can
+ * see it, with `children` as its controls. `inRemote`: only those, since the
+ * remote says the rest.
+ */
+export function ShowOnProjector({ view, itemId = null, name, options, primary = false, inRemote = false, children }: {
   view: ProjectorView;
   itemId?: string | null;
   /** For screen readers, where a page has several. */
   name?: string;
   options?: Options;
-  disabled?: boolean;
+  /** The main button here. */
+  primary?: boolean;
+  inRemote?: boolean;
   children?: ReactNode;
 }) {
   const { status, pending, show } = useProjector();
   const showing = useShowing(view, itemId) !== null;
   if (!status) return null;
+  const on = projectorIsOn(status);
   return (
     <div className="flex flex-wrap items-center gap-2">
       {showing ? (
         <>
-          <p className="inline-flex min-h-9 items-center gap-1.5 text-sm font-semibold text-ok">
-            <MonitorCheck aria-hidden="true" className="size-4" />
-            On the projector
-          </p>
+          {!inRemote && (
+            <p className={`inline-flex min-h-9 items-center gap-1.5 text-sm font-semibold ${on ? "text-ok" : "text-fg-2"}`}>
+              {on ? <MonitorCheck aria-hidden="true" className="size-4" /> : <MonitorX aria-hidden="true" className="size-4" />}
+              {on ? "On the projector" : "Will show when the projector opens"}
+            </p>
+          )}
           {children}
         </>
       ) : (
-        <button type="button" disabled={pending || disabled} onClick={() => show(view, itemId, options)} className={button({ variant: "secondary", size: "sm" })}>
+        <button type="button" disabled={pending} onClick={() => show(view, itemId, options)} className={button({ variant: primary ? "primary" : "secondary", size: "sm" })}>
           <MonitorPlay aria-hidden="true" />
           Show on projector
           {name && <span className="sr-only"> {name}</span>}
@@ -277,11 +311,11 @@ function Toggle({ on, disabled, describedBy, onClick, Icon, children }: { on: bo
  * A poll on the projector: its results when you choose (a closed one opens on
  * them). `held`: they're kept back until voting closes, so there's nothing to show.
  */
-export function PollOnProjector({ pollId, question, closed, held }: { pollId: string; question: string; closed: boolean; held: boolean }) {
+export function PollOnProjector({ pollId, question, closed, held, primary, inRemote }: { pollId: string; question: string; closed: boolean; held: boolean; primary?: boolean; inRemote?: boolean }) {
   const { show } = useProjector();
   const now = useShowing("poll", pollId);
   return (
-    <ShowOnProjector view="poll" itemId={pollId} name={question} options={{ results: closed }}>
+    <ShowOnProjector view="poll" itemId={pollId} name={question} options={{ results: closed }} primary={primary} inRemote={inRemote}>
       <Toggle on={!!now?.show_results} disabled={held && !now?.show_results} describedBy={held ? `held-${pollId}` : undefined} Icon={BarChart3} onClick={() => show("poll", pollId, { results: !now?.show_results })}>
         Show results
       </Toggle>
@@ -295,13 +329,13 @@ export function PollOnProjector({ pollId, question, closed, held }: { pollId: st
 }
 
 /** A question on the projector: the answers you tapped Show, as a list or a word cloud. */
-export function QuestionOnProjector({ questionId, text }: { questionId: string; text: string }) {
+export function QuestionOnProjector({ questionId, text, inRemote }: { questionId: string; text: string; inRemote?: boolean }) {
   const { show } = useProjector();
   const now = useShowing("question", questionId);
   const list = !!now?.show_results && !now.word_cloud;
   const cloud = !!now?.show_results && now.word_cloud;
   return (
-    <ShowOnProjector view="question" itemId={questionId} name={text}>
+    <ShowOnProjector view="question" itemId={questionId} name={text} primary inRemote={inRemote}>
       <Toggle on={list} Icon={List} onClick={() => show("question", questionId, { results: !list })}>
         Show picked answers
       </Toggle>
@@ -313,7 +347,7 @@ export function QuestionOnProjector({ questionId, text }: { questionId: string; 
 }
 
 /** A wheel on the projector, spun from here. The winner shows here once the wheel has stopped there. */
-export function WheelOnProjector({ wheelId, name }: { wheelId: string; name: string }) {
+export function WheelOnProjector({ wheelId, name, inRemote }: { wheelId: string; name: string; inRemote?: boolean }) {
   const { eventId, pending, run, show, status } = useProjector();
   const now = useShowing("raffle", wheelId);
   const on = !!status && projectorIsOn(status);
@@ -336,11 +370,12 @@ export function WheelOnProjector({ wheelId, name }: { wheelId: string; name: str
   }, [seen, on]);
 
   const stopped = !!draw && seen === draw;
+  useAnnounceWin(stopped ? draw : null);
   const spinning = !!draw && !stopped;
   const epic = !!now?.epic;
   return (
     <div className="space-y-3">
-      <ShowOnProjector view="raffle" itemId={wheelId} name={name}>
+      <ShowOnProjector view="raffle" itemId={wheelId} name={name} primary inRemote={inRemote}>
         <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 px-1 text-sm font-semibold text-fg">
           <Flame aria-hidden="true" className="size-4 text-maize" />
           Epic mode
@@ -355,6 +390,7 @@ export function WheelOnProjector({ wheelId, name }: { wheelId: string; name: str
             ) : stopped ? (
               <p className="text-fg-2">
                 Winner: <strong className="text-lg text-maize">{fullName?.draw === draw ? fullName.name : now.draw_name}</strong>
+                <span className="block text-sm">Their phone says so in 2 minutes, or as soon as you spin again or show something else.</span>
               </p>
             ) : (
               <p className="text-sm text-fg-2">{on ? "Ready. The wheel turns on the projector when you spin." : "Open the projector first, so the room sees the wheel."}</p>

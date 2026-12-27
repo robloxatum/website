@@ -13,7 +13,7 @@ import { isUuid } from "@/lib/events";
 import { normalizeLink, normalizeMessage } from "@/lib/announcement";
 import { GAME_SERVERS_MAX, defaultServerLabel, moveId, normalizeGameLabel, normalizeGameLink, normalizeServerHost, sortServers } from "@/lib/game-links";
 import { COVER_MIN_HEIGHT, COVER_MIN_WIDTH, COVER_PATH, FLYER_BUCKET, FLYER_MAX_DIMENSION, FLYER_PATH } from "@/lib/flyers";
-import { claimRaffleWins, notifyGameLinkLive, notifyRollCall, notifyTeams, sendRaffleWins } from "@/lib/push/send";
+import { announceAfterSpin, claimRaffleWins, notifyGameLinkLive, notifyRollCall, notifyTeams, sendRaffleWins } from "@/lib/push/send";
 import { normalizeTeamName, parseTeamMax, TEAMS_MAX, TEAMS_MIN } from "@/lib/teams";
 import { cleanWheelName, wheelNameError, type DrawResult, type Entrant, type RaffleGroups } from "@/lib/raffle";
 import { cleanText, questionError } from "@/lib/live-questions";
@@ -632,6 +632,8 @@ async function drawFrom(supabase: Supabase, wheelId: string, redraw: boolean): P
     }
     return { error: "Couldn't draw a winner. Please try again." };
   }
+  // The last spin of the night: nobody may touch this screen again.
+  after(() => announceAfterSpin(drawn.draw_id).catch((e) => console.error("Raffle announcement failed", e)));
   const pool = entrants;
   if (!pool.some((e) => e.user_id === drawn.user_id)) {
     // A saved winner is off the wheel already: put them back in name order.

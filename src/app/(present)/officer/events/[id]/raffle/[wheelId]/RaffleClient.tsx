@@ -2,6 +2,7 @@
 
 import { Flame, RotateCw, Sparkles, UserX, Users, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useAnnounceWin } from "@/lib/use-announce-win";
 import { ProjectorShell } from "@/components/present/ProjectorShell";
 import { button } from "@/components/ui/styles";
 import {
@@ -63,6 +64,7 @@ export function RaffleClient({
   const [pool, setPool] = useState<Entrant[]>([]);
   const [draw, setDraw] = useState<DrawResult | null>(null);
   const [skips, setSkips] = useState(initialSkips);
+  useAnnounceWin(draw?.draw_id ?? null);
   const [unshown, setUnshown] = useState(initialUnshown);
   // The current draw, and the last one that was on the screen.
   const drawId = useRef<string | null>(null);
