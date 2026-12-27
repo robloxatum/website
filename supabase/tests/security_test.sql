@@ -6397,7 +6397,7 @@ do $$ declare r record; begin
   assert r.action = 'account_deleted' and r.actor = 'K User 1' and r.member = 'K User 5' and r.uniqname = 'kuser5' and r.event_id is null, 'log: who and whom';
   select * into r from public.owner_audit_log(pg_temp.k_event()) where action = 'no_answers_marked_left';
   assert r.actor = 'K User 2' and r.event_title = 'Code night' and r.members = array['K User 3 (kuser3)', 'K User 4 (kuser4)', 'K User 5 (kuser5)'], 'log: everyone who was marked';
-  assert (select count(*) from public.owner_audit_log(pg_temp.k_event())) = 6, 'log: one event''s rows';
+  assert (select count(*) from public.owner_audit_log(pg_temp.k_event()) where action not like 'event\_%' and action not in ('checkin_opened', 'checkin_closed')) = 6, 'log: one event''s rows';
   assert not exists (select 1 from public.owner_audit_log(null, r.id) x where x.id >= r.id), 'log: older pages';
   assert (select array_agg(distinct x.action order by x.action) from public.owner_audit_log(null, null, 200, array['members_exported', 'marked_left']) x) = array['marked_left', 'members_exported'],
     'log: only the types asked for';
@@ -6757,6 +6757,322 @@ set local role authenticated;
 do $$ begin
   assert pg_temp.k_err(format('select public.pair_projector_screen(%L, %L)', pg_temp.pj(), current_setting('test.pj_code'))) = 'P0001', 'pairing: not after the event';
   assert (public.projector_view(pg_temp.pj()) ->> 'over')::boolean, 'projector: the officers'' window still works';
+end $$;
+reset role;
+
+-- Activity log 2: event edits, check-in, announcements and deleted wheels are
+-- recorded by the database, whoever makes the change, and filtered by person and event.
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-00000000ac01', 'logowner@umich.edu', '{"full_name":"Lena Owner"}'),
+  ('00000000-0000-0000-0000-00000000ac02', 'logofficer@umich.edu', '{"full_name":"Omar Officer"}'),
+  ('00000000-0000-0000-0000-00000000ac03', 'logmember@umich.edu', '{"full_name":"Mia Member"}');
+update public.profiles set is_officer = true, is_owner = id = '00000000-0000-0000-0000-00000000ac01',
+       full_name = case when id = '00000000-0000-0000-0000-00000000ac01' then 'Lena Owner' else 'Omar Officer' end
+ where id in ('00000000-0000-0000-0000-00000000ac01', '00000000-0000-0000-0000-00000000ac02');
+create function pg_temp.al_as(n int) returns void language sql as $f$
+  select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-00000000ac0' || n,
+    'email', case n when 1 then 'logowner' when 2 then 'logofficer' else 'logmember' end || '@umich.edu', 'role', 'authenticated')::text, true);
+$f$;
+select set_config('test.al_from', coalesce(max(id), 0)::text, true) from private.audit_log;
+select pg_temp.al_as(2);
+set local role authenticated;
+do $$
+declare v_event uuid; v_wheel uuid;
+begin
+  insert into public.events (title, starts_at, ends_at) values ('Log Night', now() - interval '1 hour', now() + interval '1 hour') returning id into v_event;
+  perform set_config('test.al_event', v_event::text, true);
+  perform public.set_checkin_open(v_event, true);
+  perform public.set_checkin_open(v_event, true);  -- already open: nothing
+  perform public.set_checkin_open(v_event, false);
+  update public.events set title = 'Log Night 2', description = 'New words', capacity = 40 where id = v_event;
+  update public.events set title = 'Log Night 2' where id = v_event;  -- the same: nothing
+  perform public.set_checkin_open(v_event, true);
+  update public.events set state = 'cancelled' where id = v_event;  -- closes check-in: one row
+  update public.events set state = 'active' where id = v_event;
+  v_wheel := public.create_raffle_wheel(v_event, 'Oops wheel');
+  perform public.delete_raffle_wheel(v_wheel);
+  delete from public.announcements;
+  insert into public.announcements (message) values ('Pizza at 7');
+  update public.announcements set id = gen_random_uuid(), message = 'Pizza at 8';
+  delete from public.announcements;
+  delete from public.events where id = v_event;
+end $$;
+reset role;
+do $$
+declare v_all text[]; v_edit jsonb;
+begin
+  select array_agg(l.action order by l.id) into v_all from private.audit_log l
+   where l.id > current_setting('test.al_from')::bigint and l.actor_id = '00000000-0000-0000-0000-00000000ac02'
+     and not (l.action = 'announcement_cleared' and l.details ->> 'message' <> 'Pizza at 8');
+  assert v_all = array['checkin_opened', 'checkin_closed', 'event_edited', 'checkin_opened', 'event_cancelled', 'event_restored',
+    'raffle_deleted', 'announcement_published', 'announcement_published', 'announcement_cleared', 'event_deleted'], 'activity 2: one row per change, in order: ' || v_all::text;
+  select l.details -> 'changes' into v_edit from private.audit_log l where l.action = 'event_edited' and l.event_id = current_setting('test.al_event')::uuid;
+  assert v_edit = '[{"field":"title","from":"Log Night","to":"Log Night 2"},{"field":"capacity","to":40},{"field":"description"}]'::jsonb, 'activity 2: what changed: ' || v_edit::text;
+end $$;
+-- An officer can't read it; the owner can, by person and by event, after the event is gone too.
+set local role authenticated;
+do $$ begin
+  begin perform public.owner_audit_log(p_actor => '00000000-0000-0000-0000-00000000ac02'); raise exception 'FAIL activity 2: officer read it'; exception when insufficient_privilege then null; end;
+  begin perform public.owner_audit_filters(); raise exception 'FAIL activity 2: officer read the filters'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select pg_temp.al_as(1);
+set local role authenticated;
+do $$ declare v_event uuid := current_setting('test.al_event')::uuid; v jsonb;
+begin
+  assert (select bool_and(actor = 'Omar Officer') and count(*) >= 11 from public.owner_audit_log(p_actor => '00000000-0000-0000-0000-00000000ac02')), 'activity 2: by person';
+  assert (select count(*) from public.owner_audit_log(p_event_id => v_event)) = 8, 'activity 2: by event';
+  assert (select count(*) from public.owner_audit_log(p_event_id => v_event, p_actor => '00000000-0000-0000-0000-00000000ac01')) = 0, 'activity 2: both at once';
+  assert (select wheel from public.owner_audit_log(p_event_id => v_event, p_actions => array['raffle_deleted'])) = 'Oops wheel', 'activity 2: which wheel';
+  assert (select count(*) from public.owner_audit_log(null, null, 50, null)) > 0, 'activity 2: the call from before still works';
+  v := public.owner_audit_filters();
+  assert v -> 'people' @> '[{"id":"00000000-0000-0000-0000-00000000ac02","name":"Omar Officer"}]', 'activity 2: people to pick';
+  assert v -> 'events' @> jsonb_build_array(jsonb_build_object('id', v_event, 'title', 'Log Night 2')), 'activity 2: a deleted event can still be picked';
+end $$;
+reset role;
+do $$ begin
+  assert not has_function_privilege('anon', 'public.owner_audit_filters()', 'execute')
+     and not has_function_privilege('anon', 'public.owner_audit_log(uuid, bigint, int, text[], uuid)', 'execute'), 'activity 2: grants';
+end $$;
+
+-- Every way an event is updated or deleted, as the site does it: none fail with
+-- the log on, and each leaves exactly the right rows (pg_temp.k_new(): the
+-- actions since the last look, oldest first).
+create function pg_temp.al_e() returns uuid language sql as $f$ select current_setting('test.al_e')::uuid $f$;
+-- Moves the event in time without an officer: what that logs is thrown away.
+create function pg_temp.al_move(p_start interval, p_end interval) returns void language plpgsql security definer as $f$
+begin
+  update public.events set starts_at = now() + p_start, ends_at = now() + p_end where id = pg_temp.al_e();
+  perform pg_temp.k_new();
+end $f$;
+select pg_temp.al_as(2);
+set local role authenticated;
+do $$ declare e uuid; begin
+  insert into public.events (title, starts_at, ends_at, location, category, capacity)
+  values ('Paths Night', now() - interval '1 hour', now() + interval '20 minutes', 'BBB', 'meeting', 30) returning id into e;
+  perform set_config('test.al_e', e::text, true);
+  perform pg_temp.k_new();
+end $$;
+
+-- 1. Editing details, each field by itself, then all at once.
+do $$ declare e uuid := pg_temp.al_e(); f text; v jsonb; n int; begin
+  foreach f in array array[
+    'title = ''Paths Night 2''', 'starts_at = starts_at - interval ''5 minutes''', 'ends_at = ends_at + interval ''5 minutes''',
+    'location = ''''', 'location = ''DOW''', 'category = ''social''', 'capacity = null', 'capacity = 12', 'description = ''Hello''',
+    'flyer_path = ''00000000-0000-4000-8000-000000000001.png'', flyer_width = 800, flyer_height = 800', 'flyer_path = null, flyer_width = null, flyer_height = null',
+    'cover_path = ''covers/00000000-0000-4000-8000-000000000001.png'', cover_width = 1600, cover_height = 800', 'cover_path = null, cover_width = null, cover_height = null'] loop
+    execute format('update public.events set %s where id = %L', f, e);
+    get diagnostics n = row_count;
+    assert n = 1 and pg_temp.k_new() = array['event_edited'], 'paths: one row for ' || f;
+  end loop;
+  update public.events set title = 'T', starts_at = starts_at - interval '1 minute', ends_at = ends_at + interval '1 minute', location = 'L',
+    category = 'workshop', capacity = 9, description = 'D' where id = e;
+  assert pg_temp.k_new() = array['event_edited'], 'paths: everything at once is one row';
+  -- Saved with nothing changed.
+  update public.events set title = 'T', location = 'L' where id = e;
+  assert pg_temp.k_new() = '{}', 'paths: saving the same is nothing';
+  -- The form has no seconds, so it drops the ones "Extend 30 min" left.
+  update public.events set ends_at = date_trunc('minute', ends_at) + interval '7 seconds' where id = e;
+  perform pg_temp.k_new();
+  update public.events set ends_at = date_trunc('minute', ends_at) where id = e;
+  assert pg_temp.k_new() = '{}', 'paths: dropping the seconds isn''t an edit';
+end $$;
+
+-- A new event whose first answer got lost: the site sends it again with the same
+-- id, is told it exists, and updates it instead. Only a real difference counts.
+do $$ declare e uuid := pg_temp.al_e(); begin
+  assert pg_temp.k_err(format('insert into public.events (id, title, starts_at, ends_at) values (%L, ''T'', now(), now() + interval ''1 hour'')', e)) = '23505', 'paths: the same event twice is refused';
+  update public.events set title = 'T', description = 'D' where id = e;
+  assert pg_temp.k_new() = '{}', 'paths: sent twice is no edit';
+end $$;
+
+-- 2. The edit-conflict check: a save only goes through on the row it read.
+do $$ declare e uuid := pg_temp.al_e(); v_read timestamptz; n int; begin
+  select updated_at into v_read from public.events where id = e;
+  update public.events set title = 'Stale' where id = e and updated_at = v_read - interval '1 second';
+  get diagnostics n = row_count;
+  assert n = 0 and pg_temp.k_new() = '{}', 'paths: a refused save logs nothing';
+  update public.events set title = 'Fresh' where id = e and updated_at = v_read;
+  get diagnostics n = row_count;
+  assert n = 1 and pg_temp.k_new() = array['event_edited'], 'paths: the good one logs once';
+end $$;
+
+-- 3. Check-in opened and closed; reopened after the end, for its hour.
+do $$ declare e uuid := pg_temp.al_e(); begin
+  assert public.set_checkin_open(e, true) and pg_temp.k_new() = array['checkin_opened'], 'paths: opened';
+  assert public.set_checkin_open(e, true) and pg_temp.k_new() = '{}', 'paths: two officers opening it is one';
+  assert not public.set_checkin_open(e, false) and pg_temp.k_new() = array['checkin_closed'], 'paths: closed';
+  assert not public.set_checkin_open(e, false) and pg_temp.k_new() = '{}', 'paths: closing it twice is one';
+  perform pg_temp.al_move(interval '-2 hours', interval '-10 minutes');
+  assert public.set_checkin_open(e, true) and pg_temp.k_new() = array['checkin_opened'], 'paths: reopened after the end';
+  assert not public.set_checkin_open(e, false) and pg_temp.k_new() = array['checkin_closed'], 'paths: and closed again';
+  perform public.set_checkin_open(e, true);
+end $$;
+reset role;
+-- Its hour ran out: closed by the clock (nothing is written). Opening it again counts.
+update public.events set checkin_reopened_until = now() - interval '1 minute' where id = pg_temp.al_e();
+select pg_temp.k_new();
+set local role authenticated;
+do $$ declare e uuid := pg_temp.al_e(); begin
+  assert public.set_checkin_open(e, true) and pg_temp.k_new() = array['checkin_opened'], 'paths: reopened after its hour ran out';
+end $$;
+
+-- 4. Extend 30 min: the site's own update, before and after the end.
+do $$
+declare e uuid := pg_temp.al_e(); v_end timestamptz; n int;
+begin
+  -- Reopened after the end and still open: only the time changes.
+  select ends_at into v_end from public.events where id = e;
+  update public.events set ends_at = now() + interval '30 minutes', checkin_reopened = false, checkin_reopened_until = null
+   where id = e and ends_at = v_end and state = 'active';
+  get diagnostics n = row_count;
+  assert n = 1 and pg_temp.k_new() = array['event_edited'], 'paths: extended while reopened';
+  assert public.checkin_is_open(x) from public.events x where x.id = e;
+  -- A second tap, with the end it saw before.
+  update public.events set ends_at = now() + interval '60 minutes', checkin_reopened = false, checkin_reopened_until = null
+   where id = e and ends_at = v_end and state = 'active';
+  get diagnostics n = row_count;
+  assert n = 0 and pg_temp.k_new() = '{}', 'paths: a second tap changes and logs nothing';
+  -- Before the end, check-in open.
+  update public.events set ends_at = ends_at + interval '30 minutes', checkin_reopened = false, checkin_reopened_until = null where id = e;
+  assert pg_temp.k_new() = array['event_edited'], 'paths: extended before the end';
+  -- After the end, with check-in left open: people can check in again, so both.
+  perform pg_temp.al_move(interval '-2 hours', interval '-10 minutes');
+  update public.events set ends_at = now() + interval '30 minutes', checkin_reopened = false, checkin_reopened_until = null where id = e;
+  assert pg_temp.k_new() = array['checkin_opened', 'event_edited'], 'paths: extended after the end opens check-in again';
+  -- Closed by an officer: extending doesn't open it.
+  perform public.set_checkin_open(e, false);
+  perform pg_temp.al_move(interval '-2 hours', interval '-10 minutes');
+  update public.events set ends_at = now() + interval '30 minutes', checkin_reopened = false, checkin_reopened_until = null where id = e;
+  assert pg_temp.k_new() = array['event_edited'], 'paths: extended with check-in closed';
+end $$;
+
+-- 5. Cancel, archive and restore, with check-in open and closed; every order.
+do $$ declare e uuid := pg_temp.al_e(); begin
+  perform public.set_checkin_open(e, true);
+  perform pg_temp.k_new();
+  update public.events set state = 'cancelled' where id = e;
+  assert pg_temp.k_new() = array['event_cancelled'], 'paths: cancelled with check-in open is one row';
+  assert not (select checkin_open from public.events where id = e), 'paths: and check-in is closed';
+  assert not public.set_checkin_open(e, true) and pg_temp.k_new() = '{}', 'paths: check-in stays closed on a cancelled event';
+  update public.events set state = 'archived' where id = e;
+  assert pg_temp.k_new() = array['event_archived'], 'paths: archived';
+  update public.events set title = 'Edited while archived' where id = e;
+  assert pg_temp.k_new() = array['event_edited'], 'paths: edited while archived';
+  update public.events set state = 'active' where id = e;
+  assert pg_temp.k_new() = array['event_restored'], 'paths: restored from the archive';
+  update public.events set state = 'active' where id = e;
+  assert pg_temp.k_new() = '{}', 'paths: restored twice is one';
+  update public.events set state = 'cancelled' where id = e;
+  update public.events set state = 'active' where id = e;
+  assert pg_temp.k_new() = array['event_cancelled', 'event_restored'], 'paths: cancelled and restored';
+end $$;
+reset role;
+
+-- 6. A busy event writes no event rows: nothing a member, a projector or a
+-- phone does updates the event, however often it's asked.
+select pg_temp.al_as(2);
+set local role authenticated;
+do $$ declare e uuid := pg_temp.al_e(); begin
+  perform public.set_checkin_open(e, true);
+  perform pg_temp.k_new();
+  perform public.create_raffle_wheel(e, 'Busy wheel');
+  perform public.set_event_team_count(e, 2);
+  perform public.ask_event_question(e, 'Busy?');
+  perform set_config('test.al_poll', public.create_event_poll(e, 'Busy?', 'single', array['Yes', 'No'], null, null)::text, true);
+  perform public.open_event_poll(current_setting('test.al_poll')::uuid);
+end $$;
+reset role;
+select set_config('test.al_code', (select c.code from private.current_event_code(pg_temp.al_e()) c), true);
+select set_config('test.al_before', (select x.updated_at::text from public.events x where x.id = pg_temp.al_e()), true);
+select pg_temp.al_as(3);
+set local role authenticated;
+do $$ declare e uuid := pg_temp.al_e(); begin
+  assert public.check_in(current_setting('test.al_code')) ->> 'status' = 'ok', 'paths: a member checks in';
+  for i in 1..5 loop
+    perform public.check_in(current_setting('test.al_code'));
+    perform public.my_event_presence();
+    perform public.my_open_polls();
+    perform public.my_raffle_wins();
+    perform public.set_my_presence(e, i % 2 = 1);
+  end loop;
+end $$;
+reset role;
+select pg_temp.al_as(2);
+set local role authenticated;
+do $$ declare e uuid := pg_temp.al_e(); w uuid; begin
+  select id into w from public.raffle_wheels where event_id = e;
+  perform public.set_projector(e, 'raffle', w);
+  for i in 1..20 loop
+    perform public.projector_view(e);
+    perform public.projector_status(e);
+    perform public.event_presence_overview(e);
+  end loop;
+  perform public.start_roll_call(e);
+  perform public.end_roll_call(e);
+  perform public.regenerate_event_code(e);
+  perform public.close_event_poll(current_setting('test.al_poll')::uuid);
+  assert pg_temp.k_new() = '{}', 'paths: a busy event logs nothing by itself';
+end $$;
+reset role;
+do $$ begin
+  -- However it's done, only set_checkin_open() (one tap by an officer) updates events from inside the database.
+  assert (select array_agg(p.oid::regprocedure::text order by 1) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname in ('public', 'private') and p.prosrc ~* 'update\s+(only\s+)?(public\.)?events\M')
+       = array['set_checkin_open(uuid,boolean)'], 'paths: a new function updates events: make sure it can''t flood the activity log';
+end $$;
+
+-- 7. Deleting: refused with attendance (and logs nothing); without any, the row
+-- outlives the event and everything on it.
+set local role authenticated;
+do $$ declare e uuid := pg_temp.al_e(); v uuid; w uuid; begin
+  assert pg_temp.k_err(format('delete from public.events where id = %L', e)) = 'P0001', 'paths: an event with attendance can''t be deleted';
+  assert exists (select 1 from public.events where id = e) and pg_temp.k_new() = '{}', 'paths: a refused delete logs nothing';
+
+  insert into public.events (title, starts_at, ends_at) values ('Mistake', now() - interval '1 hour', now() + interval '1 hour') returning id into v;
+  perform set_config('test.al_gone', v::text, true);
+  w := public.create_raffle_wheel(v, 'Goes too');
+  perform public.set_event_team_count(v, 2);
+  perform public.ask_event_question(v, 'Goes too?');
+  perform public.create_event_poll(v, 'Goes too?', 'single', array['Yes', 'No'], null, null);
+  perform public.set_projector(v, 'raffle', w);
+  perform public.set_checkin_open(v, true);
+  assert pg_temp.k_new() = array['checkin_opened'], 'paths: ready to delete';
+  delete from public.events where id = v;
+  assert pg_temp.k_new() = array['event_deleted'], 'paths: deleted is one row, whatever was on it';
+end $$;
+reset role;
+do $$ begin
+  assert not exists (select 1 from public.events where id = current_setting('test.al_gone')::uuid)
+     and (select details ->> 'event' = 'Mistake' and details ->> 'actor' = 'Omar Officer' and details ? 'event_starts_at'
+            from private.audit_log where action = 'event_deleted' and event_id = current_setting('test.al_gone')::uuid), 'paths: the log still says which event, and who';
+end $$;
+select pg_temp.al_as(1);
+set local role authenticated;
+do $$ begin
+  assert (select array_agg(l.action order by l.id) from public.owner_audit_log(p_event_id => current_setting('test.al_gone')::uuid) l) = array['checkin_opened', 'event_deleted'], 'paths: the owner can still read a deleted event''s log';
+end $$;
+reset role;
+
+-- 8. The only automatic update: the creator's account row goes, so created_by empties.
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-00000000ac04', 'logcreator@umich.edu', '{"full_name":"Cory Creator"}');
+do $$ declare e uuid; begin
+  insert into public.events (title, starts_at, ends_at, created_by) values ('Orphan', now(), now() + interval '1 hour', '00000000-0000-0000-0000-00000000ac04') returning id into e;
+  perform pg_temp.k_new();
+  delete from auth.users where id = '00000000-0000-0000-0000-00000000ac04';
+  assert (select created_by is null from public.events where id = e) and pg_temp.k_new() = '{}', 'paths: that works, and isn''t an edit';
+end $$;
+
+-- 9. Someone who isn't an officer changes nothing, so nothing is logged.
+select pg_temp.al_as(3);
+set local role authenticated;
+do $$ declare n int; begin
+  update public.events set title = 'Hacked' where id = pg_temp.al_e();
+  get diagnostics n = row_count;
+  assert n = 0, 'paths: members can''t edit events';
+  delete from public.events where id = pg_temp.al_e();
+  get diagnostics n = row_count;
+  assert n = 0 and pg_temp.k_new() = '{}', 'paths: or delete them';
 end $$;
 reset role;
 

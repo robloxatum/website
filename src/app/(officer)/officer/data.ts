@@ -1,5 +1,5 @@
 import "server-only";
-import type { AuditAction } from "@/lib/activity";
+import type { AuditAction, EventChange } from "@/lib/activity";
 import { sortServers, type GameServer } from "@/lib/game-links";
 import { PANEL_READS, type Panel, type PanelData } from "@/lib/panel-reads";
 import { parsePresence } from "@/lib/presence";
@@ -70,16 +70,30 @@ export type AuditRow = {
   /** The role before and after, when one was changed. */
   role_from: Role | null;
   role_to: Role | null;
+  /** What an edit changed. */
+  changes: EventChange[] | null;
+  /** The announcement's text. */
+  message: string | null;
 };
 
 export const AUDIT_PAGE = 100;
 
-/** One event's log, or everything (null), newest first; only some `actions` if given. Owner only (owner_audit_log() refuses anyone else). */
-export async function getAuditLog(eventId: string | null, before: number | null = null, actions: AuditAction[] | null = null): Promise<AuditRow[]> {
+/** The log, newest first: everything, or one event's, one person's (who did it) or some `actions`. Owner only (owner_audit_log() refuses anyone else). */
+export async function getAuditLog({ eventId = null, actorId = null, before = null, actions = null }: { eventId?: string | null; actorId?: string | null; before?: number | null; actions?: AuditAction[] | null } = {}): Promise<AuditRow[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("owner_audit_log", { p_event_id: eventId, p_before: before, p_limit: AUDIT_PAGE, ...(actions && { p_actions: actions }) });
+  const { data, error } = await supabase.rpc("owner_audit_log", { p_event_id: eventId, p_before: before, p_limit: AUDIT_PAGE, p_actions: actions, p_actor: actorId });
   if (error) console.error("Failed to load the activity log", error.message);
   return (data ?? []) as AuditRow[];
+}
+
+export type AuditFilters = { people: { id: string; name: string }[]; events: { id: string; title: string; starts_at: string | null }[] };
+
+/** Everyone and every event on the log, to filter by. Owner only. */
+export async function getAuditFilters(): Promise<AuditFilters> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("owner_audit_filters");
+  if (error) console.error("Failed to load the activity log's filters", error.message);
+  return (data as AuditFilters | null) ?? { people: [], events: [] };
 }
 
 /** Records an export before it's sent. False: it wasn't recorded, so don't send it. */
