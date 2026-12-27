@@ -174,6 +174,9 @@ describe("helpers", () => {
 
   it("recognizes community sites for icons and wording", () => {
     assert.equal(linkPlatform("https://www.instagram.com/x"), "instagram");
+    assert.equal(linkPlatform("https://www.tiktok.com/@robloxatum"), "tiktok");
+    assert.equal(linkPlatform("https://vm.tiktok.com/x"), "tiktok");
+    assert.equal(linkPlatform("https://nottiktok.com"), null);
     assert.equal(linkPlatform("https://discord.gg/x"), "discord");
     assert.equal(linkPlatform("https://discord.com/invite/x"), "discord");
     assert.equal(linkPlatform("https://maizepages.umich.edu/organization/x"), "maizepages");

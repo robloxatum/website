@@ -10,7 +10,7 @@ import { getCommunityLinks, getJoinContent } from "@/lib/site-content-data";
 
 export const metadata: Metadata = pageMetadata({
   title: "Links",
-  description: "Instagram, GroupMe, Discord, our Roblox group and more: everywhere Roblox at UM hangs out.",
+  description: "Instagram, TikTok, GroupMe, Discord, our Roblox group and more: everywhere Roblox at UM hangs out.",
   path: "/links",
 });
 
