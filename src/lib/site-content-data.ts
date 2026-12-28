@@ -2,7 +2,7 @@ import "server-only";
 import { cacheTag } from "next/cache";
 import { rows } from "./last-good";
 import { publicRead } from "./public-read";
-import type { CommunityLink, FaqItem, FeaturedPanelContent, Milestone, WhatWeDoItem } from "./site-content";
+import type { CommunityLink, FaqItem, FeaturedPanelContent, InvolvedRole, Milestone, WhatWeDoItem } from "./site-content";
 import { createPublicClient } from "./supabase/public";
 
 /**
@@ -63,6 +63,26 @@ export async function getAboutContent(): Promise<{ story: string | null; timelin
         supabase.from("about_timeline").select("date_label, title, body").order("position"),
       ]);
       return { story: rows<{ body: string } | null>(story)?.body ?? null, timeline: rows<Milestone[]>(timeline) };
+    },
+  );
+}
+
+export type PublicRole = InvolvedRole & { id: string };
+
+/** The Get involved page: the committees and roles, and whether members can answer. An empty list counts as closed. */
+export async function getInvolved(): Promise<{ open: boolean; roles: PublicRole[] }> {
+  "use cache";
+  cacheTag(SITE_CONTENT_TAG);
+  return publicRead(
+    "Get involved",
+    async () => {
+      const supabase = createPublicClient();
+      const [form, roles] = await Promise.all([
+        supabase.from("involved_form").select("is_open").maybeSingle(),
+        supabase.from("involved_roles").select("id, name, blurb").eq("removed", false).order("position"),
+      ]);
+      const list = rows<PublicRole[]>(roles);
+      return { open: rows<{ is_open: boolean } | null>(form)?.is_open === true && list.length > 0, roles: list };
     },
   );
 }

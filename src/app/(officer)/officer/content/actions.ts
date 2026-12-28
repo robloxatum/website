@@ -9,11 +9,13 @@ import {
   type CommunityLink,
   type FaqItem,
   type FeaturedPanelContent,
+  type InvolvedRole,
   type LastEdit,
   type WhatWeDoItem,
   normalizeAbout,
   normalizeFaq,
   normalizeFeatured,
+  normalizeInvolved,
   normalizeLinks,
   normalizeWhatWeDo,
 } from "@/lib/site-content";
@@ -39,6 +41,7 @@ export type LinksState = SaveState<CommunityLink[]>;
 export type JoinState = SaveState<{ faq: FaqItem[]; whatWeDo: WhatWeDoItem[] }>;
 export type FeaturedState = SaveState<FeaturedPanelContent>;
 export type AboutState = SaveState<AboutContent>;
+export type InvolvedState = SaveState<InvolvedRole[]>;
 
 async function requireOfficer() {
   const profile = await getProfile();
@@ -145,4 +148,18 @@ export async function saveAbout(prev: AboutState, formData: FormData): Promise<A
   if (error) return { ...prev, error: saveError(error) };
   refreshPublicPages(SITE_CONTENT_TAG);
   return { version: (prev.version ?? 0) + 1, content: about.ok, lastEdit: { at: data as string, by: officerName(officer) } };
+}
+
+/** The committees and roles on /get-involved. Reads them back, so new ones come with their ids. */
+export async function saveInvolved(prev: InvolvedState, formData: FormData): Promise<InvolvedState> {
+  const officer = await requireOfficer();
+  const roles = normalizeInvolved(parseJson(formData, "roles"));
+  if ("error" in roles) return { ...prev, error: roles.error };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("save_involved_roles", { p_expected: expected(formData), p_roles: roles.ok });
+  if (error) return { ...prev, error: saveError(error) };
+  refreshPublicPages(SITE_CONTENT_TAG);
+  const { data: saved, error: readError } = await supabase.from("involved_roles").select("id, name, blurb").eq("removed", false).order("position");
+  if (readError) return { ...prev, error: "Saved, but couldn't load the list again. Reload the page before changing more." };
+  return { version: (prev.version ?? 0) + 1, content: saved as InvolvedRole[], lastEdit: { at: data as string, by: officerName(officer) } };
 }

@@ -20,6 +20,9 @@ export const LIMITS = {
   dateLabel: 24,
   milestoneTitle: 80,
   milestoneBody: 240,
+  roles: 20,
+  roleName: 60,
+  roleBlurb: 200,
 } as const;
 
 export type CommunityLink = { label: string; url: string; blurb: string; visible: boolean };
@@ -36,7 +39,9 @@ export type FeaturedPanelContent = {
 export type Milestone = { date_label: string; title: string; body: string };
 /** The editable part of /about (the founders live in code: src/content/founders.ts). */
 export type AboutContent = { story: string; timeline: Milestone[] };
-export type ContentSection = "links" | "join" | "featured" | "about";
+/** A committee or role on /get-involved. No id until it's saved. */
+export type InvolvedRole = { id: string | null; name: string; blurb: string };
+export type ContentSection = "links" | "join" | "featured" | "about" | "involved";
 /** Who saved a section last (officers only). `at` is passed back on save to catch overlapping edits. */
 export type LastEdit = { at: string; by: string | null } | null;
 
@@ -218,6 +223,27 @@ export function normalizeAbout(raw: unknown): Result<AboutContent> {
   }
 
   return { ok: { story: story.ok, timeline } };
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** The committees and roles on /get-involved, in order. */
+export function normalizeInvolved(raw: unknown): Result<InvolvedRole[]> {
+  const items = asArray(raw);
+  if (!items) return { error: "Couldn't read the list. Reload and try again." };
+  if (items.length > LIMITS.roles) return { error: `Up to ${LIMITS.roles} committees and roles.` };
+  const roles: InvolvedRole[] = [];
+  for (const [i, item] of items.entries()) {
+    const n = `Committee or role ${i + 1}`;
+    const name = text(field(item, "name"), `${n} name`, LIMITS.roleName);
+    if ("error" in name) return name;
+    if (roles.some((r) => r.name.toLowerCase() === name.ok.toLowerCase())) return { error: `“${name.ok}” is on the list twice.` };
+    const blurb = text(field(item, "blurb"), `${n} (${name.ok}) description`, LIMITS.roleBlurb, false);
+    if ("error" in blurb) return blurb;
+    const id = field(item, "id");
+    roles.push({ id: typeof id === "string" && UUID.test(id) ? id : null, name: name.ok, blurb: blurb.ok });
+  }
+  return { ok: roles };
 }
 
 /** Initials for an avatar fallback: "Ada Lovelace" → "AL", "builderman" → "B". */

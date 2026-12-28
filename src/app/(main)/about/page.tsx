@@ -1,4 +1,4 @@
-import { ArrowRight, Users } from "lucide-react";
+import { ArrowRight, HandHeart, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -8,7 +8,7 @@ import { SectionLabel, Skeleton } from "@/components/ui/Primitives";
 import { button, card, container } from "@/components/ui/styles";
 import { pageMetadata } from "@/lib/metadata";
 import { fullAvatarsFor } from "@/lib/roblox";
-import { getAboutContent } from "@/lib/site-content-data";
+import { getAboutContent, getInvolved } from "@/lib/site-content-data";
 import { type Founder, FOUNDERS, isLinkedInProfileUrl } from "@/content/founders";
 import { TEAM } from "@/content/team";
 
@@ -31,7 +31,7 @@ export default function AboutPage() {
 }
 
 async function AboutContent() {
-  const { story, timeline } = await getAboutContent();
+  const [{ story, timeline }, involved] = await Promise.all([getAboutContent(), getInvolved()]);
   return (
     <>
       {story && (
@@ -83,10 +83,18 @@ async function AboutContent() {
 
       <div className="mt-14 flex flex-col items-center gap-3 text-center">
         <p className="text-fg-2">Want to be part of the next chapter?</p>
-        <Link href="/join" className={button()}>
-          Join
-          <ArrowRight aria-hidden="true" />
-        </Link>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Link href="/join" className={button()}>
+            Join
+            <ArrowRight aria-hidden="true" />
+          </Link>
+          {involved.open && (
+            <Link href="/get-involved" className={button({ variant: "secondary" })}>
+              <HandHeart aria-hidden="true" />
+              Help run the club
+            </Link>
+          )}
+        </div>
       </div>
     </>
   );

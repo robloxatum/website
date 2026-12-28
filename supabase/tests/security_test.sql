@@ -7343,6 +7343,116 @@ do $$ declare v_code uuid; begin
   assert (select count(*) from public.rsvp_reminders_sent where event_id = '00000000-0000-0000-0000-000000000971') = 1, 'rsvp reminders: one row each';
 end $$;
 
+-------------------------------------------------------------------------------
+-- Get involved: members see and change only their own answer, officers read all.
+--   981, 982 members, 983 an officer, 984 a member with no answer
+-------------------------------------------------------------------------------
+insert into auth.users (id, email)
+select ('00000000-0000-0000-0000-000000000' || n)::uuid, 'join' || n || '@umich.edu' from generate_series(981, 984) n;
+update public.profiles set is_officer = true where uniqname = 'join983';
+create function pg_temp.role_id(p text) returns uuid language sql security definer as $$ select id from public.involved_roles where name = p $$;
+do $$ begin
+  assert (select not is_open from public.involved_form) and not exists (select 1 from public.involved_roles), 'involved: starts closed and empty';
+  assert (select count(*) from cron.job where command like '%involved_answers%interval ''1 year''%') = 1, 'involved: old answers deleted';
+end $$;
+
+-- Signed out: the list and whether it's open, nothing else.
+set local role anon;
+do $$ declare q text; begin
+  perform * from public.involved_roles; perform * from public.involved_form;
+  foreach q in array array['select * from public.involved_answers', 'select * from public.involved_picks', 'update public.involved_form set is_open = true',
+      'select public.save_involved_answer(null, null)', 'select public.save_involved_roles(null, ''[]'')'] loop
+    begin execute q; assert false, 'involved: signed out can ' || q;
+    exception when insufficient_privilege then null; end;
+  end loop;
+end $$;
+set local role authenticated;
+
+-- A member can't change the list, the form or write straight to the tables.
+select pg_temp.act_as(981);
+do $$ declare q text; n int; begin
+  foreach q in array array['select public.save_involved_roles(null, ''[]'')', 'insert into public.involved_roles (position, name) values (0, ''x'')',
+      'update public.involved_roles set name = ''x''', 'delete from public.involved_roles', 'update public.involved_answers set why = ''x''',
+      'insert into public.involved_answers (user_id) values (auth.uid())', 'insert into public.involved_picks values (auth.uid(), gen_random_uuid())'] loop
+    begin execute q; assert false, 'involved: member can ' || q;
+    exception when insufficient_privilege then null; end;
+  end loop;
+  update public.involved_form set is_open = true; get diagnostics n = row_count;
+  assert n = 0, 'involved: a member can''t open the form';
+end $$;
+
+-- An officer fills in the list and opens the form.
+select pg_temp.act_as(983);
+do $$ declare v_at timestamptz; bad text; begin
+  v_at := public.save_involved_roles(null, '[{"name":"Aa","blurb":"First"},{"name":"Bb"},{"name":"Cc"}]');
+  assert v_at is not null, 'involved: saved';
+  begin
+    perform public.save_involved_roles(null, '[]');
+    assert false, 'involved: an older copy overwrote a newer one';
+  exception when serialization_failure then null; end;
+  foreach bad in array array['{}', '[{"name":"Aa"},{"name":"aa"}]', '[{"id":"00000000-0000-0000-0000-000000000001","name":"Zz"}]'] loop
+    begin perform public.save_involved_roles(v_at, bad::jsonb); assert false, 'involved: accepted ' || bad;
+    exception when invalid_parameter_value then null; end;
+  end loop;
+  begin perform public.save_involved_roles(v_at, '[{"name":"<b>x"}]'); assert false, 'involved: tags accepted';
+  exception when check_violation then null; end;
+end $$;
+
+select pg_temp.act_as(981);
+do $$ begin
+  perform public.save_involved_answer(array[pg_temp.role_id('Aa')], 'x');
+  assert false, 'involved: answered while closed';
+exception when raise_exception then assert sqlerrm = 'form_closed', sqlerrm; end $$;
+select pg_temp.act_as(983);
+update public.involved_form set is_open = true;
+update public.involved_form set is_open = true;  -- already open: nothing logged
+
+select pg_temp.act_as(981);
+select public.save_involved_answer(array[pg_temp.role_id('Aa'), pg_temp.role_id('Aa'), pg_temp.role_id('Bb')], E' I like\r\nevents \n');
+do $$ begin
+  assert (select why from public.involved_answers) = E'I like\nevents' and (select count(*) from public.involved_picks) = 2, 'involved: answer saved';
+  begin perform public.save_involved_answer('{}', 'x'); assert false, 'involved: nothing picked';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.save_involved_answer(array[gen_random_uuid()], 'x'); assert false, 'involved: unknown pick';
+  exception when raise_exception then assert sqlerrm = 'roles_changed', sqlerrm; end;
+  begin perform public.save_involved_answer(array[pg_temp.role_id('Aa')], repeat('x', 501)); assert false, 'involved: too long';
+  exception when check_violation then null; end;
+  assert (select count(*) from public.involved_picks) = 2, 'involved: a refused change keeps the old answer';
+end $$;
+select pg_temp.act_as(982);
+select public.save_involved_answer(array[pg_temp.role_id('Bb')], null);
+do $$ begin
+  assert (select count(*) from public.involved_answers) = 1 and (select count(*) from public.involved_picks) = 1, 'involved: only your own';
+end $$;
+delete from public.involved_answers;
+do $$ begin assert not exists (select 1 from public.involved_answers), 'involved: withdrawn'; end $$;
+select pg_temp.act_as(981, 'someone@gmail.com');
+do $$ begin perform public.save_involved_answer(array[pg_temp.role_id('Aa')], 'x'); assert false, 'involved: umich only';
+exception when insufficient_privilege then null; end $$;
+
+-- The officer sees what's left. Renamed: the pick follows. Taken off: hidden if picked, deleted if not.
+select pg_temp.act_as(983);
+do $$ declare v_aa uuid := pg_temp.role_id('Aa'); begin
+  assert (select array_agg(user_id::text) from public.involved_answers) = array['00000000-0000-0000-0000-000000000981'], 'involved: officers read all, withdrawing took only their own';
+  perform public.save_involved_roles((select updated_at from public.site_content_edits where section = 'involved'), jsonb_build_array(jsonb_build_object('id', v_aa, 'name', 'Aaa')));
+  assert (select string_agg(name || removed, ' ' order by name) from public.involved_roles) = 'Aaafalse Bbtrue', 'involved: renamed, hidden, deleted';
+end $$;
+select pg_temp.act_as(984);
+do $$ begin
+  assert (select array_agg(name) from public.involved_roles) = array['Aaa'], 'involved: members see the current list';
+  perform public.save_involved_answer(array[pg_temp.role_id('Bb')], null);
+  assert false, 'involved: picked one taken off';
+exception when raise_exception then assert sqlerrm = 'roles_changed', sqlerrm; end $$;
+reset role;
+select set_config('request.jwt.claims', '', true);
+update public.profiles set deactivated_at = now() where uniqname = 'join981';
+update public.involved_form set is_open = false;
+do $$ begin
+  assert (select array_agg(action || coalesce(right(actor_id::text, 3), '') order by id) from private.audit_log where action like 'involved%')
+    = array['involved_opened983', 'involved_closed'], 'involved: opening and closing is logged, with who';
+end $$;
+do $$ begin assert not exists (select 1 from public.involved_answers) and not exists (select 1 from public.involved_picks), 'involved: deleted with the account'; end $$;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

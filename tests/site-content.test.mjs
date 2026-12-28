@@ -12,6 +12,7 @@ import {
   normalizeFeatured,
   normalizeFeaturedHref,
   normalizeHttpsUrl,
+  normalizeInvolved,
   normalizeLinks,
   normalizeWhatWeDo,
 } from "../src/lib/site-content.ts";
@@ -184,5 +185,24 @@ describe("helpers", () => {
     assert.equal(linkPlatform("https://notinstagram.com"), null);
     assert.equal(linkPlatform("https://example.com"), null);
     assert.equal(linkPlatform("not a url"), null);
+  });
+});
+
+describe("normalizeInvolved: the committees and roles", () => {
+  const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  it("cleans them, keeps ids, and drops a made-up one", () => {
+    assert.deepEqual(ok(normalizeInvolved([{ id, name: " Events  team ", blurb: " Plans\nthings " }, { id: "x", name: "Design" }])), [
+      { id, name: "Events team", blurb: "Plans things" },
+      { id: null, name: "Design", blurb: "" },
+    ]);
+    assert.deepEqual(ok(normalizeInvolved([])), []);
+  });
+  it("refuses doubles, empty names, HTML and too many", () => {
+    assert.match(err(normalizeInvolved([{ name: "Design" }, { name: "design" }])), /twice/);
+    err(normalizeInvolved([{ name: " " }]));
+    err(normalizeInvolved([{ name: "<b>x" }]));
+    err(normalizeInvolved([{ name: "x".repeat(LIMITS.roleName + 1) }]));
+    err(normalizeInvolved(Array.from({ length: LIMITS.roles + 1 }, (_, i) => ({ name: `r${i}` }))));
+    err(normalizeInvolved(null));
   });
 });

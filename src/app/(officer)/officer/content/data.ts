@@ -6,6 +6,7 @@ import type {
   ContentSection,
   FaqItem,
   FeaturedPanelContent,
+  InvolvedRole,
   LastEdit,
   WhatWeDoItem,
 } from "@/lib/site-content";
@@ -17,6 +18,7 @@ export type OfficerContent = {
   whatWeDo: WhatWeDoItem[];
   featured: FeaturedPanelContent;
   about: AboutContent;
+  involved: InvolvedRole[];
   edits: Record<ContentSection, LastEdit>;
 };
 
@@ -33,7 +35,7 @@ type EditRow = {
  */
 export async function getContentForOfficer(): Promise<OfficerContent | null> {
   const supabase = await createClient();
-  const [links, faq, what, featured, edits, story, timeline] = await Promise.all([
+  const [links, faq, what, featured, edits, story, timeline, involved] = await Promise.all([
     supabase.from("community_links").select("label, url, blurb, visible").order("position"),
     supabase.from("join_faq").select("question, answer").order("position"),
     supabase.from("join_what_we_do").select("key, title, body").order("position"),
@@ -41,8 +43,9 @@ export async function getContentForOfficer(): Promise<OfficerContent | null> {
     supabase.from("site_content_edits").select("section, updated_at, profiles(full_name, uniqname, nickname)").returns<EditRow[]>(),
     supabase.from("about_story").select("body").maybeSingle<{ body: string }>(),
     supabase.from("about_timeline").select("date_label, title, body").order("position"),
+    supabase.from("involved_roles").select("id, name, blurb").eq("removed", false).order("position"),
   ]);
-  const failed = [links, faq, what, featured, edits, story, timeline].find((r) => r.error);
+  const failed = [links, faq, what, featured, edits, story, timeline, involved].find((r) => r.error);
   if (failed?.error) {
     console.error("Failed to load site content", failed.error.message);
     return null;
@@ -64,6 +67,7 @@ export async function getContentForOfficer(): Promise<OfficerContent | null> {
       story: story.data.body,
       timeline: (timeline.data ?? []) as AboutContent["timeline"],
     },
-    edits: { links: lastEdit("links"), join: lastEdit("join"), featured: lastEdit("featured"), about: lastEdit("about") },
+    involved: (involved.data ?? []) as InvolvedRole[],
+    edits: { links: lastEdit("links"), join: lastEdit("join"), featured: lastEdit("featured"), about: lastEdit("about"), involved: lastEdit("involved") },
   };
 }
