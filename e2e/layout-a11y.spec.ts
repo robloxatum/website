@@ -56,6 +56,7 @@ const OFFICER = [
   "/officer/members",
   "/officer/announcement",
   "/officer/involved",
+  "/officer/tabling",
   "/officer/content",
   "/officer/analytics",
   "/officer/flyer",

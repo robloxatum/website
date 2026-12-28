@@ -107,6 +107,9 @@ try {
   // The open question, then the live poll, pop up over the page: close them.
   const notNow = phone.getByRole("button", { name: "Not now" });
   await phone.addLocatorHandler(notNow, () => notNow.click(), { noWaitAfter: true });
+  // The demo's raffle winner is random: when it's this member, "You won!" pops up too.
+  const gotIt = phone.getByRole("dialog", { name: "You won!" }).getByRole("button", { name: "Got it" });
+  await phone.addLocatorHandler(gotIt, () => gotIt.click(), { noWaitAfter: true });
   await open("Member", phone);
   const from = frames.length;
   await phone.getByRole("button", { name: "I'm leaving" }).click();

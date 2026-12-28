@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, BarChart3, CalendarDays, Ellipsis, FilePenLine, HandHeart, History, LayoutDashboard, Megaphone, QrCode, Users } from "lucide-react";
+import { ArrowLeft, BarChart3, CalendarDays, Ellipsis, FilePenLine, HandHeart, History, LayoutDashboard, Megaphone, QrCode, Tent, Users } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { withPathnameProps } from "@/components/site/NavLinks";
@@ -11,6 +11,7 @@ const ITEMS = [
   { href: "/officer/members", label: "Members", icon: Users },
   { href: "/officer/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/officer/flyer", label: "Flyer QR", icon: QrCode },
+  { href: "/officer/tabling", label: "Tabling", icon: Tent },
   { href: "/officer/announcement", label: "Announce", icon: Megaphone },
   { href: "/officer/involved", label: "Get involved", icon: HandHeart },
   { href: "/officer/content", label: "Site content", icon: FilePenLine },
@@ -57,7 +58,7 @@ export const OfficerSidebar = withPathnameProps(function OfficerSidebarInner({ p
 });
 
 /** On the phone tab bar, these sit under "More" so the bar keeps 5 roomy tabs. */
-const MORE = new Set<string>(["/officer/flyer", "/officer/announcement", "/officer/involved", "/officer/content", "/officer/activity"]);
+const MORE = new Set<string>(["/officer/flyer", "/officer/tabling", "/officer/announcement", "/officer/involved", "/officer/content", "/officer/activity"]);
 const TABS = ITEMS.filter((i) => !MORE.has(i.href));
 
 const tabClass = (on: boolean) =>

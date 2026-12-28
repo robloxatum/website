@@ -59,7 +59,8 @@ const COVERED = {
   "public.event_projector": ["The raffle screen shows only your first name and last initial"],
   "private.site_errors": ["If a page breaks: the error message and which page it was, not who was using it", "about 30 days after the error last happens", "emailed to the club through Resend"],
   "private.browser_report_counts": ["Short-term security records"], // a keyed hash of the sender's address, for a day at most
-  "private.join_sources": ["How many new members each flyer or post brings in a week: only a count, not who"],
+  "private.join_sources": ["How many new members each flyer or post brings in a week", "only a count, not who"],
+  "private.tabling_sessions": ["each time we have a table on campus: only a count, not who"],
   "private.projector_screens": ["keep a projector screen paired with an event"],
   "public.event_polls": null,
   "public.event_poll_options": null,
