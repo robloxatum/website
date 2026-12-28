@@ -1,4 +1,4 @@
-import { UsersRound } from "lucide-react";
+import { HandHeart, UsersRound } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { FaqList } from "@/components/content/SiteContent";
@@ -6,7 +6,7 @@ import { pageMetadata } from "@/lib/metadata";
 import { CalendarButton, ClubLinkButtons, MailingListButton } from "@/components/ui/ClubLinkButtons";
 import { PageHeader } from "@/components/ui/Primitives";
 import { button, container } from "@/components/ui/styles";
-import { getCommunityLinks, getJoinContent } from "@/lib/site-content-data";
+import { getCommunityLinks, getInvolved, getJoinContent } from "@/lib/site-content-data";
 
 export const metadata: Metadata = pageMetadata({
   title: "Links",
@@ -16,7 +16,7 @@ export const metadata: Metadata = pageMetadata({
 
 // Linked from our Instagram bio: the links come first; the FAQ (officer-edited) is under them.
 export default async function LinksPage() {
-  const [links, { faq }] = await Promise.all([getCommunityLinks(), getJoinContent()]);
+  const [links, { faq }, involved] = await Promise.all([getCommunityLinks(), getJoinContent(), getInvolved()]);
   return (
     <div className={`${container} max-w-xl! pt-10`}>
       <PageHeader label="Find us" title="Links" description="Everywhere Roblox at UM hangs out." />
@@ -31,7 +31,13 @@ export default async function LinksPage() {
           <FaqList items={faq} />
         </section>
       )}
-      <p className="mt-6 text-center">
+      <p className="mt-6 flex flex-wrap justify-center gap-3">
+        {involved.open && (
+          <Link href="/get-involved" className={button({ variant: "secondary" })}>
+            <HandHeart aria-hidden="true" />
+            Help run the club
+          </Link>
+        )}
         <Link href="/about#founders" className={button({ variant: "secondary" })}>
           <UsersRound aria-hidden="true" />
           Meet the founders

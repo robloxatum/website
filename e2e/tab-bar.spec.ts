@@ -20,7 +20,7 @@ test.beforeAll(async () => {
   expect(await checkInAs(member, live.code)).toBe("ok");
 });
 
-const PUBLIC = ["/", "/join", "/events", "EVENT", "/links", "/privacy", "/terms", "/about", "/install", "/login", "/this-page-does-not-exist"];
+const PUBLIC = ["/", "/join", "/events", "EVENT", "/links", "/get-involved", "/privacy", "/terms", "/about", "/install", "/login", "/this-page-does-not-exist"];
 const MEMBER = ["/", "/events", "/checkin", "/play", "/profile", "/links", "/join/done"];
 const OFFICER = [
   "/officer",
@@ -29,6 +29,7 @@ const OFFICER = [
   "/officer/events/EVENT",
   "/officer/members",
   "/officer/announcement",
+  "/officer/involved",
   "/officer/content",
   "/officer/analytics",
   "/officer/flyer",

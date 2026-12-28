@@ -18,7 +18,7 @@ describe("robots.txt", () => {
 
   it("covers every signed-in page folder", () => {
     // Folders under (main) that aren't public must be listed (a new one fails here until it's decided).
-    const PUBLIC = new Set(["about", "events", "install", "join", "links", "privacy", "terms"]);
+    const PUBLIC = new Set(["about", "events", "get-involved", "install", "join", "links", "privacy", "terms"]);
     const folders = readdirSync(new URL("../src/app/(main)", import.meta.url), { withFileTypes: true })
       .filter((d) => d.isDirectory())
       // A test-only page (page.e2e.tsx) isn't in the real site.

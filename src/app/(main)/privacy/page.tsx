@@ -72,6 +72,10 @@ export default function PrivacyPage() {
               Your device&apos;s notification address, if you turn on notifications. If you turn on event reminders, we use
               your RSVPs to choose which ones you get.
             </li>
+            <li>
+              If you fill in the Get involved form: what you picked and why. We delete it when you withdraw it, or a year
+              after you last saved it.
+            </li>
             <li>Short-term security records, like wrong check-in codes, to stop abuse.</li>
             <li>
               If a page breaks: the error message and which page it was, not who was using it. We remove email addresses
@@ -87,7 +91,7 @@ export default function PrivacyPage() {
             </li>
             <li>
               <span className="font-semibold text-fg">Officers:</span> members&apos; names, emails, uniqnames, Roblox
-              usernames, check-ins, RSVPs and raffle winners. They can export these for club records.
+              usernames, check-ins, RSVPs and raffle winners. They can export these for club records. They also see Get involved answers.
             </li>
             <li>
               <span className="font-semibold text-fg">Your teammates:</span> your first name and last initial.

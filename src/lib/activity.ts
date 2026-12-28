@@ -28,6 +28,8 @@ export const ACTION_LABELS = {
   announcement_published: "Announcement published",
   announcement_cleared: "Announcement cleared",
   raffle_deleted: "Raffle wheel deleted",
+  involved_opened: "Get involved form opened",
+  involved_closed: "Get involved form closed",
 } as const;
 export type AuditAction = keyof typeof ACTION_LABELS;
 
@@ -43,6 +45,7 @@ export const ACTIVITY_TYPES: { id: string; label: string; actions: AuditAction[]
   { id: "exports", label: "Exports", actions: ["members_exported", "attendance_exported", "backup_exported"] },
   { id: "raffle", label: "Raffle", actions: ["raffle_win_skipped", "raffle_deleted"] },
   { id: "announcements", label: "Announcements", actions: ["announcement_published", "announcement_cleared"] },
+  { id: "get-involved", label: "Get involved", actions: ["involved_opened", "involved_closed"] },
 ];
 
 /** One thing an edit changed. The description and pictures come without values, and an empty value isn't there. */

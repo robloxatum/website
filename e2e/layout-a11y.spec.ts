@@ -40,7 +40,7 @@ async function check(page: import("@playwright/test").Page, path: string) {
   }
 }
 
-const PUBLIC = ["/", "/join", "/events", "EVENT", "/links", "/privacy", "/terms", "/about", "/login", "/install", "/this-page-does-not-exist"];
+const PUBLIC = ["/", "/join", "/events", "EVENT", "/links", "/get-involved", "/privacy", "/terms", "/about", "/login", "/install", "/this-page-does-not-exist"];
 const MEMBER = ["/", "/events", "EVENT", "/checkin", "/play", "/profile", "/join/done", "/officer"];
 const OFFICER = [
   "/officer",
@@ -55,6 +55,7 @@ const OFFICER = [
   "/officer/events/EVENT?tab=details",
   "/officer/members",
   "/officer/announcement",
+  "/officer/involved",
   "/officer/content",
   "/officer/analytics",
   "/officer/flyer",

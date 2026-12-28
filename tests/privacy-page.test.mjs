@@ -71,6 +71,10 @@ const COVERED = {
   "public.rsvp_reminders_sent": null, // which events, not who
   "private.reminder_settings": null,
   "private.reminder_calls": null,
+  "public.involved_answers": ["If you fill in the Get involved form: what you picked and why", "a year after you last saved it", "They also see Get involved answers"],
+  "public.involved_picks": ["what you picked and why"],
+  "public.involved_roles": null,
+  "public.involved_form": null,
   "public.announcements": null,
   "public.community_links": null,
   "public.featured_panel": null,

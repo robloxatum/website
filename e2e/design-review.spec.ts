@@ -189,10 +189,15 @@ test("button wording: 'Join' everywhere, and the sign-in page's first-time line"
   // Above the hero buttons, in the description's color.
   const line = page.locator("main").getByText("Join with umich to RSVP and check in with one tap.");
   await expect(line).toBeVisible();
-  expect(await top(line)).toBeLessThan(await top(join.first()));
-  expect(await top(join.first()) - (await top(line))).toBeLessThan(100);
   const color = (l: Locator) => l.evaluate((el) => getComputedStyle(el).color);
-  expect(await color(line)).toBe(await color(page.getByText(pitch, { exact: true }).first()));
+  // The intro is swapped for an identical one as the page streams in, so measure again if that happens midway.
+  await expect(async () => {
+    expect(await top(line)).toBeLessThan(await top(join.first()));
+    expect(await top(join.first()) - (await top(line))).toBeLessThan(100);
+    const lineColor = await color(line);
+    expect(lineColor).not.toBe(""); // what an element already swapped out reports
+    expect(lineColor).toBe(await color(page.getByText(pitch, { exact: true }).first()));
+  }).toPass({ timeout: 10_000 });
 
   await page.goto("/about");
   await expect(page.locator("main").getByRole("link", { name: "Join", exact: true })).toHaveAttribute("href", "/join");

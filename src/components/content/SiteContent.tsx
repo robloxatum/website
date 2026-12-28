@@ -132,3 +132,17 @@ export function FeaturedPanel({ featured }: { featured: FeaturedPanelContent }) 
     </section>
   );
 }
+
+/** The committees and roles on /get-involved, to read (signed out, and the editor's preview). */
+export function RoleList({ roles }: { roles: { name: string; blurb: string }[] }) {
+  return (
+    <ul className={`${card} divide-y divide-line/50`}>
+      {roles.map((r) => (
+        <li key={r.name} className="px-4 py-3 break-words">
+          <p className="font-semibold text-fg">{r.name}</p>
+          {r.blurb && <p className="mt-0.5 text-sm text-fg-2">{r.blurb}</p>}
+        </li>
+      ))}
+    </ul>
+  );
+}

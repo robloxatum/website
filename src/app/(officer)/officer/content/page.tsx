@@ -7,6 +7,7 @@ import { getOfficer } from "@/lib/auth";
 import { AboutSection } from "./AboutSection";
 import { getContentForOfficer } from "./data";
 import { FeaturedSection } from "./FeaturedSection";
+import { InvolvedSection } from "./InvolvedSection";
 import { JoinSection } from "./JoinSection";
 import { LinksSection } from "./LinksSection";
 
@@ -18,7 +19,7 @@ export default function ContentPage() {
       <PageHeader
         label="Officer portal"
         title="Site content"
-        description="Community links, the FAQ on Links, the home page Featured panel and the About page. Saving updates the site right away."
+        description="Community links, the FAQ on Links, the home page Featured panel, the About page and the Get involved list. Saving updates the site right away."
       />
       <Suspense fallback={<Skeleton className="h-[40rem]" />}>
         <Content />
@@ -43,6 +44,7 @@ async function Content() {
       <JoinSection content={{ faq: content.faq, whatWeDo: content.whatWeDo }} edit={content.edits.join} />
       <FeaturedSection featured={content.featured} edit={content.edits.featured} />
       <AboutSection content={content.about} edit={content.edits.about} />
+      <InvolvedSection roles={content.involved} edit={content.edits.involved} />
     </div>
   );
 }

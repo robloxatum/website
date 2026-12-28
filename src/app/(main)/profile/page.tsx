@@ -1,5 +1,5 @@
 import type { EventState } from "@/lib/types";
-import { CalendarCheck } from "lucide-react";
+import { CalendarCheck, HandHeart } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -38,7 +38,7 @@ type AttendanceRow = {
 async function ProfileContent() {
   const profile = await requireMember("/profile");
   const supabase = await createClient();
-  const [{ data }, avatar] = await Promise.all([
+  const [{ data }, avatar, involved] = await Promise.all([
     supabase
     .from("attendance")
     .select("checked_in_at, events(id, title, starts_at, category, state)")
@@ -46,6 +46,7 @@ async function ProfileContent() {
     .order("checked_in_at", { ascending: false })
     .returns<AttendanceRow[]>(),
     headshotFor(profile),
+    supabase.from("involved_answers").select("user_id").eq("user_id", profile.id).maybeSingle(),
   ]);
   // Newest event first. By the event's start, not checked_in_at: an entry the
   // owner added by hand later still sits at its event's date.
@@ -121,6 +122,14 @@ async function ProfileContent() {
           </div>
         )}
       </section>
+
+      {/* The way back to their answer, also once the form is closed. */}
+      {involved.data && (
+        <Link href="/get-involved" className={`${card} flex min-h-14 items-center gap-3 px-4 py-3 font-semibold text-fg hover:bg-white/[0.03]`}>
+          <HandHeart aria-hidden="true" className="size-6 shrink-0 text-maize" />
+          Your Get involved answer
+        </Link>
+      )}
 
       {/* Opt-in push notifications (hidden until the server has its keys). */}
       {pushConfigured() && <NotificationSettings vapidPublicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!} />}
