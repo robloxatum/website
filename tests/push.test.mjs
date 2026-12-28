@@ -1,7 +1,7 @@
 // Push notifications: which subscriptions we accept, the texts, and which events get reminders. Run: npm test
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { dueForReminder, gameLinkMessage, isPushEndpoint, parseSubscription, reminderMessage } from "../src/lib/push/subscription.ts";
+import { dueForReminder, gameLinkMessage, isPushEndpoint, parseClaimed, parseSubscription, reminderCode, reminderMessage, rsvpsToRemind } from "../src/lib/push/subscription.ts";
 
 const P256DH = "B" + "A".repeat(86); // 87 chars: 65 bytes, base64url
 const AUTH = "C".repeat(22); // 16 bytes
@@ -99,5 +99,29 @@ describe("dueForReminder", () => {
 
   it("events starting within 24 hours, not yet started or reminded", () => {
     assert.deepEqual(dueForReminder(events, now, new Set(["already"])).map((e) => e.id), ["tonight", "tomorrow-morning"]);
+  });
+});
+
+describe("reminders for people who RSVP'd", () => {
+  const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+  it("the code: a bearer uuid, nothing else", () => {
+    assert.equal(reminderCode(`Bearer ${id}`), id);
+    for (const h of [null, "", id, "Bearer ", "Bearer secret", `Bearer ${id} x`, `Bearer ${id}x`, `Basic ${id}`]) assert.equal(reminderCode(h), null, String(h));
+  });
+
+  it("the database's answer: all of it as expected, or nothing", () => {
+    assert.deepEqual(parseClaimed([]), []);
+    assert.deepEqual(parseClaimed([{ event_id: id, kind: "day" }, { event_id: id, kind: "hour" }]), [{ event_id: id, kind: "day" }, { event_id: id, kind: "hour" }]);
+    for (const r of [null, undefined, true, "ok", {}, { event_id: id, kind: "day" }, [null], [{ event_id: id }], [{ event_id: "1", kind: "day" }], [{ event_id: id, kind: "week" }], [{ event_id: id, kind: "day" }, {}]])
+      assert.equal(parseClaimed(r), null, JSON.stringify(r));
+  });
+
+  it("two at most: someone who had the daily one before they RSVP'd skips the day-before one", () => {
+    const rsvps = [{ user_id: "early", created_at: "2026-11-24T10:00:00+00:00" }, { user_id: "late", created_at: "2026-11-24T14:30:00.5+00:00" }];
+    const daily = "2026-11-24T14:00:03+00:00";
+    assert.deepEqual([...rsvpsToRemind(rsvps, "day", undefined)], ["early", "late"]);
+    assert.deepEqual([...rsvpsToRemind(rsvps, "day", daily)], ["early"]);
+    assert.deepEqual([...rsvpsToRemind(rsvps, "hour", daily)], ["early", "late"]);
   });
 });

@@ -19,7 +19,7 @@ const db = await PGlite.create({ extensions: { pgcrypto } });
 await db.exec(readFileSync(join(root, "supabase/tests/supabase-shim.sql"), "utf8"));
 const migrations = join(root, "supabase/migrations");
 for (const f of readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort()) {
-  await db.exec(readFileSync(join(migrations, f), "utf8"));
+  await db.exec(readFileSync(join(migrations, f), "utf8").replace(/^create extension if not exists pg_(cron|net) .*$/gm, ""));
 }
 
 // Same numbers every run.

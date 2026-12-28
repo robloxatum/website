@@ -24,7 +24,7 @@ type State =
   | { kind: "on"; endpoint: string };
 
 const OPTIONS: { key: keyof Settings; title: string; detail: string }[] = [
-  { key: "eventReminders", title: "Event reminders", detail: "The day of each event: what, when and where." },
+  { key: "eventReminders", title: "Event reminders", detail: "A reminder before each event. If you RSVP, you get one the day before and one an hour before instead." },
   { key: "gameLinks", title: "Game link is live", detail: "At an event you're checked in to: the game link, your team, and roll calls (“Still here?”)." },
 ];
 

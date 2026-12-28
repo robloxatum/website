@@ -40,7 +40,7 @@ const COVERED = {
   "private.poll_counts": ["poll votes. They're anonymous on the site", "For polls we keep only a total for each option"],
   "public.event_team_members": ["Which team you're on at an event", "Your teammates:</span> your first name and last initial"],
   "public.event_presence": ["whether you're marked as still here or as left (only officers see that)"],
-  "public.push_subscriptions": ["Your device's notification address, if you turn on notifications"],
+  "public.push_subscriptions": ["Your device's notification address, if you turn on notifications", "we use your RSVPs to choose which ones you get"],
   "private.checkin_failures": ["Short-term security records, like wrong check-in codes, to stop abuse"],
   "private.roblox_lookups": ["Short-term security records"], // times of Roblox username changes
   "private.rsvp_changes": ["Short-term security records"], // times of RSVP changes
@@ -68,6 +68,9 @@ const COVERED = {
   "public.event_codes": null,
   "private.past_event_codes": null,
   "public.event_reminders_sent": null,
+  "public.rsvp_reminders_sent": null, // which events, not who
+  "private.reminder_settings": null,
+  "private.reminder_calls": null,
   "public.announcements": null,
   "public.community_links": null,
   "public.featured_panel": null,

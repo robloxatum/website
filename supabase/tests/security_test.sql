@@ -7281,6 +7281,68 @@ do $$ declare r jsonb; begin
 end $$;
 reset role;
 
+-------------------------------------------------------------------------------
+-- Reminders for people who RSVP'd: when they're due, sent once, server only.
+-------------------------------------------------------------------------------
+do $$ begin
+  assert not has_table_privilege('authenticated', 'public.rsvp_reminders_sent', 'select, insert, update, delete')
+     and not has_table_privilege('anon', 'public.rsvp_reminders_sent', 'select, insert, update, delete')
+     and not has_table_privilege('service_role', 'private.reminder_settings', 'select, insert, update, delete')
+     and not has_table_privilege('service_role', 'private.reminder_calls', 'select, insert, update, delete')
+     and not has_function_privilege('anon', 'public.claim_rsvp_reminders(uuid)', 'execute')
+     and not has_function_privilege('authenticated', 'public.claim_rsvp_reminders(uuid)', 'execute')
+     and has_function_privilege('service_role', 'public.claim_rsvp_reminders(uuid)', 'execute'), 'rsvp reminders: the server only';
+  assert (select count(*) from cron.job where command like '%rsvp_reminders%' and schedule = '*/5 * * * *') = 1, 'rsvp reminders: scheduled';
+end $$;
+delete from public.event_reminders_sent;
+update public.events set state = 'archived';
+insert into public.events (id, title, starts_at, ends_at)
+select ('00000000-0000-0000-0000-000000000' || n)::uuid, 'Remind ' || n, now() + i::interval, now() + i::interval + interval '2 hours'
+  from (values (971, '24 hours'), (972, '24 hours 1 minute'), (973, '20 hours'), (974, '60 minutes'), (975, '61 minutes'), (976, '15 minutes'), (977, '23 hours')) v (n, i);
+update public.events set state = 'cancelled' where title = 'Remind 977';
+-- The daily reminder went out for this one. People who RSVP'd don't get that, so they still get theirs.
+insert into public.event_reminders_sent (event_id) values ('00000000-0000-0000-0000-000000000974');
+
+create function pg_temp.due() returns text language sql as $$
+  select string_agg(right(event_id::text, 3) || ' ' || kind, ', ' order by event_id, kind) from private.due_rsvp_reminders()
+$$;
+-- Calls the site as the schedule does, and answers as the site does.
+create function pg_temp.run() returns jsonb language plpgsql as $$
+declare v_calls int := (select count(*) from net.calls); v jsonb; begin
+  perform private.call_for_rsvp_reminders();
+  if (select count(*) from net.calls) = v_calls then return '"no call"'; end if;
+  select public.claim_rsvp_reminders(split_part(headers ->> 'Authorization', ' ', 2)::uuid) into v from net.calls order by id desc limit 1;
+  return (select coalesce(jsonb_agg(right(x ->> 'event_id', 3) || ' ' || (x ->> 'kind') order by x ->> 'event_id'), '[]') from jsonb_array_elements(v) x);
+end $$;
+
+do $$ declare v_code uuid; begin
+  assert pg_temp.due() = '971 day, 974 hour', 'rsvp reminders: due ' || pg_temp.due();
+  assert pg_temp.run() = '"no call"', 'rsvp reminders: nobody is called without an address';
+  begin
+    update private.reminder_settings set site_url = 'http://example.com';
+    assert false, 'rsvp reminders: https only';
+  exception when check_violation then null; end;
+  update private.reminder_settings set site_url = 'https://club.example';
+
+  -- A wrong, old or used code gets nothing, and uses up nothing.
+  assert public.claim_rsvp_reminders(gen_random_uuid()) is null and public.claim_rsvp_reminders(null) is null, 'rsvp reminders: wrong code';
+  insert into private.reminder_calls (created_at) values (now() - interval '11 minutes') returning code into v_code;
+  assert public.claim_rsvp_reminders(v_code) is null, 'rsvp reminders: old code';
+  assert pg_temp.due() = '971 day, 974 hour', 'rsvp reminders: still due';
+
+  assert pg_temp.run() = '["971 day", "974 hour"]', 'rsvp reminders: sent';
+  assert (select url from net.calls order by id desc limit 1) = 'https://club.example/api/cron/rsvp-reminders', 'rsvp reminders: the address';
+  assert public.claim_rsvp_reminders((select split_part(headers ->> 'Authorization', ' ', 2)::uuid from net.calls order by id desc limit 1)) is null, 'rsvp reminders: a code works once';
+  assert pg_temp.run() = '"no call"', 'rsvp reminders: once each';
+
+  -- Moved by two hours: not again. Moved to another day: again.
+  update public.events set starts_at = now() + interval '22 hours', ends_at = now() + interval '25 hours' where title = 'Remind 971';
+  assert pg_temp.run() = '"no call"', 'rsvp reminders: moved a little';
+  update public.rsvp_reminders_sent set starts_at = starts_at - interval '3 days' where event_id = '00000000-0000-0000-0000-000000000971';
+  assert pg_temp.run() = '["971 day"]', 'rsvp reminders: moved to another day';
+  assert (select count(*) from public.rsvp_reminders_sent where event_id = '00000000-0000-0000-0000-000000000971') = 1, 'rsvp reminders: one row each';
+end $$;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

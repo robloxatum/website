@@ -41,6 +41,7 @@ Next.js 16 (App Router, Cache Components) + Supabase (Postgres, Google auth, Rea
 - **Picking a team**: a member checked in to a live event can join a team with room, switch or leave on the event page (`public.join_event_team`), unless officers locked the teams. Officers can only pick with "Include officers" on, and are spread out (`private.team_join_blocked`). Members see other teams' names and sizes, never who is on them or their links. Changes count toward the RSVP limit below.
 - **RSVP limit**: RSVPs are written straight from the browser, so a trigger on `event_rsvps` refuses more than 20 changes per member per 10 minutes (`rate_limited`).
 - **Push notifications** are opt-in per device. Devices are saved only through `public.save_push_subscription()`, only for known push services (Apple, Google, Mozilla, Microsoft), and the service worker's re-subscribe endpoint takes same-site JSON only. Notifications never contain the game link.
+- **Reminders for people who RSVP'd** (the day before, an hour before) start in the database: every 5 minutes `pg_cron` runs `private.call_for_rsvp_reminders()`, which calls `/api/cron/rsvp-reminders` with a one-time code only when one is due. It's off while `private.reminder_settings.site_url` is null. Everyone else gets the daily reminder (`vercel.json`).
 
 ## Local development
 

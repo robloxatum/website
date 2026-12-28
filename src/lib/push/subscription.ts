@@ -52,10 +52,10 @@ export function parseSubscription(input: unknown): SavedSubscription | null {
   return { endpoint, p256dh, auth };
 }
 
-/** "Today: Game Night" / "7:00 PM · BBB 1670". `day` is "Today" or "Tomorrow". */
-export function reminderMessage(event: { id: string; title: string; location: string }, day: string, time: string): PushMessage {
+/** "Today: Game Night" / "7:00 PM · BBB 1670". `when` is "Today", "Tomorrow" or "Starting soon". */
+export function reminderMessage(event: { id: string; title: string; location: string }, when: string, time: string): PushMessage {
   return {
-    title: `${day}: ${event.title}`,
+    title: `${when}: ${event.title}`,
     body: [time, event.location.trim()].filter(Boolean).join(" · ") + ". Tap for details.",
     url: `/events/${event.id}`,
     tag: `reminder-${event.id}`,
@@ -111,6 +111,32 @@ export function raffleWinMessage(event: { id: string; title: string }, wheelName
     url: `/events/${event.id}`,
     tag: `raffle-${drawId}`,
   };
+}
+
+export type ClaimedReminder = { event_id: string; kind: "day" | "hour" };
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** The one-time code in "Authorization: Bearer <code>", or null. */
+export function reminderCode(authorization: string | null): string | null {
+  const code = /^Bearer (\S+)$/.exec(authorization ?? "")?.[1];
+  return code && UUID.test(code) ? code : null;
+}
+
+/** What claim_rsvp_reminders() said to send. Null if any of it isn't as expected: then nothing is sent. */
+export function parseClaimed(result: unknown): ClaimedReminder[] | null {
+  if (!Array.isArray(result)) return null;
+  const ok = result.every((r) => r && typeof r === "object" && typeof r.event_id === "string" && UUID.test(r.event_id) && (r.kind === "day" || r.kind === "hour"));
+  return ok ? result.map((r) => ({ event_id: r.event_id, kind: r.kind })) : null;
+}
+
+/**
+ * Who gets a reminder for an event they RSVP'd to. Someone who RSVP'd after the
+ * daily reminder went out already had that one, so they skip the day-before one:
+ * two reminders at most.
+ */
+export function rsvpsToRemind(rsvps: { user_id: string; created_at: string }[], kind: ClaimedReminder["kind"], dailySentAt: string | undefined): Set<string> {
+  const hadDaily = (r: { created_at: string }) => kind === "day" && dailySentAt !== undefined && new Date(r.created_at) > new Date(dailySentAt);
+  return new Set(rsvps.filter((r) => !hadDaily(r)).map((r) => r.user_id));
 }
 
 /**

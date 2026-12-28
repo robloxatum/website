@@ -1,6 +1,7 @@
 // Test data, written straight to the LOCAL test database with the service-role
 // key (seeding only: the app under test never sees this key).
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { isLocalUrl } from "../../src/lib/e2e";
 
@@ -122,4 +123,9 @@ export async function attendanceCount(eventId: string): Promise<number> {
 
 export async function profile(id: string) {
   return must(await admin.from("profiles").select("*").eq("id", id).single(), "profile") as Record<string, unknown>;
+}
+
+/** SQL in the local database's container, for the tables the API can't reach. */
+export function localSql(sql: string): string {
+  return execFileSync("docker", ["exec", "supabase_db_website", "psql", "-U", "postgres", "-qtAc", sql], { encoding: "utf8" }).trim();
 }

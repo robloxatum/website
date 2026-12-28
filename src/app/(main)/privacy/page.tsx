@@ -68,7 +68,10 @@ export default function PrivacyPage() {
               a flyer&apos;s label in it, your browser remembers the label until you close the tab, and it&apos;s counted when you finish
               signing up.
             </li>
-            <li>Your device&apos;s notification address, if you turn on notifications.</li>
+            <li>
+              Your device&apos;s notification address, if you turn on notifications. If you turn on event reminders, we use
+              your RSVPs to choose which ones you get.
+            </li>
             <li>Short-term security records, like wrong check-in codes, to stop abuse.</li>
             <li>
               If a page breaks: the error message and which page it was, not who was using it. We remove email addresses
