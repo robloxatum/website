@@ -3,9 +3,10 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { supabaseUrl } from "./env";
 
 /**
- * Supabase with the SECRET key: bypasses RLS. Two uses only: push notifications
- * (lib/push/send.ts: other members' devices, and the reminder log) and saving a
- * looked-up Roblox user ID (lib/verified-roblox.ts). Nothing else may import
+ * Supabase with the SECRET key: bypasses RLS. Three uses only: push notifications
+ * (lib/push/send.ts: other members' devices, and the reminder log), saving a
+ * looked-up Roblox user ID (lib/verified-roblox.ts) and noting errors
+ * (lib/error-alerts/alert.ts). Nothing else may import
  * this (eslint enforces it).
  * Null when SUPABASE_SECRET_KEY isn't set (push is then off).
  */

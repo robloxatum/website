@@ -83,9 +83,9 @@ const htmlLimitedBots = new RegExp(
 );
 
 const nextConfig: NextConfig = {
-  // E2E builds also compile *.e2e.ts route files (the test sign-in) and go to
+  // E2E builds also compile *.e2e.ts(x) route files (the test sign-in and a page that crashes) and go to
   // their own folder, so they never mix with a normal build.
-  ...(e2e ? { pageExtensions: ["e2e.ts", "tsx", "ts", "jsx", "js"], distDir: ".next-e2e" } : {}),
+  ...(e2e ? { pageExtensions: ["e2e.tsx", "e2e.ts", "tsx", "ts", "jsx", "js"], distDir: ".next-e2e" } : {}),
   // The demo also compiles *.demo.ts(x): the fake accounts' sign-in page.
   ...(demo ? { pageExtensions: ["demo.tsx", "demo.ts", "tsx", "ts", "jsx", "js"], distDir: ".next-demo", devIndicators: false } : {}),
   // The demo's database, on the site's own address (websockets too).
