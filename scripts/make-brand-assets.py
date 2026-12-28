@@ -3,8 +3,8 @@
     python3 -I scripts/make-brand-assets.py public/brand src/assets/brand src/app
 
 Reads the originals in public/brand/ (git-ignored: kept locally, not deployed)
-and writes trimmed wordmarks/icon to src/assets/brand/ plus favicon.ico,
-icon.png, opengraph-image.png and twitter-image.png to src/app/.
+and writes trimmed wordmarks/icon to src/assets/brand/ plus favicon.ico and
+icon.png to src/app/. (The link preview is scripts/make-home-card.mjs.)
 The home-screen app icons (apple-icon.png, public/icons/) come from
 scripts/make-app-icons.py.
 Requires Pillow.
@@ -13,7 +13,6 @@ import sys, os
 from PIL import Image
 
 brand, assets, app = sys.argv[1], sys.argv[2], sys.argv[3]
-NAVY = (8, 31, 64, 255)
 os.makedirs(assets, exist_ok=True)
 
 def load(name):
@@ -56,13 +55,3 @@ save_png(square(icon, 512), os.path.join(app, "icon.png"))
 fav = square(icon, 64)
 fav.save(os.path.join(app, "favicon.ico"), sizes=[(16, 16), (32, 32), (48, 48)])
 print("favicon.ico", os.path.getsize(os.path.join(app, "favicon.ico")) // 1024, "KB")
-
-# Social preview 1200x630 from the solid-navy tagline original.
-src = Image.open(os.path.join(brand, "RobloxAtUM_tagline.png")).convert("RGBA")
-art = src.crop((150, 100, 1450, 370))  # logo + tagline with even margins
-target_w = 1040
-art = art.resize((target_w, round(target_w * art.height / art.width)), Image.Resampling.LANCZOS)
-og = Image.new("RGBA", (1200, 630), NAVY)
-og.alpha_composite(art, ((1200 - art.width) // 2, (630 - art.height) // 2))
-for name in ("opengraph-image.png", "twitter-image.png"):
-    save_png(og, os.path.join(app, name))
