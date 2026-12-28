@@ -146,4 +146,6 @@ or three little sparkles. Simple shapes, no text, since it's shown small.
 |---|---|---|
 | `public/art/mascot.png` | 268 × 504, transparent | Club mascot on a maize glow in the home join banner. Never shown larger than natural size. The Block M exception above applies to this file only. |
 | `public/brand/*` | various | Logos, wordmarks and tagline lockups (header, footer, sign-in, present page, QR center). |
-| `src/app/opengraph-image.png`, `src/app/(main)/join/opengraph-image.png` | 1200 × 630 | Link previews for `/` and `/join` (built from the tagline logo by `scripts/make-brand-assets.py` and `scripts/make-join-og.py`). |
+| `src/app/opengraph-image.jpg` | 1200 × 630 | Link preview for `/` and pages without their own (drawn by `scripts/make-home-card.mjs`). Events draw theirs when asked, from the title, date, place and cover (`src/lib/share-card.ts`). |
+| `src/app/(main)/join/opengraph-image.png` | 1200 × 630 | Link preview for `/join` (`scripts/make-join-og.py`). |
+| `src/assets/fonts/*` | – | Montserrat ExtraBold and Inter SemiBold (Latin letters only; Inter without its pair spacing, which `next/og` draws but doesn't measure) for those pictures, under the SIL Open Font License beside them. |

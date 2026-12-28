@@ -17,7 +17,7 @@ const description =
   "A student-led community for Roblox creators, players, and developers at U-M. Build · Create · Connect.";
 
 export const metadata: Metadata = {
-  // Absolute URLs for the social preview images (opengraph-image.png).
+  // Absolute URLs for the social preview images (opengraph-image.jpg).
   metadataBase: new URL(siteUrl()),
   title: { default: SITE_NAME, template: `%s · ${SITE_NAME}` },
   description,

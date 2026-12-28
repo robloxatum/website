@@ -100,6 +100,16 @@ test.describe("officer", () => {
   }
 });
 
+test("a title that is one very long word doesn't stretch the event lists", async ({ page }) => {
+  await createEvent({ title: "W".repeat(120), startMin: 60 * 24 * 20, endMin: 60 * 24 * 20 + 60 });
+  await signIn(page, SEEDED.officer, "/officer/events");
+  for (const p of ["/officer/events", "/officer", "/events"]) {
+    await page.goto(p);
+    await page.waitForLoadState("networkidle");
+    await expectLayoutOk(page, `${p} with a very long word`);
+  }
+});
+
 test("phones: attendance fits as a list, and the keyboard can scroll the RSVP table", async ({ page }) => {
   const event = await createEvent({ title: "Late Night" });
   const wide = await createUser({ fullName: "Maximiliana Featherstonehaugh", nickname: "Maximiliana" });

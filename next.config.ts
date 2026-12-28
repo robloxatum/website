@@ -91,6 +91,8 @@ const nextConfig: NextConfig = {
   // The demo's database, on the site's own address (websockets too).
   ...(demoDatabase ? { rewrites: async () => ({ beforeFiles: [{ source: "/supabase/:path*", destination: `${demoDatabase}/:path*` }], afterFiles: [], fallback: [] }) } : {}),
   htmlLimitedBots,
+  // Read from disk to draw an event's link preview (events/[id]/card.jpg).
+  outputFileTracingIncludes: { "/events/[id]/card.jpg": ["./public/art/covers/*", "./src/assets/fonts/*.ttf", "./src/assets/brand/wordmark-white.png"] },
   // AUTH_COOKIE_SECURE: auth cookies are Secure in production builds only (see cookie-options.ts).
   env: { DEFAULT_COVERS: JSON.stringify(defaultCovers), AUTH_COOKIE_SECURE: secureAuthCookies(process.env.VERCEL_ENV) ? "1" : "" },
   cacheComponents: true,

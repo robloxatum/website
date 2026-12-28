@@ -20,7 +20,8 @@ import { eventStatus, getEventLists, getPublicEvent } from "@/lib/events";
 import { flyerOf, flyerUrl } from "@/lib/flyers";
 import { getMemberNav } from "@/lib/member-nav";
 import type { PublicEvent } from "@/lib/types";
-import { coverPreviewImage, pageMetadata } from "@/lib/metadata";
+import { eventShareCard } from "@/lib/event-share-card";
+import { pageMetadata } from "@/lib/metadata";
 import { resolveLocation } from "@/lib/locations";
 import { formatDate, formatLongDate, formatTimeRange, formatTimeRangeShort } from "@/lib/time";
 
@@ -28,16 +29,12 @@ import { formatDate, formatLongDate, formatTimeRange, formatTimeRangeShort } fro
 export async function generateMetadata({ params }: PageProps<"/events/[id]">): Promise<Metadata> {
   const event = await getPublicEvent((await params).id);
   if (!event) return { title: "Event not found" };
-  // Same cover as the event's card and page (cached lists).
-  const lists = await getEventLists();
-  const listed = [...lists.upcoming, ...lists.cancelled, ...lists.past].find((e) => e.id === event.id);
-  const cover = listed ? listed.cover : coverFor(event);
   const when = `${event.state === "cancelled" ? "Cancelled · " : ""}${formatLongDate(event.starts_at)} · ${formatTimeRange(event.starts_at, event.ends_at)}`;
   return pageMetadata({
     title: event.title,
     description: `${when} · ${event.location || "Location TBA"}`,
     path: `/events/${event.id}`,
-    image: coverPreviewImage(cover, event.title),
+    image: (await eventShareCard(event)).image,
   });
 }
 
