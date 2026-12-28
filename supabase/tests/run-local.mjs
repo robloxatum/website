@@ -14,7 +14,7 @@ await db.exec(readFileSync(join(here, "supabase-shim.sql"), "utf8"));
 
 for (const file of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
   try {
-    await db.exec(readFileSync(join(migrationsDir, file), "utf8"));
+    await db.exec(readFileSync(join(migrationsDir, file), "utf8").replace(/^create extension if not exists pg_(cron|net) .*$/gm, ""));
   } catch (err) {
     console.error(`❌ Migration ${file} failed: ${err.message}${err.where ? `\n   at ${err.where}` : ""}`);
     process.exit(1);

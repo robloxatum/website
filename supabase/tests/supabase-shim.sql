@@ -132,3 +132,15 @@ create trigger protect_objects_delete before delete on storage.objects
 -- The CLI's record of which migrations ran.
 create schema supabase_migrations;
 create table supabase_migrations.schema_migrations (version text primary key, statements text[], name text);
+
+-- Stand-ins for pg_cron and pg_net: what was scheduled, and which calls were made.
+create schema cron;
+create table cron.job (jobname text primary key, schedule text, command text);
+create table cron.job_run_details (end_time timestamptz);
+create function cron.schedule(job_name text, schedule text, command text) returns bigint language sql as $$
+  insert into cron.job values ($1, $2, $3) on conflict (jobname) do update set schedule = $2, command = $3; select 1::bigint
+$$;
+create schema net;
+create table net.calls (id bigserial, url text, body jsonb, headers jsonb);
+create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}', headers jsonb default '{}', timeout_milliseconds int default 5000)
+returns bigint language sql as $$ insert into net.calls (url, body, headers) values ($1, $2, $4) returning id $$;

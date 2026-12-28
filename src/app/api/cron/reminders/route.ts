@@ -4,7 +4,7 @@ import { sendDueReminders } from "@/lib/push/send";
 /**
  * Daily event reminders (Vercel cron, see vercel.json): a push notification
  * for each event starting in the next 24 hours, to members who turned
- * reminders on. Each event is reminded once, so a retry sends nothing twice.
+ * reminders on and haven't RSVP'd (/api/cron/rsvp-reminders is for them). Each event is reminded once, so a retry sends nothing twice.
  */
 export async function GET(request: Request) {
   const noStore = { "Cache-Control": "no-store" };

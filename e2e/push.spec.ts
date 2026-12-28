@@ -3,9 +3,11 @@
 //     the daily event reminders (once per event), expired devices cleaned up,
 //     and who may save a device. A local mock push service (e2e/mock-push.mjs)
 //     stands in for Apple/Google/Mozilla: the test decrypts what it receives like a phone would.
+import { mkdirSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { admin, checkInAs, clientAs, createEvent, createUser, SEEDED, updateEvent, userByUniqname } from "./support/db";
-import { expect, signIn, test } from "./support/fixtures";
+import { admin, checkInAs, clientAs, createEvent, createUser, localSql, rsvpAs, SEEDED, updateEvent, userByUniqname } from "./support/db";
+import { expect, expectAccessible, expectLayoutOk, signIn, test } from "./support/fixtures";
 import { device, open, PUSH_BASE, register, to, type Device } from "./support/push";
 
 test.afterAll(async () => {
@@ -111,6 +113,61 @@ test("event reminders: the daily cron reminds those who want it, once per event"
   expect((await titles()).filter((t) => t.endsWith("Reminder Soon Night"))).toHaveLength(1);
 });
 
+test("RSVP'd: the day before and an hour before, instead of the daily one", async ({ request }) => {
+  const tag = randomUUID().slice(0, 6);
+  const [tomorrow, soon, cancelled] = await Promise.all([
+    createEvent({ title: `Tomorrow ${tag}`, startMin: 23 * 60, endMin: 25 * 60 }),
+    createEvent({ title: `Soon ${tag}`, startMin: 40, endMin: 100 }),
+    createEvent({ title: `Cancelled ${tag}`, startMin: 40, endMin: 100 }),
+  ]);
+  const [going, notGoing, optedOut, late] = await Promise.all([createUser(), createUser(), createUser(), createUser()]);
+  const d = { going: device(), notGoing: device(), optedOut: device(), late: device() };
+  await Promise.all([register(going, d.going), register(notGoing, d.notGoing), register(optedOut, d.optedOut, { event_reminders: false }), register(late, d.late)]);
+  for (const e of [tomorrow, soon, cancelled]) await Promise.all([rsvpAs(going, e.id), rsvpAs(optedOut, e.id)]);
+  await updateEvent(cancelled.id, { state: "cancelled" });
+  const got = async (who: Device) => (await to(who)).map((r) => ({ ...open(who, r), urgency: r.headers["urgency"], ttl: Number(r.headers["ttl"]) })).filter((m) => m.title.endsWith(tag));
+  const titles = async (who: Device) => (await got(who)).map((m) => m.title).sort();
+
+  // The daily one: only the people who haven't RSVP'd.
+  expect((await request.get("/api/cron/reminders", { headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` } })).status()).toBe(200);
+  expect(await titles(d.notGoing)).toEqual([expect.stringMatching(/^(Today|Tomorrow): Soon/), expect.stringMatching(/^(Today|Tomorrow): Tomorrow/)]);
+  expect(await titles(d.late)).toHaveLength(2);
+  expect(await titles(d.going)).toEqual([]);
+  // This one RSVPs after getting it: no day-before one on top.
+  await Promise.all([rsvpAs(late, tomorrow.id), rsvpAs(late, soon.id)]);
+
+  // Without a code the database accepts, nothing is claimed or sent.
+  const call = (authorization?: string) => request.post("/api/cron/rsvp-reminders", { headers: authorization ? { Authorization: authorization } : {} });
+  const old = localSql("insert into private.reminder_calls (created_at) values (now() - interval '11 minutes') returning code");
+  for (const bad of [undefined, "Bearer wrong", `Bearer ${process.env.CRON_SECRET}`, `Bearer ${randomUUID()}`, `Bearer ${old}`]) {
+    const r = await call(bad);
+    expect(r.status(), String(bad)).toBe(401);
+    expect(await r.json()).toEqual({ ok: false });
+  }
+  expect((await request.get("/api/cron/rsvp-reminders")).status()).toBe(405);
+  expect((await admin.from("rsvp_reminders_sent").select("kind").in("event_id", [tomorrow.id, soon.id])).data).toEqual([]);
+  expect(await titles(d.going)).toEqual([]);
+
+  // As the database calls it.
+  const newCode = () => localSql("insert into private.reminder_calls default values returning code");
+  const code = newCode();
+  const first = await call(`Bearer ${code}`);
+  expect(first.status()).toBe(200);
+  expect(await first.json()).toMatchObject({ ok: true });
+  expect(await titles(d.going)).toEqual([`Starting soon: Soon ${tag}`, expect.stringMatching(/^(Today|Tomorrow): Tomorrow/)]);
+  const hour = (await got(d.going)).find((m) => m.title.startsWith("Starting soon"))!;
+  expect(hour).toMatchObject({ url: `/events/${soon.id}`, tag: `reminder-${soon.id}`, urgency: "high", body: expect.stringMatching(/^\d{1,2}:\d{2} [AP]M · BBB 1670\. Tap for details\.$/) });
+  expect(hour.ttl).toBeLessThanOrEqual(40 * 60); // never delivered once it has started
+  expect(await titles(d.late)).toHaveLength(3); // the two daily ones, and "starting soon"
+  expect(await titles(d.notGoing)).toHaveLength(2);
+  expect(await titles(d.optedOut)).toEqual([]);
+
+  // The same code again: refused. A new one: nothing left to send.
+  expect((await call(`Bearer ${code}`)).status()).toBe(401);
+  expect((await call(`Bearer ${newCode()}`)).status()).toBe(200);
+  expect(await titles(d.going)).toHaveLength(2);
+});
+
 /**
  * Stands in for the browser's push service: subscribe() gives a device on the
  * mock, and notifications are allowed (headless Chromium can't show them).
@@ -150,7 +207,7 @@ async function fakePushManager(page: Page, d: Device) {
 const rowFor = async (d: Device) =>
   (await admin.from("push_subscriptions").select("user_id, event_reminders, game_links").eq("endpoint", d.endpoint).maybeSingle()).data;
 
-test("profile: turn notifications on for this device, choose what, turn off; signing out turns them off", async ({ page }) => {
+test("profile: turn notifications on for this device, choose what, turn off; signing out turns them off", async ({ page }, testInfo) => {
   const member = await createUser();
   const d = device();
   await fakePushManager(page, d);
@@ -171,6 +228,21 @@ test("profile: turn notifications on for this device, choose what, turn off; sig
   await page.reload();
   await expect(section.getByRole("switch", { name: /Game link is live/ })).toBeChecked();
   await expect(section.getByRole("switch", { name: /Event reminders/ })).toBeChecked();
+
+  await expect(section.getByText("If you RSVP, you get one the day before and one an hour before instead.")).toBeVisible();
+  await expectAccessible(page);
+  await expectLayoutOk(page);
+  if (process.env.SHOTS) {
+    const dir = "design/exports/smart-reminders";
+    mkdirSync(dir, { recursive: true });
+    const size = testInfo.project.name === "desktop" ? "desktop" : "phone";
+    await section.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${dir}/profile-${size}.png` });
+    await page.goto("/privacy");
+    await page.getByText("we use your RSVPs to choose").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${dir}/privacy-${size}.png` });
+    await page.goto("/profile");
+  }
 
   await section.getByRole("button", { name: "Turn off on this device" }).click();
   await expect(section.getByRole("button", { name: "Turn on notifications" })).toBeVisible();

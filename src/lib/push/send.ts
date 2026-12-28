@@ -5,7 +5,7 @@ import { siteUrl } from "@/lib/metadata";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CLUB_TIME_ZONE, formatTime } from "@/lib/time";
 import { teamLabel } from "@/lib/teams";
-import { dueForReminder, gameLinkMessage, isPushEndpoint, raffleWinMessage, reminderMessage, rollCallMessage, teamMessage, type PushMessage } from "./subscription";
+import { dueForReminder, gameLinkMessage, isPushEndpoint, parseClaimed, raffleWinMessage, reminderMessage, rollCallMessage, rsvpsToRemind, teamMessage, type PushMessage } from "./subscription";
 
 // Sending push notifications (Web Push with VAPID). Needs, on the server:
 //   NEXT_PUBLIC_VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY   (npx web-push generate-vapid-keys)
@@ -293,10 +293,12 @@ export async function sendRaffleWins(wins: RaffleWin[]): Promise<SendResult> {
 }
 
 const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: CLUB_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
+const dayWord = (startsAt: string, now: Date) => (dayFmt.format(now) === dayFmt.format(new Date(startsAt)) ? "Today" : "Tomorrow");
 
 /**
  * Daily (cron): a reminder for each event starting in the next 24 hours, to
- * everyone who turned reminders on. Each event is reminded once, ever.
+ * everyone who turned reminders on and hasn't RSVP'd (they get the ones from
+ * sendRsvpReminders instead). Each event is reminded once, ever.
  */
 export async function sendDueReminders(now = new Date()): Promise<{ events: number } & SendResult> {
   const total = { events: 0, sent: 0, removed: 0, failed: 0 };
@@ -319,14 +321,62 @@ export async function sendDueReminders(now = new Date()): Promise<{ events: numb
   const { data: rows, error: devicesError } = await db.from("push_subscriptions").select(COLUMNS).eq("event_reminders", true);
   if (devicesError) throw new Error(`Couldn't read push devices: ${devicesError.message}`);
 
+  const { data: rsvps, error: rsvpsError } = await db.from("event_rsvps").select("event_id, user_id").in("event_id", due.map((e) => e.id));
+  if (rsvpsError) throw new Error(`Couldn't read RSVPs: ${rsvpsError.message}`);
+
   for (const event of due) {
     // Claim it first: if two runs overlap, only one sends.
     const { error: claimError } = await db.from("event_reminders_sent").insert({ event_id: event.id });
     if (claimError) continue;
-    const today = dayFmt.format(now) === dayFmt.format(new Date(event.starts_at));
-    const r = await sendToDevices((rows ?? []) as Row[], reminderMessage(event, today ? "Today" : "Tomorrow", formatTime(event.starts_at)), {
+    const going = new Set((rsvps ?? []).filter((r) => r.event_id === event.id).map((r) => r.user_id as string));
+    const devices = ((rows ?? []) as Row[]).filter((d) => !going.has(d.user_id));
+    const r = await sendToDevices(devices, reminderMessage(event, dayWord(event.starts_at, now), formatTime(event.starts_at)), {
       ttl: 6 * 60 * 60,
       urgency: "normal",
+    });
+    total.events++;
+    total.sent += r.sent;
+    total.removed += r.removed;
+    total.failed += r.failed;
+  }
+  return total;
+}
+
+/**
+ * The day before and an hour before, to people who RSVP'd and have reminders on.
+ * The database calls the site when one is due (every 5 minutes it looks), with a
+ * code that works once. Null, and nothing sent, unless claim_rsvp_reminders()
+ * accepts that code; it also marks them as sent, so each goes out once.
+ */
+export async function sendRsvpReminders(code: string, now = new Date()): Promise<({ events: number } & SendResult) | null> {
+  const db = createAdminClient();
+  if (!db || !vapid()) return null;
+  const { data: result, error } = await db.rpc("claim_rsvp_reminders", { p_code: code });
+  if (error) throw new Error(`Couldn't claim RSVP reminders: ${error.message}`);
+  if (result === null) return null;
+  const claimed = parseClaimed(result);
+  if (!claimed) throw new Error("claim_rsvp_reminders gave an unexpected answer");
+
+  const total = { events: 0, sent: 0, removed: 0, failed: 0 };
+  if (!claimed.length) return total;
+  const ids = claimed.map((c) => c.event_id);
+  const [events, rsvps, daily, devices] = await Promise.all([
+    db.from("events").select("id, title, location, starts_at").in("id", ids).eq("state", "active").gt("starts_at", now.toISOString()),
+    db.from("event_rsvps").select("event_id, user_id, created_at").in("event_id", ids),
+    db.from("event_reminders_sent").select("event_id, sent_at").in("event_id", ids),
+    db.from("push_subscriptions").select(COLUMNS).eq("event_reminders", true),
+  ]);
+  for (const { error } of [events, rsvps, daily, devices]) if (error) throw new Error(`Couldn't read who to remind: ${error.message}`);
+
+  for (const { event_id, kind } of claimed) {
+    const event = events.data?.find((e) => e.id === event_id);
+    if (!event) continue;
+    const who = rsvpsToRemind((rsvps.data ?? []).filter((r) => r.event_id === event_id), kind, daily.data?.find((d) => d.event_id === event_id)?.sent_at);
+    const rows = ((devices.data ?? []) as Row[]).filter((d) => who.has(d.user_id));
+    const untilStart = Math.ceil((new Date(event.starts_at).getTime() - now.getTime()) / 1000);
+    const r = await sendToDevices(rows, reminderMessage(event, kind === "hour" ? "Starting soon" : dayWord(event.starts_at, now), formatTime(event.starts_at)), {
+      ttl: Math.min(untilStart, 6 * 60 * 60),
+      urgency: kind === "hour" ? "high" : "normal",
     });
     total.events++;
     total.sent += r.sent;
