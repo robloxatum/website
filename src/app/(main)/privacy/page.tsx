@@ -64,7 +64,7 @@ export default function PrivacyPage() {
             </li>
             <li>Your club role or title, if the owner gives you one. Only you and officers see it.</li>
             <li>
-              How many new members each flyer or post brings in a week: only a count, not who. If you opened a link with
+              How many new members each flyer or post brings in a week, and each time we have a table on campus: only a count, not who. If you opened a link with
               a flyer&apos;s label in it, your browser remembers the label until you close the tab, and it&apos;s counted when you finish
               signing up.
             </li>

@@ -7453,6 +7453,101 @@ do $$ begin
 end $$;
 do $$ begin assert not exists (select 1 from public.involved_answers) and not exists (select 1 from public.involved_picks), 'involved: deleted with the account'; end $$;
 
+-------------------------------------------------------------------------------
+-- Festival mode: officers run tabling sessions; sign-ups with the label count.
+--   971-978 sign up (971 also a member with no rights), 979 an officer
+-------------------------------------------------------------------------------
+insert into auth.users (id, email)
+select ('00000000-0000-0000-0000-000000000' || n)::uuid, 'join' || n || '@umich.edu' from generate_series(971, 979) n;
+update public.profiles set is_officer = true where uniqname = 'join979';
+delete from private.join_sources;
+do $$ begin
+  assert not has_table_privilege('authenticated', 'private.tabling_sessions', 'select, insert, update, delete')
+     and not has_table_privilege('anon', 'private.tabling_sessions', 'select, insert, update, delete')
+     and not has_table_privilege('service_role', 'private.tabling_sessions', 'select, insert, update, delete')
+     and not has_function_privilege('anon', 'public.start_tabling(text)', 'execute')
+     and not has_function_privilege('anon', 'public.end_tabling(uuid)', 'execute')
+     and not has_function_privilege('anon', 'public.tabling_sessions()', 'execute'), 'tabling: who can do what';
+  assert (select array_agg(column_name::text order by ordinal_position) from information_schema.columns
+           where table_schema = 'private' and table_name = 'tabling_sessions') = array['id', 'label', 'started_at', 'ended_at', 'joined'], 'tabling: nothing about who';
+end $$;
+
+set local role authenticated;
+select pg_temp.act_as(971);
+do $$ declare q text; begin
+  foreach q in array array['select public.start_tabling(''x'')', 'select public.end_tabling(gen_random_uuid())', 'select public.tabling_sessions()'] loop
+    begin execute q; assert false, 'tabling: a member can ' || q;
+    exception when insufficient_privilege then null; end;
+  end loop;
+end $$;
+
+select pg_temp.act_as(979);
+do $$ declare a uuid; r jsonb; q text; begin
+  assert public.tabling_sessions() = '[]', 'tabling: none yet';
+  foreach q in array array['', ' !! ', 'Unknown', null] loop
+    begin perform public.start_tabling(q); assert false, 'tabling: started with ' || coalesce(q, 'null');
+    exception when invalid_parameter_value then null; end;
+  end loop;
+  a := public.start_tabling(' Winterfest 27! ');
+  assert public.start_tabling('winterfest-27') = a, 'tabling: a second start gets the same one';
+  perform public.start_tabling('other-table');
+  r := public.tabling_sessions();
+  assert jsonb_array_length(r) = 2, 'tabling: two tables at once';
+end $$;
+
+-- One sign-up with the label, one with the other label, one with none, one twice.
+select pg_temp.act_as(971); select public.finish_sign_up('winterfest-27'); select public.finish_sign_up('winterfest-27');
+select pg_temp.act_as(972); select public.finish_sign_up('other-table');
+select pg_temp.act_as(973); select public.finish_sign_up(null);
+select pg_temp.act_as(979);
+do $$ declare r jsonb; begin
+  select jsonb_object_agg(x ->> 'label', x -> 'joined') into r from jsonb_array_elements(public.tabling_sessions()) x;
+  assert r = '{"winterfest-27": 1, "other-table": 1}', 'tabling: live counts ' || r::text;
+  perform public.end_tabling((x ->> 'id')::uuid) from jsonb_array_elements(public.tabling_sessions()) x where x ->> 'label' = 'winterfest-27';
+  select x into r from jsonb_array_elements(public.tabling_sessions()) x where x ->> 'label' = 'winterfest-27';
+  assert r -> 'joined' = 'null' and (r -> 'few')::boolean and r ->> 'ended_at' is not null, 'tabling: a small finished count isn''t given ' || r::text;
+end $$;
+
+-- Just after the end still counts; more than 30 minutes after doesn't.
+select pg_temp.act_as(974); select public.finish_sign_up('winterfest-27');
+select pg_temp.act_as(975); select public.finish_sign_up('winterfest-27');
+reset role;
+update private.tabling_sessions set started_at = now() - interval '3 hours', ended_at = now() - interval '31 minutes' where label = 'winterfest-27';
+set local role authenticated;
+select pg_temp.act_as(976); select public.finish_sign_up('winterfest-27');
+select pg_temp.act_as(979);
+do $$ declare r jsonb; a uuid; e text; begin
+  select x into r from jsonb_array_elements(public.tabling_sessions()) x where x ->> 'label' = 'winterfest-27';
+  assert (r ->> 'joined')::int = 3 and not (r -> 'few')::boolean, 'tabling: finished count ' || r::text;
+  e := r ->> 'ended_at';
+  perform public.end_tabling((r ->> 'id')::uuid);
+  select x ->> 'ended_at' into e from jsonb_array_elements(public.tabling_sessions()) x where x ->> 'id' = r ->> 'id' and x ->> 'ended_at' = e;
+  assert e is not null, 'tabling: ending again changes nothing';
+  a := public.start_tabling('winterfest-27');
+  assert a <> (r ->> 'id')::uuid, 'tabling: the label can be used again';
+end $$;
+select pg_temp.act_as(977); select public.finish_sign_up('winterfest-27');
+reset role;
+do $$ begin
+  assert (select array_agg(joined order by started_at) from private.tabling_sessions where label = 'winterfest-27') = array[3, 1], 'tabling: counts go to the newest';
+  assert (select joined from private.join_sources where label = 'winterfest-27') = 5, 'tabling: the week''s count has them all';
+end $$;
+
+-- Left running: over after 12 hours, and the label is free again.
+update private.tabling_sessions set started_at = now() - interval '13 hours' where label = 'other-table';
+set local role authenticated;
+select pg_temp.act_as(978); select public.finish_sign_up('other-table');
+select pg_temp.act_as(979);
+do $$ declare r jsonb; begin
+  select x into r from jsonb_array_elements(public.tabling_sessions()) x where x ->> 'label' = 'other-table';
+  assert (r ->> 'ended_at')::timestamptz = now() - interval '1 hour', 'tabling: over after 12 hours ' || r::text;
+  assert public.start_tabling('other-table') <> (r ->> 'id')::uuid, 'tabling: free again after 12 hours';
+end $$;
+reset role;
+do $$ begin
+  assert (select array_agg(joined order by started_at) from private.tabling_sessions where label = 'other-table') = array[1, 0], 'tabling: nothing counted after it was over';
+end $$;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

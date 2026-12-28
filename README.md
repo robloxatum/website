@@ -12,6 +12,7 @@ Next.js 16 (App Router, Cache Components) + Supabase (Postgres, Google auth, Rea
 | `src/app/(present)/officer/events/[id]/raffle/[wheelId]` | Full-screen raffle wheel (officers; wheels are made on the event's officer page) |
 | `src/app/(present)/officer/events/[id]/answers` | Projector view of live-question answers an officer tapped Show (officers) |
 | `src/app/(present)/officer/events/[id]/projector` | The event's projector window: follows what officers pick on their own screens (officers) |
+| `src/app/(present)/table` | The big QR screen for a table on campus (nobody signed in); officers run sessions and see the count on `/officer/tabling` |
 | `src/app/(present)/projector` | The same for a computer nobody is signed in on: shows a pairing code until an officer enters it |
 | `src/app/auth/callback` | Google OAuth callback (re-checks umich.edu) |
 | `src/lib/` | Supabase clients, auth helpers, time formatting, links config |
