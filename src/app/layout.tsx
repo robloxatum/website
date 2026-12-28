@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Montserrat } from "next/font/google";
+import { RememberJoinSource } from "@/components/site/RememberJoinSource";
 import { WebAnalytics } from "@/components/site/WebAnalytics";
 import { InstallableApp } from "@/components/site/InstallableApp";
 import { NoAnswerNotice } from "@/components/site/NoAnswerNotice";
@@ -51,6 +52,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: firstPaintScript(IN_APP_PATTERN) }} />
         {children}
         <InstallableApp />
+        <RememberJoinSource />
         <NoAnswerNotice />
         {/* Vercel only: the analytics script doesn't exist on localhost. */}
         {process.env.VERCEL && <WebAnalytics />}

@@ -111,7 +111,6 @@ export async function saveProfile(
     .update({
       nickname: nickname || null,
       roblox_username: roblox || null,
-      ...(onboarding ? { onboarded_at: new Date().toISOString() } : {}),
     })
     .eq("id", user.id);
 
@@ -121,7 +120,12 @@ export async function saveProfile(
 
   if (robloxUserId) await saveVerifiedRobloxId(user.id, roblox, robloxUserId);
 
-  if (onboarding) redirect(safeNext(String(formData.get("next") ?? "/")));
+  if (onboarding) {
+    // Also counts the sign-up for the flyer or post that brought them (a count per week, not who).
+    const { error } = await supabase.rpc("finish_sign_up", { p_label: String(formData.get("source") ?? "").slice(0, 200) });
+    if (error) return { error: "Couldn't finish signing you up. Please try again." };
+    redirect(safeNext(String(formData.get("next") ?? "/")));
+  }
   refresh(); // the header shows the new avatar and nickname
   return { saved: true, notice };
 }

@@ -245,8 +245,9 @@ export function FlyerTool({
                 className={field}
               />
               <p id="flyer-label-help" className="mt-1.5 text-sm text-fg-2">
-                Optional. Lowercase letters, numbers, - and _. Visits show up in
-                Vercel Analytics as{" "}
+                Optional. Lowercase letters, numbers, - and _. Sign-ups from it
+                are counted under Analytics. Visits show up in Vercel Analytics
+                as{" "}
                 <code className="rounded bg-bg-2 px-1.5 py-0.5 break-all text-fg">
                   {event ? `/events/${event.id}` : "/join"}/src/
                   {labelValue || "<label>"}
