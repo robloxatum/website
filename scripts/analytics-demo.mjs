@@ -5,7 +5,7 @@
 // Builds a throwaway database in memory (PGlite, the same one `npm run
 // test:db` uses), applies our migrations, fills it with MADE-UP members,
 // events, RSVPs and check-ins, and runs the real public.officer_analytics
-// function as an officer for each date range. Writes .analytics-demo.json
+// and join_source_counts functions as an officer for each date range. Writes .analytics-demo.json
 // (git-ignored). Never connects to Supabase or production.
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -53,6 +53,16 @@ await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values ${m
   .join(",")}`);
 for (const m of members) await db.query("update public.profiles set created_at = $1 where id = $2", [iso(m.created), m.id]);
 await db.query("update public.profiles set is_officer = true where id = $1", [members[0].id]);
+
+// Where they came from. One label only ever brought 1 or 2.
+const labels = [["unknown", 30], ["festifall-2026", 22], ["instagram", 18], ["diag-board", 12], ["flyer-duderstadt", 9], ["northwood", 0.6], ["bus-stop", 0.6]];
+for (const m of members) {
+  await db.query(
+    `insert into private.join_sources as s (week, label) values (date_trunc('week', $1::timestamptz at time zone 'America/Detroit')::date, $2)
+     on conflict (week, label) do update set joined = s.joined + 1`,
+    [iso(m.created), pick(labels)],
+  );
+}
 
 // Events: about every 9 days, 7 pm club time, no events over winter break.
 const titles = {
@@ -106,8 +116,9 @@ await db.exec("set role authenticated");
 const out = { generated_at: new Date(now).toISOString() };
 for (const { id } of RANGES) {
   const b = rangeBounds(id, new Date(now));
-  const { rows } = await db.query("select public.officer_analytics($1, $2) as r", [b.from?.toISOString() ?? null, b.to.toISOString()]);
-  out[id] = rows[0].r;
+  const range = [b.from?.toISOString() ?? null, b.to.toISOString()];
+  const { rows } = await db.query("select public.officer_analytics($1, $2) as r, public.join_source_counts($1, $2) as j", range);
+  out[id] = { ...rows[0].r, join_sources: rows[0].j };
 }
 await db.close();
 

@@ -3,7 +3,8 @@
  *
  * Before `expiresAt` a scan goes to `target`; from then on it goes to
  * `afterExpiry`. Both are paths on this site. Put ?src=<label> on /join
- * targets so Vercel Analytics can tell flyers apart (/join/src/<label>).
+ * targets so Vercel Analytics can tell flyers apart (/join/src/<label>), and
+ * officers' Analytics counts the sign-ups each one brings.
  * Unknown slugs go to the homepage. Redirects are temporary (307, no-store),
  * so a link can be retargeted or extended later by editing this file.
  *

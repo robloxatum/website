@@ -27,7 +27,7 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title: "Join Roblox at UM", description: `${pitch} Free, and no experience needed.` },
 };
 
-// ?src=<label> (from flyer QR codes) is only read by analytics; the page ignores it.
+// ?src=<label> (from flyer QR codes) is read in the browser, by analytics and RememberJoinSource; the page ignores it.
 export default function JoinPage() {
   // Most visitors are signed out (they just scanned a flyer), so the landing
   // itself is the loading state: it's in the first HTML, and nothing moves when

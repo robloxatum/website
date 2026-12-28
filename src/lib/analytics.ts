@@ -2,6 +2,8 @@
 // aggregates (public.officer_analytics). No runtime imports: the unit tests
 // run this file directly with Node.
 
+import type { JoinSources } from "./join-source";
+
 export const ANALYTICS_TIME_ZONE = "America/Detroit";
 
 export type AnalyticsRange = "semester" | "30d" | "all";
@@ -122,6 +124,8 @@ export type AnalyticsData = {
   returning: { attendees: number; two_plus: number };
   timing: AnalyticsTiming;
   prev: { events: number; checkins: number; members_new: number } | null;
+  /** Where sign-ups came from (public.join_source_counts); null if it couldn't be loaded. */
+  join_sources: JoinSources | null;
 };
 
 /**

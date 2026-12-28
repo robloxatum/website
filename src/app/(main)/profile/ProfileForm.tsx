@@ -7,6 +7,7 @@ import { submitKeepingFields } from "@/lib/form-submit";
 import { Avatar } from "@/components/ui/Avatar";
 import { button, card, field, label } from "@/components/ui/styles";
 import { attemptForm, connectionMessage } from "@/lib/attempt";
+import { joinSource } from "@/lib/join-source";
 import { NICKNAME_MAX } from "@/lib/names";
 import { previewRobloxUser, type ProfileFormState, type RobloxPreview, saveProfile } from "./actions";
 
@@ -29,7 +30,14 @@ export function ProfileForm({
   nickname: string | null;
   robloxUsername: string | null;
 }) {
-  const [state, action, pending] = useActionState<ProfileFormState, FormData>(attemptForm(saveProfile), {});
+  const [state, action, pending] = useActionState<ProfileFormState, FormData>(
+    attemptForm((prev, formData) => {
+      // Signing up: which flyer or post brought them, if this tab was opened from one.
+      if (mode === "welcome") formData.set("source", joinSource());
+      return saveProfile(prev, formData);
+    }),
+    {},
+  );
   const formRef = useRef<HTMLFormElement>(null);
   const [roblox, setRoblox] = useState(robloxUsername ?? "");
   // The username the member has confirmed ("Yes, that's me" or "Save anyway"),

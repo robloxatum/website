@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Globe,
   PieChart,
+  QrCode,
   Repeat,
   ScanLine,
   TrendingUp,
@@ -33,6 +34,7 @@ import {
   type RangeBounds,
 } from "@/lib/analytics";
 import { categoryInfo } from "@/lib/categories";
+import { countingSince, joinSourceRows } from "@/lib/join-source";
 import { axisTicks, labelIndexes, niceMax, smoothPath } from "@/lib/chart";
 import { withCovers } from "@/lib/event-covers";
 import { RangeMenu, type RangeOption } from "./RangeMenu";
@@ -84,6 +86,12 @@ export function AnalyticsView({
     : "vs an earlier period";
   const rangeMenu = <RangeMenu key={bounds.range} options={ranges} current={bounds.range} />;
 
+  const sources = (
+    <ChartCard title="Where sign-ups come from" subtitle={`New members per flyer or post label, ${bounds.inRange}`} icon={QrCode}>
+      <JoinSourceBars data={data} bounds={bounds} />
+    </ChartCard>
+  );
+
   if (data.checkins_all_time === 0) {
     return (
       <div className="space-y-6">
@@ -94,6 +102,7 @@ export function AnalyticsView({
             Open check-in at an event and the charts, attendance table and insights show up here.
           </EmptyState>
         </section>
+        {sources}
         <VercelCard />
       </div>
     );
@@ -133,6 +142,8 @@ export function AnalyticsView({
           {inRange ? <TimingInsight data={data} /> : noneInRange}
         </ChartCard>
       </div>
+
+      {sources}
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-2">
         <ChartCard title="Came back" subtitle="Came to 2 or more events" icon={Repeat}>
@@ -612,6 +623,54 @@ function TimingInsight({ data }: { data: AnalyticsData }) {
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+/** One bar per label, every count written out. The rows that aren't a label are gray. */
+function JoinSourceBars({ data, bounds }: { data: AnalyticsData; bounds: RangeBounds }) {
+  const d = data.join_sources;
+  if (!d) return <p className="text-fg-2">Couldn&apos;t load this. Try again in a moment.</p>;
+  const rows = joinSourceRows(d);
+  const total = rows.reduce((n, r) => n + r.joined, 0);
+  const max = Math.max(1, ...rows.map((r) => r.joined));
+  const since = countingSince(d.since, bounds.from);
+  return (
+    <div>
+      {rows.length ? (
+        <>
+          <p className="font-display text-lg leading-snug font-bold text-fg">
+            {number.format(total)} {total === 1 ? "sign-up" : "sign-ups"} counted
+          </p>
+          <ul className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-3 md:grid-cols-2" aria-label="Sign-ups by label">
+            {rows.map((r) => (
+              <li key={`${r.named} ${r.name}`} className="text-sm">
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className={`min-w-0 break-words ${r.named ? "text-fg" : "text-fg-2"}`}>{r.name}</span>
+                  <span className="shrink-0 font-semibold text-fg tabular-nums">
+                    {number.format(r.joined)}
+                    <span className="sr-only"> {r.joined === 1 ? "sign-up" : "sign-ups"}</span>
+                  </span>
+                </span>
+                <span aria-hidden="true" className="mt-1.5 block h-2.5 overflow-hidden rounded-full bg-elevated/70">
+                  <span className={`block h-full rounded-full ${r.named ? "bg-maize" : "bg-fg-3"}`} style={{ width: `${(r.joined / max) * 100}%` }} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="text-fg-2">
+          {d.since ? `No sign-ups ${bounds.inRange}.` : "No sign-ups counted yet."} Put a label on a{" "}
+          <Link href="/officer/flyer" className="font-semibold text-maize underline-offset-2 hover:underline">
+            flyer QR code
+          </Link>
+          , or add <code className="text-fg">?src=your-label</code> to a link you post, and the new members it brings show up here.
+        </p>
+      )}
+      <p className="mt-5 text-sm text-fg-3">
+        {since && `${since} `}Counted by whole weeks, Monday to Sunday. Labels with fewer than 3 sign-ups are grouped under Other, to keep them private.
+      </p>
     </div>
   );
 }

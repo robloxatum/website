@@ -7212,6 +7212,75 @@ do $$ declare n int; begin
   assert n = 1 and (select count(*) from private.browser_report_counts) = 1, 'browser reports: a new hour starts again';
 end $$;
 
+-------------------------------------------------------------------------------
+-- Where sign-ups come from: one count per new member, no names, officers only.
+--   951-956 new members, 957 an officer
+-------------------------------------------------------------------------------
+insert into auth.users (id, email)
+select ('00000000-0000-0000-0000-000000000' || n)::uuid, 'join' || n || '@umich.edu' from generate_series(951, 957) n;
+update public.profiles set is_officer = true where uniqname = 'join957';
+delete from private.join_sources;
+
+create function pg_temp.act_as(p_n int, p_email text default null) returns void language sql as $$
+  select set_config('request.jwt.claims', jsonb_build_object('sub', '00000000-0000-0000-0000-000000000' || p_n, 'role', 'authenticated',
+    'email', coalesce(p_email, 'join' || p_n || '@umich.edu'))::text, true);
+$$;
+do $$ begin
+  assert not has_table_privilege('authenticated', 'private.join_sources', 'select, insert, update, delete')
+     and not has_table_privilege('anon', 'private.join_sources', 'select, insert, update, delete')
+     and not has_table_privilege('service_role', 'private.join_sources', 'select, insert, update, delete')
+     and not has_function_privilege('anon', 'public.finish_sign_up(text)', 'execute')
+     and not has_function_privilege('anon', 'public.join_source_counts(timestamptz, timestamptz)', 'execute')
+     and has_function_privilege('authenticated', 'public.finish_sign_up(text)', 'execute'), 'join sources: who can do what';
+  assert (select array_agg(column_name::text order by ordinal_position) from information_schema.columns
+           where table_schema = 'private' and table_name = 'join_sources') = array['week', 'label', 'joined'], 'join sources: nothing about who';
+end $$;
+
+select pg_temp.act_as(951);
+set local role authenticated;
+select public.finish_sign_up('  Diag Board!! '); -- tidied like the QR code page does
+select public.finish_sign_up('again');            -- already signed up: nothing
+update public.profiles set onboarded_at = null where uniqname = 'join951'; -- can't be undone
+select public.finish_sign_up('again');
+select pg_temp.act_as(952);
+select public.finish_sign_up('diag-board');
+select pg_temp.act_as(953);
+select public.finish_sign_up(null);
+select pg_temp.act_as(954);
+select public.finish_sign_up('💥 !!');            -- nothing left of it
+select pg_temp.act_as(955);
+update public.profiles set onboarded_at = now() where uniqname = 'join955'; -- how the site did it before
+select pg_temp.act_as(956);
+select public.finish_sign_up(repeat('a', 47) || '-' || repeat('b', 5000));
+do $$ begin
+  begin perform public.join_source_counts(null, null); assert false, 'join sources: a member read them';
+  exception when insufficient_privilege then null; end;
+  perform pg_temp.act_as(956, 'someone@gmail.com');
+  begin perform public.finish_sign_up('x'); assert false, 'join sources: not umich';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+do $$ declare v_week date := date_trunc('week', now() at time zone 'America/Detroit')::date; begin
+  assert (select count(*) from public.profiles where uniqname like 'join95_' and onboarded_at is not null) = 6, 'join sources: all six are signed up';
+  assert (select jsonb_object_agg(label, joined) from private.join_sources where week = v_week)
+       = jsonb_build_object('diag-board', 2, 'unknown', 3, repeat('a', 47), 1), 'join sources: counts ' || (select jsonb_object_agg(label, joined)::text from private.join_sources);
+end $$;
+
+-- Officers' numbers: whole weeks, the most first.
+insert into private.join_sources values ('2026-09-07', 'festival', 9), ('2026-09-14', 'festival', 1), ('2026-09-14', 'poster', 4);
+select pg_temp.act_as(957);
+set local role authenticated;
+do $$ declare r jsonb; begin
+  r := public.join_source_counts('2026-09-16 12:00-04', '2026-09-21 00:00-04'); -- from midweek; ends as the next week starts
+  assert r = '{"since": "2026-09-07", "sources": [{"label": "poster", "joined": 4}], "other": 1}', 'join sources: a label with fewer than 3 in the range isn''t named ' || r::text;
+  r := public.join_source_counts(null, null);
+  assert r -> 'sources' = jsonb_build_array(jsonb_build_object('label', 'festival', 'joined', 10), jsonb_build_object('label', 'poster', 'joined', 4),
+      jsonb_build_object('label', 'unknown', 'joined', 3)) and r -> 'other' = '3', 'join sources: all time ' || r::text;
+  r := public.join_source_counts('2026-01-01', '2026-02-01');
+  assert r -> 'sources' = '[]' and r -> 'other' = '0', 'join sources: none';
+end $$;
+reset role;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

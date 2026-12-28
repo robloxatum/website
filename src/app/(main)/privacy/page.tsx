@@ -63,6 +63,11 @@ export default function PrivacyPage() {
               that), and whether an officer added your attendance by hand.
             </li>
             <li>Your club role or title, if the owner gives you one. Only you and officers see it.</li>
+            <li>
+              How many new members each flyer or post brings in a week: only a count, not who. If you opened a link with
+              a flyer&apos;s label in it, your browser remembers the label until you close the tab, and it&apos;s counted when you finish
+              signing up.
+            </li>
             <li>Your device&apos;s notification address, if you turn on notifications.</li>
             <li>Short-term security records, like wrong check-in codes, to stop abuse.</li>
             <li>
