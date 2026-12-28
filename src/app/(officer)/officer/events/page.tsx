@@ -57,7 +57,7 @@ async function EventsList({ searchParams }: { searchParams: PageProps<"/officer/
   const next = upcoming.find((e) => e.state === "active");
 
   const upcomingContent = upcoming.length ? (
-    <div className="grid gap-4 xl:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
       {upcoming.map((e) => (
         <OfficerEventCard key={e.id} event={e} highlight={e === next} headingLevel="h2" />
       ))}
