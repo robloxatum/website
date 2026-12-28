@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+import { reportBrowserError } from "@/lib/error-alerts/report-browser";
 import "./globals.css";
 
 /**
@@ -7,6 +9,10 @@ import "./globals.css";
  * No site chrome or fonts; plain but on-brand.
  */
 export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useEffect(() => {
+    console.error(error);
+    reportBrowserError(error);
+  }, [error]);
   return (
     <html lang="en">
       <body className="grid min-h-dvh place-items-center bg-bg p-6 text-center text-fg">

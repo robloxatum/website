@@ -65,6 +65,10 @@ export default function PrivacyPage() {
             <li>Your club role or title, if the owner gives you one. Only you and officers see it.</li>
             <li>Your device&apos;s notification address, if you turn on notifications.</li>
             <li>Short-term security records, like wrong check-in codes, to stop abuse.</li>
+            <li>
+              If a page breaks: the error message and which page it was, not who was using it. We remove email addresses
+              and codes from the message where we can. We delete these about 30 days after the error last happens.
+            </li>
           </ul>
         </Section>
 
@@ -96,6 +100,9 @@ export default function PrivacyPage() {
             It&apos;s kept with Supabase (database and sign-in) and Vercel (the website and cookie-free page-visit
             counts). Our cookies only keep you signed in, or keep a
             projector screen paired with an event.
+          </p>
+          <p>
+            Error messages are also emailed to the club through Resend, an email service, which keeps a copy for 30 days.
           </p>
         </Section>
 

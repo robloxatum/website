@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { BrandIcon } from "@/components/Logo";
 import { button } from "@/components/ui/styles";
+import { reportBrowserError } from "@/lib/error-alerts/report-browser";
 
 /**
  * Error body ("Something broke"), matching the 404. Used by each route
@@ -12,6 +13,7 @@ import { button } from "@/components/ui/styles";
 export function ErrorContent({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
     console.error(error);
+    reportBrowserError(error);
   }, [error]);
   return (
     <div className="grid min-h-[70dvh] place-items-center p-6 text-center">

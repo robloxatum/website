@@ -50,6 +50,10 @@ const env = {
   E2E_ROBLOX_API: "http://127.0.0.1:3299",
   // Push messages go to this local mock instead of the real push services (E2E builds only).
   E2E_PUSH_SERVICE: "http://127.0.0.1:3298",
+  // And the error alerts' emails to this one.
+  E2E_EMAIL_SERVICE: "http://127.0.0.1:3297",
+  RESEND_API_KEY: "e2e-not-a-key",
+  ERROR_ALERT_EMAIL: "alerts@example.invalid",
   // For the tests only (seeding); the app never reads it.
   E2E_SERVICE_ROLE_KEY: serviceRoleKey,
   E2E_DB_URL: dbUrl,

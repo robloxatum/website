@@ -1,7 +1,7 @@
 // Security audit 3, I-10: robots.txt keeps search engines off the signed-in,
 // officer, sign-in and check-in pages. Run: npm test
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 import robots from "../src/app/robots.ts";
 
@@ -21,6 +21,8 @@ describe("robots.txt", () => {
     const PUBLIC = new Set(["about", "events", "install", "join", "links", "privacy", "terms"]);
     const folders = readdirSync(new URL("../src/app/(main)", import.meta.url), { withFileTypes: true })
       .filter((d) => d.isDirectory())
+      // A test-only page (page.e2e.tsx) isn't in the real site.
+      .filter((d) => !existsSync(new URL(`../src/app/(main)/${d.name}/page.e2e.tsx`, import.meta.url)))
       .map((d) => d.name);
     const { disallow } = robots().rules;
     for (const f of folders) if (!PUBLIC.has(f)) assert.ok(disallow.includes(`/${f}`), `/${f} is in robots.ts or PUBLIC`);

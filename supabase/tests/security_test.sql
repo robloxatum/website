@@ -7077,6 +7077,141 @@ do $$ declare n int; begin
 end $$;
 reset role;
 
+-- ===== Error alerts =====
+do $$ begin
+  assert not has_table_privilege('anon', 'private.site_errors', 'select, insert, update, delete')
+     and not has_table_privilege('authenticated', 'private.site_errors', 'select, insert, update, delete')
+     and not has_table_privilege('service_role', 'private.site_errors', 'select, insert, update, delete'), 'errors: no API role touches the table';
+  assert not has_function_privilege('anon', 'public.record_site_error(text, text, text)', 'execute')
+     and not has_function_privilege('authenticated', 'public.record_site_error(text, text, text)', 'execute')
+     and not has_function_privilege('anon', 'public.clear_old_site_errors()', 'execute')
+     and not has_function_privilege('authenticated', 'public.clear_old_site_errors()', 'execute')
+     and has_function_privilege('service_role', 'public.record_site_error(text, text, text)', 'execute')
+     and has_function_privilege('service_role', 'public.clear_old_site_errors()', 'execute'), 'errors: the server only';
+end $$;
+
+set local role service_role;
+do $$ declare r record; begin
+  select * into r from public.record_site_error('server', 'Row 12 of ann@umich.edu, 11111111-2222-3333-4444-555555555555 broke', '/events/11111111-2222-3333-4444-555555555555?code=SECRET#x');
+  assert r.send_email and r.is_new and r.times_since_email = 1 and not r.last_today, 'errors: a new one is emailed';
+  assert r.message = 'Row 12 of [email], [id] broke' and r.page = '/events/[id]', 'errors: emails, ids and what follows ? are taken out: ' || r.message || ' ' || r.page;
+  select * into r from public.record_site_error('server', 'Row 13 of bob@umich.edu, 11111111-2222-3333-4444-666666666666 broke', '/events/11111111-2222-3333-4444-666666666666');
+  assert not r.send_email and not r.is_new and r.times_since_email = 1, 'errors: the same one again isn''t';
+  select * into r from public.record_site_error('server', null, null);
+  assert r.send_email and r.message = 'No message' and r.page = '', 'errors: nothing to say still counts';
+  select * into r from public.record_site_error('server', repeat('x', 9000), '/' || repeat('y', 9000));
+  assert char_length(r.message) = 500 and char_length(r.page) = 200, 'errors: long ones are cut';
+  begin
+    perform public.record_site_error('other', 'x', '/');
+    assert false, 'errors: unknown source accepted';
+  exception when invalid_parameter_value then null; end;
+end $$;
+reset role;
+
+-- An hour later: one more email, counting what was missed.
+update private.site_errors set emailed_at = emailed_at - interval '61 minutes' where message like 'Row 13%';
+do $$ declare r record; begin
+  select * into r from public.record_site_error('server', 'Row 14 of c@umich.edu, 11111111-2222-3333-4444-555555555555 broke', '/events/11111111-2222-3333-4444-555555555555');
+  assert r.send_email and not r.is_new and r.times_since_email = 2, 'errors: after an hour, one more';
+end $$;
+
+-- The day's limits: 10 for browsers, 30 in all; a day later they start again.
+delete from private.site_errors;
+do $$ declare r record; n int := 0; begin
+  for i in 1..12 loop
+    select * into r from public.record_site_error('browser', 'b' || chr(96 + i), '/');
+    n := n + r.send_email::int;
+    assert r.last_today = (i = 10), 'errors: the browser''s last email says so';
+  end loop;
+  assert n = 10, 'errors: 10 a day from browsers';
+  for i in 1..25 loop
+    select * into r from public.record_site_error('server', 's' || chr(96 + i), '/');
+    n := n + r.send_email::int;
+    assert r.last_today = (i = 20), 'errors: the last email of all says so';
+  end loop;
+  assert n = 30, 'errors: 30 a day in all';
+  update private.site_errors set emailed_at = emailed_at - interval '1 day';
+  select * into r from public.record_site_error('server', 'sy', '/');
+  assert r.send_email and r.is_new, 'errors: one that was held back is emailed the next day';
+end $$;
+
+-- Made-up reports can't fill the table, or crowd out the server's.
+delete from private.site_errors;
+do $$ declare r record; begin
+  for i in 1..20 loop
+    perform public.record_site_error('browser', 'junk ' || chr(96 + i), '/');
+  end loop;
+  assert (select count(*) from private.site_errors) = 16
+     and (select times from private.site_errors where key = 'more-browser') = 5, 'errors: 15 new kinds a day from browsers, then one shared row';
+  perform public.record_site_error('browser', 'junk a', '/');
+  assert (select times from private.site_errors where message = 'junk a') = 2, 'errors: a known one still counts as itself';
+  -- 40 days of it, with every one kept busy: never near 500.
+  for d in 1..40 loop
+    update private.site_errors set first_seen_at = first_seen_at - interval '1 day', emailed_at = emailed_at - interval '1 day' where source = 'browser';
+    perform public.clear_old_site_errors();
+    for i in 1..20 loop
+      perform public.record_site_error('browser', translate(d::text, '0123456789', 'abcdefghij') || ' junk ' || chr(96 + i), '/');
+    end loop;
+  end loop;
+  assert (select count(*) from private.site_errors) between 400 and 480, 'errors: junk every day never fills the 500 places';
+  select * into r from public.record_site_error('server', 'real', '/');
+  assert r.send_email, 'errors: a real one still gets its email';
+  for i in 1..510 loop
+    perform public.record_site_error('server', translate(i::text, '0123456789', 'abcdefghij'), '/');
+  end loop;
+  assert (select count(*) from private.site_errors where source = 'server') = 501
+     and (select times from private.site_errors where key = 'more-server') = 11, 'errors: 500 kinds from the server, then one shared row';
+end $$;
+
+-- What the daily job deletes.
+delete from private.site_errors;
+insert into private.site_errors (key, source, message, page, first_seen_at, last_seen_at, emailed_at) values
+  ('t1', 'server', 'old', '/', now() - interval '60 days', now() - interval '31 days', now() - interval '31 days'),
+  ('t2', 'server', 'still happening', '/', now() - interval '60 days', now(), null),
+  ('t3', 'browser', 'first long ago', '/', now() - interval '31 days', now(), now() - interval '2 days'),
+  ('t4', 'browser', 'emailed today', '/', now() - interval '31 days', now(), now()),
+  ('t5', 'browser', 'recent', '/', now() - interval '29 days', now(), null);
+insert into private.browser_report_counts (hour, sender) values (date_trunc('hour', now()) - interval '1 hour', 'old'), (date_trunc('hour', now()), 'new');
+do $$ begin
+  assert public.clear_old_site_errors() = 2, 'errors: the old ones go';
+  assert (select array_agg(key order by key) from private.site_errors) = array['t2', 't4', 't5'], 'errors: the others stay';
+  assert (select array_agg(sender) from private.browser_report_counts) = array['new'], 'errors: finished hours'' counts go';
+end $$;
+
+-- Browser reports: 5 an hour from one address, 60 in all. A refused one stores nothing.
+delete from private.site_errors; delete from private.browser_report_counts;
+do $$ begin
+  assert not has_table_privilege('service_role', 'private.browser_report_counts', 'select, insert, update, delete')
+     and not has_table_privilege('authenticated', 'private.browser_report_counts', 'select, insert, update, delete')
+     and not has_table_privilege('anon', 'private.browser_report_counts', 'select, insert, update, delete')
+     and not has_function_privilege('anon', 'public.record_browser_error(text, text, text)', 'execute')
+     and not has_function_privilege('authenticated', 'public.record_browser_error(text, text, text)', 'execute')
+     and has_function_privilege('service_role', 'public.record_browser_error(text, text, text)', 'execute'), 'browser reports: the server only';
+end $$;
+set local role service_role;
+do $$ declare n int := 0; begin
+  for i in 1..8 loop
+    n := n + (select count(*) from public.record_browser_error('one', 'same', '/'));
+  end loop;
+  assert n = 5, 'browser reports: 5 an hour from one address';
+  for i in 1..70 loop
+    n := n + (select count(*) from public.record_browser_error('other ' || i, 'same', '/'));
+  end loop;
+  assert n = 60, 'browser reports: 60 an hour in all';
+  begin
+    perform public.record_browser_error('', 'x', '/');
+    assert false, 'browser reports: no sender accepted';
+  exception when invalid_parameter_value then null; end;
+end $$;
+reset role;
+do $$ declare n int; begin
+  assert (select times from private.site_errors) = 60, 'browser reports: refused ones aren''t stored';
+  assert (select count(*) from private.browser_report_counts) = 56, 'browser reports: nor counted';
+  update private.browser_report_counts set hour = hour - interval '1 hour';
+  select count(*) into n from public.record_browser_error('one', 'same', '/');
+  assert n = 1 and (select count(*) from private.browser_report_counts) = 1, 'browser reports: a new hour starts again';
+end $$;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;
