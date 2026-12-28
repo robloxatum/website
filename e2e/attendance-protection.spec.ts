@@ -69,11 +69,17 @@ test("an event with attendance can't be deleted: cancel, archive and restore ins
 
     await page.getByRole("button", { name: "Archive event" }).click();
     await expect(bar).toContainText("Archived");
-    await visitor.goto("/events");
-    await expect(visitor.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(visitor.getByText(ev.title)).toHaveCount(0);
-    await visitor.goto(`/events/${ev.id}`);
-    await expect(visitor.getByText(/Block not found/)).toBeVisible();
+    // Gone for visitors. A page that was being refreshed at the moment of the save can
+    // show the old copy until the second refresh, about 5 seconds later (src/lib/refresh-cache.ts).
+    const gone = async (path: string, check: () => Promise<boolean>) => {
+      await expect(async () => {
+        await visitor.goto(path);
+        await expect(visitor.getByRole("heading", { level: 1 })).toBeVisible();
+        expect(await check(), `${path} still shows it`).toBe(true);
+      }).toPass({ timeout: 10_000, intervals: [250] });
+    };
+    await gone("/events", async () => (await visitor.getByText(ev.title).count()) === 0);
+    await gone(`/events/${ev.id}`, async () => (await visitor.getByText(/Block not found/).count()) > 0);
 
     // Whoever came still sees it in their attendance.
     const member = await (await browser.newContext()).newPage();
