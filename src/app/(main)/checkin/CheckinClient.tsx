@@ -4,24 +4,28 @@ import { QrCode, RotateCcw, ScanLine, WifiOff } from "lucide-react";
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { CodeInput } from "@/components/checkin/CodeInput";
-import { ResultScreen } from "@/components/checkin/ResultScreen";
+import { ResultScreen, screenFor } from "@/components/checkin/ResultScreen";
 import { button, card } from "@/components/ui/styles";
 import { connectionMessage } from "@/lib/attempt";
 import { CODE_PATTERN } from "@/lib/checkin-state";
 import { watchAnswer } from "@/lib/no-answer";
 import { CHECKED_IN_EVENT } from "@/lib/teams";
-import type { CheckinResult } from "@/lib/types";
-import { checkIn } from "./actions";
+import type { CheckinResult, CheckinStatus } from "@/lib/types";
+import { useEarlyTyping, useHydrated } from "@/lib/use-hydrated";
+import { checkIn, checkInForm } from "./actions";
 
-export function CheckinClient({ initialCode, firstName }: { initialCode: string; firstName: string }) {
+/** `refused`: why the plain form (checkInForm) came back here. */
+export function CheckinClient({ initialCode, firstName, refused }: { initialCode: string; firstName: string; refused?: CheckinStatus }) {
   const router = useRouter();
+  const hydrated = useHydrated();
+  const form = useRef<HTMLFormElement>(null);
   const [code, setCode] = useState(initialCode);
   const [result, setResult] = useState<CheckinResult | null>(null);
   // The check-in never got an answer: say so here, with the code still in the box.
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(() => (refused ? plainProblem(refused, firstName) : null));
   const [pending, startTransition] = useTransition();
   // The code we already auto-submitted from the URL, so it isn't sent twice.
-  const autoSubmitted = useRef<string | null>(null);
+  const autoSubmitted = useRef<string | null>(refused ? initialCode : null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Next keeps visited pages mounted but hidden (React Activity). Reset when
@@ -73,6 +77,9 @@ export function CheckinClient({ initialCode, firstName }: { initialCode: string;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialCode]);
 
+  // A code typed before the scripts started goes in now, like any other.
+  useEarlyTyping(form);
+
   function onChange(raw: string) {
     const next = raw.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 5);
     setCode(next);
@@ -109,6 +116,8 @@ export function CheckinClient({ initialCode, firstName }: { initialCode: string;
       <p className="mt-2 text-fg-2">Scan the QR code in the room, or type the code from the screen.</p>
 
       <form
+        ref={form}
+        action={checkInForm}
         className={`mt-6 ${card} space-y-5 p-5 sm:p-6`}
         onSubmit={(e) => {
           e.preventDefault();
@@ -139,11 +148,17 @@ export function CheckinClient({ initialCode, firstName }: { initialCode: string;
             {problem}
           </p>
         )}
-        <button type="submit" disabled={pending || !CODE_PATTERN.test(code)} className={button({ size: "lg", full: true })}>
+        <button type="submit" disabled={hydrated && (pending || !CODE_PATTERN.test(code))} className={button({ size: "lg", full: true })}>
           {problem ? <RotateCcw aria-hidden="true" /> : <QrCode aria-hidden="true" />}
           {pending ? (autoChecking ? "Checking you in…" : "Checking…") : problem ? "Try again" : "Check In"}
         </button>
       </form>
     </div>
   );
+}
+
+function plainProblem(status: CheckinStatus, firstName: string): string {
+  if (status === "error") return "It didn't go through. Tap Try again.";
+  const s = screenFor({ status, event_title: null }, firstName);
+  return `${s.title}. ${s.body}`;
 }

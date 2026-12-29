@@ -1,7 +1,7 @@
 // 49. The projector timer: run from the remote, the same on every screen, in
 //     the corner while something else shows, and a bell at zero unless muted.
 import type { Page } from "@playwright/test";
-import { admin, clientAs, createEvent, SEEDED, userByUniqname } from "./support/db";
+import { admin, checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname } from "./support/db";
 import { expect, expectAccessible, expectLayoutOk, isPhone, signIn, test } from "./support/fixtures";
 
 const SIZE = { width: 1280, height: 720 };
@@ -172,4 +172,48 @@ test("members can't run the timer, and small screens fit it", async ({ page }) =
       }
     }
   }
+});
+
+test("after a reload the projector asks for a click before it can ring; a laptop that slept past zero stays quiet", async ({ page }) => {
+  const event = await createEvent({ open: true, title: "Reloaded Night" });
+  const officer = await clientAs(await userByUniqname(SEEDED.officer));
+  const start = async () => expect((await officer.rpc("control_projector_timer", { p_event_id: event.id, p_action: "start", p_seconds: 120 })).error).toBeNull();
+  await listen(page);
+  await page.setViewportSize(SIZE);
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}/projector`);
+  await expect(page.getByRole("heading", { name: "Reloaded Night" })).toBeVisible();
+  const hint = page.getByText("Click for sound");
+  await expect(hint).toHaveCount(0); // nothing to hear yet
+  await start();
+  await expect(hint).toBeVisible();
+  await expectAccessible(page, "projector: click for sound");
+  await oneScreen(page);
+  await hint.click();
+  await expect(hint).toHaveCount(0);
+  await page.reload();
+  await expect(hint).toBeVisible();
+  await big(page).click();
+  await expect(hint).toHaveCount(0);
+
+  await endsIn(event.id, -10); // as if it had slept through zero
+  await expect(big(page)).toContainText("Time's up!");
+  await page.waitForTimeout(1500);
+  expect(await notes(page)).toBe(0);
+  await start();
+  await expect(big(page)).not.toContainText("Time's up!");
+  await endsIn(event.id, 2);
+  await expect.poll(() => notes(page), { timeout: 10_000 }).toBe(8);
+});
+
+test("a raffle wheel made on another screen can be spun from a remote that was already open", async ({ page }) => {
+  const event = await createEvent({ open: true, title: "Late Wheel Night" });
+  expect(await checkInAs(await createUser({ fullName: "Ada Late" }), event.code)).toBe("ok");
+  const officer = await clientAs(await userByUniqname(SEEDED.officer));
+  await signIn(page, SEEDED.officer, `/officer/events/${event.id}?tab=remote`);
+  await expect(page.getByTestId("remote")).toBeVisible();
+  expect((await officer.rpc("create_raffle_wheel", { p_event_id: event.id, p_name: "Robux card" })).error).toBeNull();
+  const { data: wheel } = await admin.from("raffle_wheels").select("id").eq("event_id", event.id).single();
+  expect((await officer.rpc("set_projector", { p_event_id: event.id, p_view: "raffle", p_item_id: wheel!.id })).error).toBeNull();
+  await expect(page.getByTestId("remote").getByRole("button", { name: /^Spin/ })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Polls, questions and raffles" })).toContainText("1 in the draw");
 });

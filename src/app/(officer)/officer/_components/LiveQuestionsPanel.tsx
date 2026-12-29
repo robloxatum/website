@@ -8,6 +8,7 @@ import { attempt, CHECK_FIRST } from "@/lib/attempt";
 import { counter, QUESTION_MAX, type Answer } from "@/lib/live-questions";
 import { usePanel } from "@/lib/read-panel";
 import { formatTime } from "@/lib/time";
+import { useEarlyTyping } from "@/lib/use-hydrated";
 import { useLiveTopics } from "@/lib/use-live-topics";
 import { askQuestion, closeQuestion, deleteQuestion, setAnswerShown, type AskFormState } from "../actions";
 import { OpenOnDevice, QuestionOnProjector } from "./Projector";
@@ -102,9 +103,11 @@ function AskForm({ eventId, onAsked }: { eventId: string; onAsked: () => Promise
   }, {});
   const [text, setText] = useState(state.text ?? "");
   const id = useId();
+  const form = useRef<HTMLFormElement>(null);
+  useEarlyTyping(form);
   const count = counter(text, QUESTION_MAX);
   return (
-    <form key={state.asked ?? 0} action={action} className="space-y-3">
+    <form ref={form} key={state.asked ?? 0} action={action} className="space-y-3">
       <div>
         <label htmlFor={id} className={label}>
           Question

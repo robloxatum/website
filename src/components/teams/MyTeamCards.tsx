@@ -11,7 +11,7 @@ import { publishTeamEvents, teamsRead } from "./team-events-store";
 
 /**
  * The member's own team at each event they're checked in to. Live: an EMPTY
- * "changed" on team:<event id> (officers and checked-in members may listen),
+ * "team" on event:<event id> (officers and checked-in members may listen),
  * then a re-read of my_event_teams(), which only ever returns the caller's own
  * team: its name, color, teammates as "First L." and (while the event is
  * live) its link. Also re-reads right after a check-in on this page.
@@ -46,13 +46,22 @@ export function MyTeamCards({ eventIds, initial, className = "" }: { eventIds: s
   useEffect(() => () => publishTeamEvents(null), []);
 
   // Listen on every event they're checked in to (a team can be assigned any time).
-  const topics = [...new Set([...eventIds, ...rows.map((r) => r.event_id)])].map((id) => `team:${id}`);
+  const topics = [...new Set([...eventIds, ...rows.map((r) => r.event_id)])].map((id) => `event:${id}/team`);
   useLiveTopics(topics, () => void reload(), 20_000, true);
 
   useEffect(() => {
-    const onCheckedIn = () => void reload();
+    let again: ReturnType<typeof setTimeout>;
+    const onCheckedIn = () => {
+      void reload();
+      // In a rush, auto-assign places them just after the check-in, without a message.
+      clearTimeout(again);
+      again = setTimeout(() => void reload(), 3000);
+    };
     window.addEventListener(CHECKED_IN_EVENT, onCheckedIn);
-    return () => window.removeEventListener(CHECKED_IN_EVENT, onCheckedIn);
+    return () => {
+      clearTimeout(again);
+      window.removeEventListener(CHECKED_IN_EVENT, onCheckedIn);
+    };
   }, [reload]);
 
   const mine = rows.filter((r) => r.team_id && r.team_name && r.team_color);

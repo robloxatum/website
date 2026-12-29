@@ -41,7 +41,7 @@ export function EventTeam({ eventId, pickerOnly = false, children }: { eventId: 
       setMine(((own.data ?? []) as MyTeam[]).find((r) => r.event_id === eventId && r.team_id) ?? null);
     }, [eventId]),
   );
-  useLiveTopics(pickerOnly ? [] : [`team:${eventId}`], () => void reload(), 20_000, true);
+  useLiveTopics(pickerOnly ? [] : [`event:${eventId}/team`], () => void reload(), 20_000, true);
   useEffect(() => (pickerOnly ? onTeamsRead(() => void reload()) : undefined), [pickerOnly, reload]);
 
   // The button that was tapped can be gone: focus the result, which also reads it out.

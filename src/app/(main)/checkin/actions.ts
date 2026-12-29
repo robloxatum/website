@@ -1,6 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { getUser } from "@/lib/auth";
 import { normalizeCode } from "@/lib/checkin-state";
@@ -36,6 +37,20 @@ export async function checkIn(rawCode: string): Promise<CheckinResult> {
   // The nav swaps Check In for Play during a live event you're checked in to.
   if (result.status === "ok" || result.status === "already_checked_in") refresh();
   return result;
+}
+
+/**
+ * The same, from the page's plain form: it works before (or without) the page's
+ * scripts. Checked in: a plain page that says so, from the database. Not: back
+ * to the form, which says why.
+ */
+export async function checkInForm(formData: FormData): Promise<void> {
+  const code = normalizeCode(String(formData.get("code") ?? "")).slice(0, 5);
+  const { status, event } = await checkIn(code);
+  const again = code ? `code=${encodeURIComponent(code)}` : "";
+  if (status === "not_signed_in") redirect(`/login?next=${encodeURIComponent(`/checkin${again && `?${again}`}`)}`);
+  if ((status === "ok" || status === "already_checked_in") && event) redirect(`/checkin/done?event=${event.id}`);
+  redirect(`/checkin?problem=${status}&${again}`);
 }
 
 export type AnswerResult = { ok?: true; error?: string; already?: true; closed?: true };

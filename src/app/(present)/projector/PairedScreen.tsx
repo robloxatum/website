@@ -6,7 +6,7 @@ import { CodeTiles } from "@/components/present/CodeTiles";
 import { ProjectorFrame } from "@/components/projector/ProjectorFrame";
 import { ProjectorStage } from "@/components/projector/ProjectorStage";
 import { TimerCorner } from "@/components/projector/ProjectorTimer";
-import { parseProjectorPayload, type ProjectorPayload, type ScreenReply } from "@/lib/projector";
+import { parseProjectorPayload, type ProjectorPayload, type ScreenReply, timerWillRing } from "@/lib/projector";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 
 const ASK_MS = 3000;
@@ -49,7 +49,7 @@ export function PairedScreen() {
 
   const timer = shown && "payload" in shown ? shown.payload.timer : null;
   return (
-    <ProjectorFrame corner={timer && !timer.big && <TimerCorner timer={timer} />}>
+    <ProjectorFrame rings={timerWillRing(timer)} corner={timer && !timer.big && <TimerCorner timer={timer} />}>
       {!shown ? (
         <p className="grid min-h-0 flex-1 place-items-center font-display text-2xl font-bold text-maize sm:text-5xl">Getting a code…</p>
       ) : "payload" in shown ? (

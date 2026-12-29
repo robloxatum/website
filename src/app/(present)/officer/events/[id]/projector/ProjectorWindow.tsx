@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
 import { ProjectorFrame } from "@/components/projector/ProjectorFrame";
 import { ProjectorStage } from "@/components/projector/ProjectorStage";
 import { TimerCorner } from "@/components/projector/ProjectorTimer";
-import type { ProjectorPayload } from "@/lib/projector";
+import { timerWillRing, type ProjectorPayload } from "@/lib/projector";
 import { readPanel } from "@/lib/read-panel";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 
@@ -33,7 +33,7 @@ export function ProjectorWindow({ eventId, initial, checkinUrl }: { eventId: str
     ASK_MS,
   );
   return (
-    <ProjectorFrame exitHref={`/officer/events/${eventId}`} corner={payload.timer && !payload.timer.big && <TimerCorner timer={payload.timer} />}>
+    <ProjectorFrame exitHref={`/officer/events/${eventId}`} rings={timerWillRing(payload.timer)} corner={payload.timer && !payload.timer.big && <TimerCorner timer={payload.timer} />}>
       <ProjectorStage payload={payload} checkinUrl={checkinUrl} />
     </ProjectorFrame>
   );

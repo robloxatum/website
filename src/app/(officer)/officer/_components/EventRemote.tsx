@@ -7,18 +7,19 @@ import { POLL_STATUS_LABELS } from "@/lib/live-polls";
 import { shortName } from "@/lib/names";
 import { ROLL_CALL_DEFAULT } from "@/lib/presence";
 import { projectorIsOn, remoteItems, VIEW_NAMES, type ProjectorView } from "@/lib/projector";
+import type { PanelData } from "@/lib/panel-reads";
 import { usePanel } from "@/lib/read-panel";
 import type { TeamsOverview } from "@/lib/teams";
 import { useLiveTopics } from "@/lib/use-live-topics";
 import { startRollCall } from "../actions";
-import type { EventPollRow, EventQuestionRow, RaffleWheelRow } from "../data";
+import type { EventPollRow, EventQuestionRow } from "../data";
 import { LiveCheckinToggle } from "./EventConsole";
 import { PollActions } from "./LivePollsPanel";
 import { RollCallControl, usePresence } from "./Presence";
 import { PollOnProjector, ProjectorButton, QuestionOnProjector, useProjector, WheelOnProjector } from "./Projector";
 import { RemoteTimer } from "./RemoteTimer";
 
-export type RemoteData = { polls: EventPollRow[]; questions: EventQuestionRow[]; teams: TeamsOverview; wheels: RaffleWheelRow[] };
+export type RemoteData = { polls: EventPollRow[]; questions: EventQuestionRow[]; teams: TeamsOverview; wheels: PanelData["wheels"] };
 
 /**
  * One screen to run the event from a phone: what the projector shows now, with
@@ -31,12 +32,16 @@ export function EventRemote({ eventId, initial, openTab }: { eventId: string; in
   const [polls, setPolls] = useState(initial.polls);
   const [questions, setQuestions] = useState(initial.questions);
   const [teams, setTeams] = useState(initial.teams);
+  const [wheels, setWheels] = useState(initial.wheels);
   const reloadPolls = usePanel("polls", eventId, setPolls);
   const reloadQuestions = usePanel("questions", eventId, setQuestions);
   const reloadTeams = usePanel("teams", eventId, setTeams);
+  const reloadWheels = usePanel("wheels", eventId, setWheels);
   useLiveTopics([`poll-results:${eventId}`], () => void reloadPolls(), 15_000, true);
   useLiveTopics([`answers:${eventId}`, `question:${eventId}`], () => void reloadQuestions(), 15_000, true);
   useLiveTopics([`team:${eventId}`], () => void reloadTeams(), 15_000, true);
+  // Wheels made on another screen since this page opened.
+  useLiveTopics([], () => void reloadWheels(), 15_000, true);
   const [all, setAll] = useState(false);
 
   const p = status?.projector ?? null;
@@ -45,7 +50,11 @@ export function EventRemote({ eventId, initial, openTab }: { eventId: string; in
   const on = !!status && projectorIsOn(status);
   const poll = view === "poll" ? polls.find((x) => x.id === itemId) : undefined;
   const question = view === "question" ? questions.find((x) => x.id === itemId) : undefined;
-  const wheel = view === "raffle" ? initial.wheels.find((x) => x.id === itemId) : undefined;
+  const wheel = view === "raffle" ? wheels.find((x) => x.id === itemId) : undefined;
+  const unknownWheel = view === "raffle" && !wheel;
+  useEffect(() => {
+    if (unknownWheel) void reloadWheels();
+  }, [unknownWheel, reloadWheels]);
   const name = poll?.question ?? question?.text ?? wheel?.name;
   const setUp = teams.teams.length > 0;
 
@@ -73,7 +82,7 @@ export function EventRemote({ eventId, initial, openTab }: { eventId: string; in
     }, () => pick("roll_call"));
   };
 
-  const items = remoteItems(polls, questions, initial.wheels);
+  const items = remoteItems(polls, questions, wheels);
   const shown = all ? items : items.filter((i, n) => n < 5 || i.id === itemId);
   const icons: Record<(typeof items)[number]["view"], LucideIcon> = { poll: BarChart3, question: MessageCircleQuestion, raffle: Ticket };
 

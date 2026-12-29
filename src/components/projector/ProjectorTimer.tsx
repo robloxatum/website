@@ -6,20 +6,25 @@ import { silence, TIMER_BELL_MS, timerBell } from "@/app/(present)/officer/event
 import { TIMER_LINGER_MS, timerText, type ProjectorTimer } from "@/lib/projector";
 import { useTimerLeft } from "@/lib/use-timer-left";
 
+/** Seen this long after zero, it stays quiet. */
+const LATE_MS = 3_000;
+
 /** The bell, once, when this screen sees the timer reach zero (not when it opens after that). */
 function useBell(left: number, muted: boolean) {
   const armed = useRef(false);
   const rangAt = useRef(-Infinity);
   const over = left <= 0;
+  // This computer was asleep at zero: no bell minutes after.
+  const late = left < -LATE_MS;
   useEffect(() => {
     if (!over) armed.current = true;
     else if (armed.current) {
       armed.current = false;
-      if (muted) return;
+      if (muted || late) return;
       rangAt.current = performance.now();
       timerBell();
     }
-  }, [over, muted]);
+  }, [over, muted, late]);
   // Muted while it rings: it stops.
   useEffect(() => {
     if (muted && performance.now() - rangAt.current < TIMER_BELL_MS) silence();

@@ -3,7 +3,7 @@
 // browser can't (see lib/read-panel.ts). Every read THROWS when it fails, so a
 // dropped connection is never mistaken for "there's nothing here".
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { EventPollRow, EventQuestionRow } from "@/app/(officer)/officer/data";
+import type { EventPollRow, EventQuestionRow, RaffleWheelRow } from "@/app/(officer)/officer/data";
 import type { CheckinFlags } from "@/app/(officer)/officer/actions";
 import type { Answer } from "./live-questions";
 import { POLL_COLUMNS, type PollResultRow } from "./live-polls";
@@ -16,6 +16,8 @@ export type PanelData = {
   teams: TeamsOverview;
   questions: EventQuestionRow[];
   polls: EventPollRow[];
+  /** Enough to pick a wheel and spin it. */
+  wheels: Pick<RaffleWheelRow, "id" | "name" | "entrants">[];
   checkin: { count: number; flags: CheckinFlags | null };
   /** What the projector shows. */
   projector: ProjectorPayload | null;
@@ -46,6 +48,14 @@ export const PANEL_READS: { [P in Panel]: (supabase: SupabaseClient, eventId: st
   presence: async (supabase, eventId) => parsePresence(must("presence", await supabase.rpc("event_presence_overview", { p_event_id: eventId }))),
 
   teams: async (supabase, eventId) => parseOverview(must("teams", await supabase.rpc("event_teams_overview", { p_event_id: eventId }))),
+
+  wheels: async (supabase, eventId) => {
+    const wheels = must(
+      "wheels",
+      await supabase.from("raffle_wheels").select("id, name").eq("event_id", eventId).order("created_at", { ascending: true }).returns<{ id: string; name: string }[]>(),
+    );
+    return Promise.all((wheels ?? []).map(async (w) => ({ ...w, entrants: (await rows<unknown>(supabase, "raffle_entrants", { p_wheel_id: w.id })).length })));
+  },
 
   questions: async (supabase, eventId) => {
     const questions = must(

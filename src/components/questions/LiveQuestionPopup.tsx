@@ -26,7 +26,7 @@ import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
  * questions and live polls, one at a time, in that order.
  *
  * Roll calls: "Still here?" at events you're checked in to
- * (public.my_event_presence(), live on rollcall:<event id>). The card on Play
+ * (public.my_event_presence(), live). The card on Play
  * shows the same rows (presence-store).
  *
  * Raffle wins: "You won!" once the win is announced (public.my_raffle_wins(),
@@ -41,9 +41,9 @@ import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
  * revealed, it pops up again to say "Correct!" or "Not quite" (for 5 minutes,
  * even if the quiz was closed; a poll you can still vote in goes first).
  *
- * When an officer closes either one it disappears, live: an empty "changed" on
- * question:<event id> or poll:<event id> (only members checked in to that
- * event, and officers, may listen), then a re-read.
+ * When an officer closes either one it disappears, live: an empty message on
+ * event:<event id> (only members checked in to that event, and officers, may
+ * listen), then a re-read.
  *
  * `eventIds`: events you're checked in to that haven't ended, to listen to.
  */
@@ -62,7 +62,7 @@ export function LiveQuestionPopup({ userId, eventIds }: { userId: string; eventI
     }, []),
   );
 
-  const topics = [...eventIds, ...questions.map((q) => q.event_id)].map((id) => `question:${id}`);
+  const topics = [...eventIds, ...questions.map((q) => q.event_id)].map((id) => `event:${id}/question`);
   useLiveTopics(topics, () => void reload(), 30_000, true);
 
   // Polls. A dismissed poll comes back once if its quiz answer is revealed.
@@ -80,7 +80,7 @@ export function LiveQuestionPopup({ userId, eventIds }: { userId: string; eventI
     }, []),
   );
   useEffect(dropOldPicks, []);
-  const pollTopics = [...eventIds, ...polls.map((p) => p.event_id)].map((id) => `poll:${id}`);
+  const pollTopics = [...eventIds, ...polls.map((p) => p.event_id)].map((id) => `event:${id}/poll`);
   useLiveTopics(pollTopics, () => void reloadPolls(), 30_000, true);
 
   // Roll calls. Each one asks once: "Not now" leaves the card on Play.
@@ -95,7 +95,7 @@ export function LiveQuestionPopup({ userId, eventIds }: { userId: string; eventI
     }, []),
   );
   useEffect(() => providePresence(reloadPresence), [reloadPresence]);
-  useLiveTopics(eventIds.map((id) => `rollcall:${id}`), () => void reloadPresence(), 30_000, true);
+  useLiveTopics(eventIds.map((id) => `event:${id}/rollcall`), () => void reloadPresence(), 30_000, true);
   // Right after a check-in here, and when a roll call runs out.
   useEffect(() => {
     const onCheckedIn = () => void reloadPresence();

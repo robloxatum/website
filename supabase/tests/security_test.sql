@@ -7682,6 +7682,96 @@ do $$ begin
 end $$;
 reset role;
 
+-- ---------------------------------------------------------------------------
+-- One live channel per event (20270117000000)
+-- ---------------------------------------------------------------------------
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+do $$
+declare e uuid := gen_random_uuid(); other uuid := gen_random_uuid();
+begin
+  insert into public.events (id, title, location, starts_at, ends_at, checkin_open) values
+    (e, 'Channel Night', 'BBB', now() - interval '1 hour', now() + interval '2 hours', true),
+    (other, 'Other Night', 'BBB', now() - interval '1 hour', now() + interval '2 hours', true);
+  perform set_config('test.ch', e::text, true), set_config('test.ch_other', other::text, true);
+  insert into public.attendance (event_id, user_id) select e, id from public.profiles where id = pg_temp.k_user(3);
+  delete from realtime.messages;
+end $$;
+
+-- What an officer's own changes send.
+select pg_temp.k_as(2);
+set local role authenticated;
+select public.set_event_team_count(current_setting('test.ch')::uuid, 2);
+select public.update_event_team_settings(current_setting('test.ch')::uuid, null, true, null);
+reset role;
+do $$ declare e text := current_setting('test.ch'); begin
+  assert exists (select 1 from realtime.messages where topic = 'event:' || e and event = 'team' and private and payload - 'id' = '{}'::jsonb), 'event channel: an officer''s team change, empty and private';
+  assert exists (select 1 from realtime.messages where topic = 'team:' || e and event = 'changed'), 'event channel: the old channel still hears it';
+  delete from realtime.messages where topic like 'team:%' or event = 'team';
+end $$;
+
+-- Someone placed as they check in: on a team, and no team message at all.
+insert into public.attendance (event_id, user_id) select current_setting('test.ch')::uuid, pg_temp.k_user(5);
+do $$ declare e text := current_setting('test.ch'); begin
+  assert exists (select 1 from public.event_team_members where event_id = e::uuid and user_id = pg_temp.k_user(5)), 'auto-assign: still placed';
+  assert not exists (select 1 from realtime.messages where topic = 'team:' || e or event = 'team'), 'auto-assign: no message to the room';
+  assert coalesce(current_setting('app.placing_on_check_in', true), '') = '', 'auto-assign: the mark is cleared';
+end $$;
+-- The person who had to wait their turn.
+select pg_temp.k_as(3);
+set local role authenticated;
+select public.place_me_on_team(current_setting('test.ch')::uuid);
+reset role;
+do $$ declare e text := current_setting('test.ch'); begin
+  assert exists (select 1 from public.event_team_members where event_id = e::uuid and user_id = pg_temp.k_user(3)), 'place_me_on_team: placed';
+  assert not exists (select 1 from realtime.messages where topic = 'team:' || e or event = 'team'), 'place_me_on_team: no message to the room';
+  assert coalesce(current_setting('app.placing_on_check_in', true), '') = '', 'place_me_on_team: the mark is cleared';
+  assert not has_function_privilege('anon', 'public.place_me_on_team(uuid)', 'execute')
+     and has_function_privilege('authenticated', 'public.place_me_on_team(uuid)', 'execute'), 'place_me_on_team: signed in only';
+  assert not has_function_privilege('authenticated', 'private.tell_event(uuid, text)', 'execute')
+     and not has_function_privilege('anon', 'private.tell_event(uuid, text)', 'execute'), 'tell_event: nobody calls it';
+end $$;
+-- An officer's change straight after is sent again.
+update public.event_teams set name = 'Loud' where event_id = current_setting('test.ch')::uuid;
+do $$ begin
+  assert exists (select 1 from realtime.messages where topic = 'event:' || current_setting('test.ch') and event = 'team'), 'event channel: sent again afterwards';
+  -- One message under each name below, so "hears nothing" means refused.
+  insert into realtime.messages (topic, extension, payload, event, private)
+    select t, 'broadcast', '{}'::jsonb, 'poll', true from unnest(array['event:' || current_setting('test.ch_other'), 'event:', 'event:x', 'event:not-a-uuid',
+      'event:' || current_setting('test.ch') || 'x', 'event:' || upper(current_setting('test.ch')) || ' ', 'event:zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz', 'event']) t;
+end $$;
+
+create function pg_temp.ch_hears(p_topic text) returns integer language plpgsql as $$
+begin
+  perform set_config('realtime.topic', p_topic, true);
+  return (select count(*) from realtime.messages where topic = p_topic);
+end $$;
+grant execute on function pg_temp.ch_hears(text) to anon, authenticated;
+
+select pg_temp.k_as(3);
+set local role authenticated;
+do $$ declare t text; begin
+  assert pg_temp.ch_hears('event:' || current_setting('test.ch')) > 0, 'event channel: checked in, hears it';
+  assert pg_temp.ch_hears('event:' || current_setting('test.ch_other')) = 0, 'event channel: not checked in there, refused';
+end $$;
+reset role;
+-- Names that aren't an event: refused, with no error, for members and officers.
+do $$ declare who integer; t text; begin
+  foreach who in array array[3, 2] loop
+    perform pg_temp.k_as(who);
+    set local role authenticated;
+    foreach t in array array['event:', 'event:x', 'event:not-a-uuid', 'event:' || current_setting('test.ch') || 'x', 'event:' || upper(current_setting('test.ch')) || ' ', 'event:zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz', 'event'] loop
+      assert pg_temp.ch_hears(t) = 0, 'event channel: refuses "' || t || '"';
+    end loop;
+    reset role;
+  end loop;
+end $$;
+select pg_temp.k_as(2);
+set local role authenticated;
+do $$ begin
+  assert pg_temp.ch_hears('event:' || current_setting('test.ch_other')) = 1, 'event channel: officers hear any event';
+end $$;
+reset role;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;
