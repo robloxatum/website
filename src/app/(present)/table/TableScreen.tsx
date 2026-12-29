@@ -16,22 +16,30 @@ export function TableScreen({ base }: { base: string | null }) {
   const site = base || origin;
   return (
     <ProjectorShell exitHref="/">
-      {site && <Screen url={joinUrl(site, label)} address={`${site.replace(/^https?:\/\//, "").replace(/\/$/, "")}/join`} />}
+      {site && <Screen url={joinUrl(site, label)} address={`${site.replace(/^https?:\/\//, "").replace(/\/$/, "")}/join`} label={label} />}
     </ProjectorShell>
   );
 }
 
-function Screen({ url, address }: { url: string; address: string }) {
+/** `address`: what to type, without the label; it's shown too, so typing it counts for this table. */
+function Screen({ url, address, label }: { url: string; address: string; label: string }) {
   const qr = useCheckinQr(url);
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 pt-4 landscape:flex-row landscape:gap-[6vw]">
       <div className="text-center landscape:max-w-[42vw] landscape:text-left">
         <h1 className="font-display text-[clamp(2.25rem,min(9vw,11vh),7rem)] leading-[1.02] font-extrabold text-fg">
-          Join <span className="text-maize">Roblox at UM</span>
+          Join{" "}
+          <span className="text-maize">
+            Roblox <span className="whitespace-nowrap">at UM</span>
+          </span>
         </h1>
         <p className="mt-[1.5vh] text-[clamp(1.125rem,min(4vw,4.2vh),2.5rem)] font-semibold text-fg">Scan to sign up</p>
         <p className="mt-1 text-[clamp(0.95rem,min(3.2vw,2.8vh),1.5rem)] break-words text-fg-2">
-          Use your umich.edu account, or go to <span className="font-semibold text-fg">{address}</span>
+          Use your umich.edu account, or go to <span className="font-semibold text-fg" data-testid="address">
+            {/* Breaks before the label, and inside it only if it's too long for a line. */}
+            <span className="inline-block max-w-full">{address}</span>
+            {label && <span className="inline-block max-w-full">?src={label}</span>}
+          </span>
         </p>
         <p className="mt-[2vh] hidden text-sm text-fg-3 sm:block">
           An independent student organization, not affiliated with or endorsed by Roblox Corporation.

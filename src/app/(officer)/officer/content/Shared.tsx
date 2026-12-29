@@ -55,7 +55,7 @@ export function SectionCard({
   return (
     <section aria-labelledby={`${id}-title`} className={`${card} p-5 sm:p-6`}>
       <div className="flex flex-col gap-1">
-        <h2 id={`${id}-title`} className="text-xl text-fg">
+        <h2 id={`${id}-title`} className="scroll-mt-24 text-xl text-fg">
           {title}
         </h2>
         <p className="text-sm text-fg-2">{description}</p>

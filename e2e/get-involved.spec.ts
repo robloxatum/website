@@ -179,6 +179,27 @@ test("a form left open while the officers close it or change the list says so, a
   expect((await admin.from("involved_answers").select("user_id")).data).toEqual([]);
 });
 
+test("Edit the list opens Site content at Get involved, and the menu says Site content", async ({ page }) => {
+  await signIn(page, SEEDED.officer, "/officer/involved");
+  await page.getByRole("link", { name: "Edit the list" }).click();
+  await expect(page).toHaveURL(/\/officer\/content#involved-title$/);
+  const heading = page.getByRole("heading", { name: "Get involved", exact: true });
+  const atTop = async () => {
+    await expect(heading).toBeInViewport();
+    const header = (await page.locator("header").first().boundingBox())!;
+    await expect.poll(async () => (await heading.boundingBox())!.y, "clear of the site's top bar").toBeGreaterThanOrEqual(header.y + header.height);
+  };
+  await atTop();
+  const menu = page.getByRole("navigation", { name: "Officer" });
+  if (isPhone(page)) await menu.getByRole("button", { name: "More" }).click();
+  // At once: "Get involved" doesn't stay lit while it fades.
+  const lit = () => menu.locator("a").evaluateAll((links) => links.filter((a) => getComputedStyle(a).backgroundColor !== "rgba(0, 0, 0, 0)").map((a) => a.textContent));
+  expect(await lit()).toEqual(["Site content"]);
+  await expect(menu.locator('[aria-current="page"]')).toHaveText(["Site content"]);
+  await page.reload();
+  await atTop();
+});
+
 test("members can't open the officers' page", async ({ page }) => {
   await signIn(page, SEEDED.member, "/officer/involved");
   await expect(page.getByRole("heading", { name: /Officers only/i })).toBeVisible();
