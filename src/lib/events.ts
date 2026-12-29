@@ -67,7 +67,8 @@ export async function getEventLists(): Promise<{ upcoming: ListedEvent[]; cancel
   };
 }
 
-export async function getPublicEvent(id: string): Promise<PublicEvent | null> {
+/** With the recap link: only the event page uses it, and only once the event is over. */
+export async function getPublicEvent(id: string): Promise<(PublicEvent & { recap_url: string | null }) | null> {
   "use cache";
   cacheTag("events");
   if (!UUID.test(id)) {
@@ -76,7 +77,7 @@ export async function getPublicEvent(id: string): Promise<PublicEvent | null> {
   }
   return publicRead(
     `event ${id.toLowerCase()}`,
-    async () => rows<PublicEvent | null>(await createPublicClient().from("events").select(PUBLIC_COLUMNS).eq("id", id).maybeSingle()),
+    async () => rows<(PublicEvent & { recap_url: string | null }) | null>(await createPublicClient().from("events").select(`${PUBLIC_COLUMNS}, recap_url`).eq("id", id).maybeSingle()),
   );
 }
 

@@ -399,6 +399,7 @@ export function ManageEventView({
                       capacity: event.capacity,
                       flyer: flyerOf(event),
                       cover: uploadedCoverOf(event),
+                      recapUrl: event.recap_url,
                     }}
                   />
                 </section>

@@ -24,6 +24,7 @@ describe("activity log", () => {
     assert.equal(describeChange({ field: "capacity", to: 40 }), "Capacity: none → 40");
     assert.equal(describeChange({ field: "capacity", from: 40 }), "Capacity: 40 → none");
     assert.equal(describeChange({ field: "location", from: "", to: "BBB 1670" }), "Location: none → BBB 1670");
+    assert.equal(describeChange({ field: "recap", to: "https://instagram.com/p/x" }), "Recap link: none → https://instagram.com/p/x");
     assert.equal(describeChange({ field: "flyer" }), "Flyer changed");
     assert.equal(describeChange({ field: "category", from: "a", to: "b" }, (f, v) => `${f}-${v}`), "Category: category-a → category-b");
   });

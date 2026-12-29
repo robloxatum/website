@@ -60,6 +60,7 @@ type Event = {
   checkin_reopened: boolean;
   flyer_path: string | null;
   cover_path: string | null;
+  recap_url: string | null;
   created_at: string;
   updated_at: string;
   state: string;
@@ -86,7 +87,7 @@ export async function GET() {
       all<Event>(
         supabase,
         "events",
-        "id, title, description, location, category, starts_at, ends_at, capacity, checkin_open, checkin_reopened, flyer_path, cover_path, created_at, updated_at, state",
+        "id, title, description, location, category, starts_at, ends_at, capacity, checkin_open, checkin_reopened, flyer_path, cover_path, recap_url, created_at, updated_at, state",
         ["starts_at", "id"],
       ),
       all<Attendance>(
@@ -124,10 +125,10 @@ export async function GET() {
     {
       name: "events.csv",
       data: toCsv([
-        ["id", "title", "category", "starts_at", "ends_at", "location", "capacity", "description", "checkin_open", "checkin_reopened", "flyer_path", "cover_path", "created_at", "updated_at", "state"],
+        ["id", "title", "category", "starts_at", "ends_at", "location", "capacity", "description", "checkin_open", "checkin_reopened", "flyer_path", "cover_path", "created_at", "updated_at", "state", "recap_url"],
         ...events.map((e) => [
           e.id, e.title, e.category, e.starts_at, e.ends_at, e.location, e.capacity, e.description,
-          e.checkin_open ? "yes" : "no", e.checkin_reopened ? "yes" : "no", e.flyer_path, e.cover_path, e.created_at, e.updated_at, e.state,
+          e.checkin_open ? "yes" : "no", e.checkin_reopened ? "yes" : "no", e.flyer_path, e.cover_path, e.created_at, e.updated_at, e.state, e.recap_url,
         ]),
       ]),
     },
