@@ -5,6 +5,7 @@ import { useCallback, useState } from "react";
 import { CodeTiles } from "@/components/present/CodeTiles";
 import { ProjectorFrame } from "@/components/projector/ProjectorFrame";
 import { ProjectorStage } from "@/components/projector/ProjectorStage";
+import { TimerCorner } from "@/components/projector/ProjectorTimer";
 import { parseProjectorPayload, type ProjectorPayload, type ScreenReply } from "@/lib/projector";
 import { useLiveTopics, useRefresh } from "@/lib/use-live-topics";
 
@@ -46,8 +47,9 @@ export function PairedScreen() {
   );
   useLiveTopics(channel ? [`screen:${channel}`] : [], () => void reload(), ASK_MS, true);
 
+  const timer = shown && "payload" in shown ? shown.payload.timer : null;
   return (
-    <ProjectorFrame>
+    <ProjectorFrame corner={timer && !timer.big && <TimerCorner timer={timer} />}>
       {!shown ? (
         <p className="grid min-h-0 flex-1 place-items-center font-display text-2xl font-bold text-maize sm:text-5xl">Getting a code…</p>
       ) : "payload" in shown ? (

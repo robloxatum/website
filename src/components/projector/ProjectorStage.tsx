@@ -12,6 +12,7 @@ import { kindLabel } from "@/lib/live-polls";
 import { ANSWER_MAX } from "@/lib/live-questions";
 import { clock } from "@/lib/presence";
 import { projectorPollRows, type ProjectorPayload } from "@/lib/projector";
+import { TimerBig } from "./ProjectorTimer";
 import { RaffleStage } from "./RaffleStage";
 
 type Of<V extends ProjectorPayload["view"]> = Extract<ProjectorPayload, { view: V }>;
@@ -24,7 +25,9 @@ type Of<V extends ProjectorPayload["view"]> = Extract<ProjectorPayload, { view: 
 export function ProjectorStage({ payload: p, checkinUrl }: { payload: ProjectorPayload; checkinUrl: string }) {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col" data-testid="projector-view" data-view={p.view}>
-      {p.view === "poll" ? (
+      {p.timer?.big ? (
+        <TimerBig timer={p.timer} title={p.title} />
+      ) : p.view === "poll" ? (
         <WithCheckin p={p} checkinUrl={checkinUrl} over={p.data.status === "closed"}>
           <PollView p={p} />
         </WithCheckin>

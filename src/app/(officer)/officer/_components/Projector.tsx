@@ -88,6 +88,7 @@ export function ProjectorBar() {
             {on ? (
               <>
                 Projector: <strong className="font-semibold text-fg">{VIEW_NAMES[view]}</strong>
+                {p?.timer?.big && " (behind the timer)"}
               </>
             ) : (
               <>

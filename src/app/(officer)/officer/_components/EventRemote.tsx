@@ -16,6 +16,7 @@ import { LiveCheckinToggle } from "./EventConsole";
 import { PollActions } from "./LivePollsPanel";
 import { RollCallControl, usePresence } from "./Presence";
 import { PollOnProjector, ProjectorButton, QuestionOnProjector, useProjector, WheelOnProjector } from "./Projector";
+import { RemoteTimer } from "./RemoteTimer";
 
 export type RemoteData = { polls: EventPollRow[]; questions: EventQuestionRow[]; teams: TeamsOverview; wheels: RaffleWheelRow[] };
 
@@ -122,6 +123,7 @@ export function EventRemote({ eventId, initial, openTab }: { eventId: string; in
               {VIEW_NAMES[view]}
               {name && <span className="block text-base font-semibold text-fg-2">{name}</span>}
             </p>
+            {p?.timer?.big && <p className="mt-1 text-sm text-fg-2">Behind the timer, which fills the screen.</p>}
             {!on && <p className="mt-1 text-sm text-fg-2">Will show when the projector opens.</p>}
             {p?.set_by_name && view !== "idle" && <p className="mt-1 text-xs text-fg-3">Set by {shortName({ full_name: p.set_by_name, uniqname: "officer" })}</p>}
           </div>
@@ -134,6 +136,8 @@ export function EventRemote({ eventId, initial, openTab }: { eventId: string; in
           </p>
         )}
       </div>
+
+      <RemoteTimer />
 
       <div role="group" aria-label="Show on the projector" className="space-y-3">
         <div className="grid grid-cols-3 gap-2">

@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { getProfile } from "@/lib/auth";
 import { isUuid } from "@/lib/events";
-import { cleanPairingCode, isProjectorView, parseProjectorStatus, spinIsOver, type ProjectorStatus, type ProjectorView } from "@/lib/projector";
+import { cleanPairingCode, isProjectorView, parseProjectorStatus, spinIsOver, TIMER_ACTIONS, TIMER_MAX, TIMER_MIN, type ProjectorStatus, type ProjectorView, type TimerAction } from "@/lib/projector";
 import { announceAfterSpin, claimRaffleWins, sendDueRaffleWins, sendRaffleWins } from "@/lib/push/send";
 import { createClient } from "@/lib/supabase/server";
 
@@ -84,6 +84,15 @@ export async function hideProjectorCount(eventId: string, hide: boolean): Result
   if (!isUuid(eventId)) return { error: "Unknown event." };
   const { error } = await supabase.rpc("set_projector_count", { p_event_id: eventId, p_hide: hide === true });
   return error ? { error: say(error, "Couldn't change the projector. Please try again.") } : {};
+}
+
+/** Runs the countdown on the projector. `seconds`: only to start it. */
+export async function controlTimer(eventId: string, action: TimerAction, seconds: number | null = null): Result {
+  const supabase = await officerClient();
+  if (!isUuid(eventId) || !TIMER_ACTIONS.includes(action)) return { error: "Unknown timer." };
+  if (action === "start" && !(Number.isInteger(seconds) && seconds! >= TIMER_MIN && seconds! <= TIMER_MAX)) return { error: "Pick a time from 5 seconds to 3 hours." };
+  const { error } = await supabase.rpc("control_projector_timer", { p_event_id: eventId, p_action: action, p_seconds: action === "start" ? seconds : null });
+  return error ? { error: say(error, "Couldn't change the timer. Please try again.") } : {};
 }
 
 /** Spin the wheel on the projector. `skipDrawId`: a winner who isn't here, so off the wheel first. */
