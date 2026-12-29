@@ -46,6 +46,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The local database's ports (supabase/config.toml) are in the range Linux
+      # hands to outgoing connections; one of those on 54322 stops it starting.
+      - run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - uses: ./.github/actions/setup
         with:
           browser: "true"
@@ -66,6 +69,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The local database's ports (supabase/config.toml) are in the range Linux
+      # hands to outgoing connections; one of those on 54322 stops it starting.
+      - run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - uses: ./.github/actions/setup
         with:
           browser: "true"
