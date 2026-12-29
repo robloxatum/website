@@ -3,7 +3,7 @@
 // keep focus inside, and closing an inline form gives focus back.
 import type { Page } from "@playwright/test";
 import { checkInAs, createEvent, createUser, SEEDED, type TestEvent, type TestUser } from "./support/db";
-import { expect, isPhone, signIn, test } from "./support/fixtures";
+import { answers, expect, isPhone, signIn, test } from "./support/fixtures";
 
 let live: TestEvent;
 let member: TestUser;
@@ -116,6 +116,7 @@ test("officer event page: opening a form moves focus in, cancelling gives it bac
   test.skip(isPhone(page), "same code on phones");
   await signIn(page, SEEDED.officer, `/officer/events/${live.id}`);
   const add = page.getByRole("button", { name: "Add a server" }).or(page.getByRole("button", { name: /Add (another )?server|Post/ })).first();
+  await answers(add);
   await add.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByLabel("Roblox private server link")).toBeFocused();
