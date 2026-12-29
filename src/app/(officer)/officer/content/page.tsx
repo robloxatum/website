@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { ScrollToHash } from "@/components/content/ScrollToHash";
 import { OfficersOnly } from "@/components/OfficersOnly";
 import { Alert } from "@/components/ui/Alert";
 import { PageHeader, Skeleton } from "@/components/ui/Primitives";
@@ -40,6 +41,7 @@ async function Content() {
   }
   return (
     <div className="space-y-8">
+      <ScrollToHash />
       <LinksSection links={content.links} edit={content.edits.links} />
       <JoinSection content={{ faq: content.faq, whatWeDo: content.whatWeDo }} edit={content.edits.join} />
       <FeaturedSection featured={content.featured} edit={content.edits.featured} />

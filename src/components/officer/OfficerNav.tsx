@@ -38,7 +38,7 @@ export const OfficerSidebar = withPathnameProps(function OfficerSidebarInner({ p
             key={item.href}
             href={item.href}
             aria-current={on ? "page" : undefined}
-            className={`flex min-h-12 items-center gap-3 rounded-xl border px-3 font-semibold transition-colors duration-150 ${
+            className={`flex min-h-12 items-center gap-3 rounded-xl border px-3 font-semibold ${
               on ? "border-maize/50 bg-maize/12 text-maize" : "border-transparent text-fg-2 hover:bg-white/[0.05] hover:text-fg"
             }`}
           >

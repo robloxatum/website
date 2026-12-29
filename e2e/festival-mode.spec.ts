@@ -45,6 +45,8 @@ test("an officer starts a session, sees sign-ups live and ends it", async ({ pag
   const qr = laptop.getByRole("img", { name: /^QR code to join/ });
   expect(new URL((await qr.getAttribute("data-link"))!).search).toBe(`?src=${label}`);
   expect(new URL((await qr.getAttribute("data-link"))!).pathname).toBe("/join");
+  // Typed instead of scanned: the same address, so it counts for this table too.
+  await expect(laptop.getByTestId("address")).toHaveText((await qr.getAttribute("data-link"))!.replace(/^https?:\/\//, ""));
 
   // Someone scans it and signs up in that tab.
   const visitor = await (await browser.newContext()).newPage();
@@ -93,6 +95,7 @@ test("the big screen: public, fits one screen at every size, keeps the screen aw
   for (const [name, width, height] of [
     ["laptop", 1280, 800],
     ["big-screen", 1920, 1080],
+    ["small-laptop", 1024, 768],
     ["tablet", 820, 1180],
     ["phone", 375, 667],
     ["phone-sideways", 844, 390],
@@ -100,7 +103,7 @@ test("the big screen: public, fits one screen at every size, keeps the screen aw
     await page.setViewportSize({ width, height });
     await page.goto("/table?src=winterfest-27");
     const qr = page.getByRole("img", { name: /^QR code to join/ });
-    for (const part of [qr, page.getByRole("heading", { name: "Join Roblox at UM" }), page.getByRole("link", { name: "Exit" }), page.getByText("Scan to sign up")]) {
+    for (const part of [qr, page.getByRole("heading", { name: "Join Roblox at UM" }), page.getByRole("link", { name: "Exit" }), page.getByText("Scan to sign up"), page.getByTestId("address")]) {
       await expect(part).toBeVisible();
       const b = (await part.boundingBox())!;
       expect(b.x >= 0 && b.y >= 0 && b.x + b.width <= width + 0.5 && b.y + b.height <= height + 0.5, `${name}: on screen ${JSON.stringify(b)}`).toBe(true);
@@ -108,13 +111,26 @@ test("the big screen: public, fits one screen at every size, keeps the screen aw
     const heading = (await page.getByRole("heading", { name: "Join Roblox at UM" }).boundingBox())!;
     expect(heading.y, `${name}: the title is clear of the top bar`).toBeGreaterThanOrEqual((await page.getByRole("link", { name: "Exit" }).boundingBox())!.y + 44);
     expect((await qr.boundingBox())!.width, `${name}: a big code`).toBeGreaterThan(Math.min(width, height) * 0.5);
+    expect(
+      await page.getByText("at UM", { exact: true }).evaluate((el) => el.getClientRects().length),
+      `${name}: "at UM" on one line`,
+    ).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollHeight), `${name}: no scrolling`).toBeLessThanOrEqual(height);
     await expectAccessible(page, `big screen, ${name}`);
     await shot(page, `qr-screen-${name}`);
   }
   expect(await page.evaluate(() => (window as unknown as { awake?: boolean }).awake)).toBe(true);
+  // The longest label still fits.
+  for (const [width, height] of [[1024, 768], [375, 667], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto(`/table?src=${"longest-label-".repeat(4).slice(0, 47)}x`);
+    const b = (await page.getByTestId("address").boundingBox())!;
+    expect(b.x >= 0 && b.x + b.width <= width && b.y + b.height <= height, `long label at ${width}: ${JSON.stringify(b)}`).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
   // Without a label it still goes to Join.
   await page.goto("/table");
+  await expect(page.getByTestId("address")).toHaveText(/\/join$/);
   expect(new URL((await page.getByRole("img", { name: /^QR code to join/ }).getAttribute("data-link"))!).search).toBe("");
 });
 
