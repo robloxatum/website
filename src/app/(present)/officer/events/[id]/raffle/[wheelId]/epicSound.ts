@@ -247,6 +247,18 @@ export const cheer = quiet(() => {
   play("cheer", { gain: 0.8, fadeIn: 0.05 });
 });
 
+/** The projector timer reached zero: a two-note bell, four times. */
+export const timerBell = quiet(() => {
+  const a = ready();
+  if (!a) return;
+  for (let i = 0; i < 4; i++) {
+    const at = a.ctx.currentTime + 0.02 + i * 0.7;
+    tone(a, at, { type: "triangle", from: 1047, gain: 0.7, decay: 0.45 });
+    tone(a, at + 0.18, { type: "triangle", from: 1319, gain: 0.7, decay: 0.5 });
+  }
+});
+export const TIMER_BELL_MS = 3000;
+
 /** Every sound stops at once, even ones already scheduled (Exit, or skipping to the end). */
 export const silence = quiet(() => {
   stopDrumroll(false);

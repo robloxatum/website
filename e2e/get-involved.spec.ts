@@ -2,7 +2,7 @@
 // change and withdraw, officers read, and the owner's log says who opened it.
 import { mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { admin, clientAs, createUser, SEEDED, userByUniqname } from "./support/db";
 import { expect, expectAccessible, expectLayoutOk, isPhone, signIn, test } from "./support/fixtures";
 
@@ -20,6 +20,16 @@ async function shot(page: Page, name: string, fullPage = true) {
   mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: `${dir}/${name}-${isPhone(page) ? "phone" : "desktop"}.png`, fullPage });
 }
+/**
+ * A public page that was already being rebuilt when an officer saved can show
+ * the version from before for about 5 seconds (src/lib/refresh-cache.ts), so a
+ * visitor reloads. One that stays wrong still fails.
+ */
+const reloadUntilVisible = (page: Page, what: Locator) =>
+  expect(async () => {
+    if (!(await what.isVisible())) await page.reload();
+    await expect(what).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
 const look = async (page: Page, name: string) => {
   await expectLayoutOk(page, name);
   await expectAccessible(page, name);
@@ -68,12 +78,14 @@ test("officers write the list and open it; a member answers, changes it and with
   await expect(officer.getByRole("heading", { name: "The form is open", exact: true })).toBeVisible();
   for (const path of ["/about", "/links"]) {
     await page.goto(path);
-    await expect(page.getByRole("link", { name: "Help run the club" })).toHaveAttribute("href", "/get-involved");
+    const link = page.getByRole("link", { name: "Help run the club" });
+    await reloadUntilVisible(page, link);
+    await expect(link).toHaveAttribute("href", "/get-involved");
   }
 
   // Signed out: the list and a way in.
   await page.goto("/get-involved");
-  await expect(page.getByText("Plan and run game nights.")).toBeVisible();
+  await reloadUntilVisible(page, page.getByText("Plan and run game nights."));
   await expect(page.getByRole("link", { name: "Sign in to answer" })).toHaveAttribute("href", "/login?next=/get-involved");
   await look(page, "signed-out");
 
@@ -121,7 +133,8 @@ test("officers write the list and open it; a member answers, changes it and with
   await expect(officer.getByRole("heading", { name: "The form is closed" })).toBeVisible();
   await page.goto("/profile");
   await page.getByRole("link", { name: "Your Get involved answer" }).click();
-  await expect(page.getByRole("heading", { name: "Your answer" })).toBeVisible();
+  await expect(page).toHaveURL(/\/get-involved$/);
+  await reloadUntilVisible(page, page.getByRole("heading", { name: "Your answer" }));
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await look(page, "closed-with-answer");
   await page.getByRole("button", { name: "Withdraw my answer" }).click();

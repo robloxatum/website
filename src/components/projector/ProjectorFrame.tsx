@@ -13,9 +13,10 @@ const IDLE_MS = 2500;
 /**
  * A projector's whole screen. Nothing on it but the view: the first click goes
  * full screen (and lets the raffle's sounds play), and moving the mouse shows
- * a small Exit (and Full screen, when it isn't) for a moment.
+ * a small Exit (and Full screen, when it isn't) for a moment. `corner`: stays
+ * in the top right (the timer).
  */
-export function ProjectorFrame({ exitHref, children }: { exitHref?: string; children: React.ReactNode }) {
+export function ProjectorFrame({ exitHref, corner, children }: { exitHref?: string; corner?: React.ReactNode; children: React.ReactNode }) {
   const [active, setActive] = useState(true);
   const [full, setFull] = useState(false);
   useWakeLock();
@@ -55,26 +56,29 @@ export function ProjectorFrame({ exitHref, children }: { exitHref?: string; chil
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,#123a5f_0%,transparent_60%)]" />
       <div className="relative flex min-h-9 shrink-0 items-center justify-between gap-3">
         <Wordmark tone="white" className="h-7 w-auto min-w-0 object-contain object-left sm:h-11" />
-        {/* Still reached with Tab when it's faded. */}
-        <div className={`flex shrink-0 gap-2 transition-opacity focus-within:opacity-100 ${active ? "" : "opacity-0"}`} data-testid="projector-tools">
-          {!full && (
-            <button type="button" className={button({ variant: "secondary", size: "sm" })}>
-              <Maximize aria-hidden="true" />
-              Full screen
-            </button>
-          )}
-          {exitHref && (
-            <Link
-              href={exitHref}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (document.fullscreenElement) void document.exitFullscreen();
-              }}
-              className={button({ variant: "secondary", size: "sm" })}
-            >
-              Exit
-            </Link>
-          )}
+        <div className="flex shrink-0 items-center gap-2 sm:gap-4">
+          {/* Still reached with Tab when it's faded. */}
+          <div className={`flex shrink-0 gap-2 transition-opacity focus-within:opacity-100 ${active ? "" : "opacity-0"}`} data-testid="projector-tools">
+            {!full && (
+              <button type="button" className={button({ variant: "secondary", size: "sm" })}>
+                <Maximize aria-hidden="true" />
+                Full screen
+              </button>
+            )}
+            {exitHref && (
+              <Link
+                href={exitHref}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (document.fullscreenElement) void document.exitFullscreen();
+                }}
+                className={button({ variant: "secondary", size: "sm" })}
+              >
+                Exit
+              </Link>
+            )}
+          </div>
+          {corner}
         </div>
       </div>
       {children}

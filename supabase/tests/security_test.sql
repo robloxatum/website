@@ -7548,6 +7548,102 @@ do $$ begin
   assert (select array_agg(joined order by started_at) from private.tabling_sessions where label = 'other-table') = array[1, 0], 'tabling: nothing counted after it was over';
 end $$;
 
+-- The projector timer: officers run it, screens only see it.
+insert into public.events (title, starts_at, ends_at, checkin_open) values ('Timer Night', now() - interval '1 hour', now() + interval '1 hour', true);
+select set_config('test.pt', (select id::text from public.events where title = 'Timer Night'), true);
+create function pg_temp.pt() returns uuid language sql as $$ select current_setting('test.pt')::uuid $$;
+create function pg_temp.pt_timer() returns jsonb language sql as $$ select nullif(public.projector_view(pg_temp.pt()) -> 'timer', 'null') $$;
+create function pg_temp.pt_do(a text, s int default null) returns jsonb language plpgsql as $$ begin
+  perform public.control_projector_timer(pg_temp.pt(), a, s);
+  return pg_temp.pt_timer();
+end $$;
+create function pg_temp.pt_near(t jsonb, ms int) returns boolean language sql as $$ select (t ->> 'left_ms')::int between ms - 5000 and ms $$;
+grant execute on function pg_temp.pt(), pg_temp.pt_timer(), pg_temp.pt_do(text, int), pg_temp.pt_near(jsonb, int) to authenticated;
+
+select pg_temp.k_as(3);
+set local role authenticated;
+do $$ begin
+  assert pg_temp.k_err(format('select public.control_projector_timer(%L, %L, 60)', pg_temp.pt(), 'start')) = '42501', 'timer: members can''t';
+end $$;
+reset role;
+do $$ begin
+  assert not has_function_privilege('anon', 'public.control_projector_timer(uuid,text,integer)', 'execute')
+     and not has_function_privilege('authenticated', 'private.projector_timer(public.event_projector)', 'execute'), 'timer: officers only';
+end $$;
+
+select pg_temp.k_as(2);
+set local role authenticated;
+do $$ declare t jsonb; bad text; begin
+  assert pg_temp.pt_timer() is null, 'timer: none at first';
+  foreach bad in array array['4', '10801', 'null'] loop
+    assert pg_temp.k_err(format('select public.control_projector_timer(%L, %L, %s)', pg_temp.pt(), 'start', bad)) = '22023', 'timer: refuses ' || bad;
+  end loop;
+  assert pg_temp.k_err(format('select public.control_projector_timer(%L, %L)', pg_temp.pt(), 'explode')) = '22023', 'timer: only known actions';
+  assert pg_temp.k_err(format('select public.control_projector_timer(%L, %L)', pg_temp.pt(), 'add')) = 'P0001', 'timer: nothing to add to';
+  t := pg_temp.pt_do('stop');
+  assert t is null, 'timer: stopping none is fine';
+
+  t := pg_temp.pt_do('start', 300);
+  assert (t ->> 'running')::boolean and (t ->> 'big')::boolean and not (t ->> 'muted')::boolean and pg_temp.pt_near(t, 300000), 'timer: starts, filling the check-in screen ' || t::text;
+  assert (public.projector_status(pg_temp.pt()) #>> '{projector,timer,running}')::boolean, 'timer: the remote sees it';
+  t := pg_temp.pt_do('add');
+  assert pg_temp.pt_near(t, 360000), 'timer: a minute more';
+  t := pg_temp.pt_do('pause');
+  assert not (t ->> 'running')::boolean and pg_temp.pt_near(t, 360000) and pg_temp.pt_do('pause') = t, 'timer: pauses, once';
+  t := pg_temp.pt_do('add');
+  assert not (t ->> 'running')::boolean and pg_temp.pt_near(t, 420000), 'timer: a minute more while paused';
+  t := pg_temp.pt_do('resume');
+  assert (t ->> 'running')::boolean and pg_temp.pt_near(t, 420000), 'timer: goes on';
+  assert not (pg_temp.pt_do('corner') ->> 'big')::boolean and (pg_temp.pt_do('big') ->> 'big')::boolean, 'timer: corner and full';
+  assert (pg_temp.pt_do('mute') ->> 'muted')::boolean and not (pg_temp.pt_do('unmute') ->> 'muted')::boolean, 'timer: mute';
+  t := pg_temp.pt_do('start', 10800);
+  assert pg_temp.pt_near(pg_temp.pt_do('add'), 10800000), 'timer: never over 3 hours';
+  t := pg_temp.pt_do('pause');
+  assert pg_temp.pt_near(pg_temp.pt_do('add'), 10800000), 'timer: nor while paused';
+
+  -- Showing something else moves it to the corner; starting over something else starts it there.
+  perform public.set_event_team_count(pg_temp.pt(), 2);
+  perform public.set_projector(pg_temp.pt(), 'teams');
+  t := pg_temp.pt_timer();
+  assert t is not null and not (t ->> 'big')::boolean, 'timer: in the corner once something is picked';
+  assert not (pg_temp.pt_do('start', 60) ->> 'big')::boolean, 'timer: starts in the corner over teams';
+  assert pg_temp.pt_do('stop') is null, 'timer: stops';
+  assert public.projector_view(pg_temp.pt()) ->> 'view' = 'teams', 'timer: the rest stays as it was';
+  t := pg_temp.pt_do('start', 60);
+end $$;
+reset role;
+
+-- At zero it says so for a minute, can be given more time, then leaves by itself.
+update public.event_projector set timer_ends_at = clock_timestamp() - interval '10 seconds' where event_id = pg_temp.pt();
+set local role authenticated;
+do $$ declare t jsonb := pg_temp.pt_timer(); begin
+  assert (t ->> 'left_ms')::int < 0 and (pg_temp.pt_do('pause') ->> 'running')::boolean, 'timer: over, and there''s nothing to pause';
+  assert pg_temp.pt_near(pg_temp.pt_do('add'), 60000), 'timer: a minute from zero';
+end $$;
+reset role;
+update public.event_projector set timer_ends_at = clock_timestamp() - interval '61 seconds' where event_id = pg_temp.pt();
+set local role authenticated;
+do $$ begin
+  assert pg_temp.pt_timer() is null, 'timer: gone a minute after zero';
+  assert pg_temp.k_err(format('select public.control_projector_timer(%L, %L)', pg_temp.pt(), 'add')) = 'P0001', 'timer: and it stays gone';
+end $$;
+reset role;
+
+-- Screens hear of it, and a cancelled event has none.
+do $$ declare n int; begin
+  delete from realtime.messages;
+  update public.event_projector set timer_ends_at = now() + interval '5 minutes' where event_id = pg_temp.pt();
+  select count(*) into n from realtime.messages where private and payload - 'id' = '{}'::jsonb and topic = 'projector:' || pg_temp.pt();
+  assert n = 1, 'timer: one empty message';
+  update public.events set state = 'cancelled' where id = pg_temp.pt();
+end $$;
+set local role authenticated;
+do $$ begin
+  assert pg_temp.pt_timer() is null, 'timer: none once cancelled';
+  assert pg_temp.k_err(format('select public.control_projector_timer(%L, %L, 60)', pg_temp.pt(), 'start')) = 'P0001', 'timer: can''t start once cancelled';
+end $$;
+reset role;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;
