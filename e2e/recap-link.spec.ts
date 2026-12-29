@@ -39,6 +39,7 @@ test("an officer adds the recap link; visitors see it once the event is over; th
   await expect(page.getByText("Saved!")).toBeVisible();
   expect(await recapOf(ev.id)).toBe(POST);
   await page.goto(`/officer/events/${ev.id}?tab=details`);
+  await expect(input).toBeVisible(); // it arrives hidden first, and already has its value then
   await expect(input).toHaveValue(POST);
   await expectLayoutOk(page, "event details with a recap link");
   await expectAccessible(page, "event details with a recap link");
