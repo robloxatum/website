@@ -57,6 +57,8 @@ export type ListedEvent = PublicEvent & { status: EventStatus; attendance: numbe
 
 /** Event as officers see it, including check-in state. */
 export type OfficerEvent = PublicEvent & {
+  /** The club's Instagram or TikTok post about it; its page links to it once it's over. */
+  recap_url: string | null;
   checkin_open: boolean;
   checkin_reopened: boolean;
   /** Check-in reopened after the event closes itself then. */

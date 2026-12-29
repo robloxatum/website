@@ -22,6 +22,7 @@ import {
 } from "@/lib/flyers";
 import { eventTimeWarning } from "@/lib/event-times";
 import { fromClubInputValue } from "@/lib/time";
+import { RECAP_MAX } from "@/lib/recap";
 import { stripImageMetadata, sniffImageType } from "@/lib/strip-metadata";
 import { createClient } from "@/lib/supabase/client";
 import type { EventCategory } from "@/lib/types";
@@ -42,6 +43,7 @@ type Defaults = {
   capacity?: number | null;
   flyer?: Flyer | null;
   cover?: Cover | null;
+  recapUrl?: string | null;
 };
 
 type Upload = { path: string; width: number; height: number };
@@ -277,6 +279,28 @@ function Fields({ defaults, version, onTouched }: { defaults: Defaults; version?
       <CoverField current={defaults.cover ?? null} title={defaults.title} />
 
       <FlyerField current={defaults.flyer ?? null} title={defaults.title} />
+
+      {defaults.id && (
+        <div>
+          <label htmlFor="recap_url" className={label}>
+            Recap post link <span className="font-normal text-fg-3">(optional)</span>
+          </label>
+          <input
+            id="recap_url"
+            name="recap_url"
+            inputMode="url"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={RECAP_MAX * 2}
+            defaultValue={defaults.recapUrl ?? ""}
+            className={field}
+            placeholder="instagram.com/p/…"
+            aria-describedby="recap-help"
+          />
+          <p id="recap-help" className="mt-1 text-xs text-fg-3">The club&apos;s Instagram or TikTok post. Once the event is over, its page shows &ldquo;See the recap&rdquo;.</p>
+        </div>
+      )}
 
       {state.error && <Alert tone="error" title={state.error} />}
 

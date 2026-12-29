@@ -11,6 +11,7 @@ export type EventDetails = {
   capacity: number | null;
   flyer_path: string | null;
   cover_path: string | null;
+  recap_url: string | null;
 };
 
 /**
@@ -18,6 +19,6 @@ export type EventDetails = {
  * was opened with, so a save can tell that somebody changed them meanwhile.
  */
 export function eventVersion(e: EventDetails): string {
-  const fields = [e.title, e.location, e.description, Date.parse(e.starts_at), Date.parse(e.ends_at), e.category, e.capacity, e.flyer_path, e.cover_path];
+  const fields = [e.title, e.location, e.description, Date.parse(e.starts_at), Date.parse(e.ends_at), e.category, e.capacity, e.flyer_path, e.cover_path, e.recap_url];
   return createHash("sha256").update(JSON.stringify(fields)).digest("base64url").slice(0, 22);
 }

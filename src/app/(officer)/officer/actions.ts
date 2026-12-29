@@ -14,6 +14,7 @@ import { normalizeLink, normalizeMessage } from "@/lib/announcement";
 import { GAME_SERVERS_MAX, defaultServerLabel, moveId, normalizeGameLabel, normalizeGameLink, normalizeServerHost, sortServers } from "@/lib/game-links";
 import { COVER_MIN_HEIGHT, COVER_MIN_WIDTH, COVER_PATH, FLYER_BUCKET, FLYER_MAX_DIMENSION, FLYER_PATH } from "@/lib/flyers";
 import { announceAfterSpin, claimRaffleWins, notifyGameLinkLive, notifyRollCall, notifyTeams, sendRaffleWins } from "@/lib/push/send";
+import { normalizeRecapUrl } from "@/lib/recap";
 import { normalizeTeamName, parseTeamMax, TEAMS_MAX, TEAMS_MIN } from "@/lib/teams";
 import { cleanWheelName, wheelNameError, type DrawResult, type Entrant, type RaffleGroups } from "@/lib/raffle";
 import { cleanText, questionError } from "@/lib/live-questions";
@@ -79,7 +80,7 @@ function readImageField(formData: FormData, kind: ImageKind) {
   return { values: { [`${kind}_path`]: path, [`${kind}_width`]: width, [`${kind}_height`]: height }, path };
 }
 
-const DETAIL_COLUMNS = "title, location, description, starts_at, ends_at, category, capacity, flyer_path, cover_path, updated_at";
+const DETAIL_COLUMNS = "title, location, description, starts_at, ends_at, category, capacity, flyer_path, cover_path, recap_url, updated_at";
 
 /**
  * Saves an event's details, unless somebody changed them since this form was
@@ -132,12 +133,17 @@ export async function saveEvent(_prev: EventFormState, formData: FormData): Prom
     return { error: "Capacity must be a whole number from 1 to 100,000, or left empty." };
   }
 
+  // Only asked for once the event exists; a form without it leaves it as it is.
+  const recapRaw = formData.get("recap_url");
+  const recap = recapRaw === null ? null : normalizeRecapUrl(String(recapRaw));
+  if (recap && "error" in recap) return { error: recap.error };
+
   const flyer = readImageField(formData, "flyer");
   if ("error" in flyer) return { error: flyer.error };
   const cover = readImageField(formData, "cover");
   if ("error" in cover) return { error: cover.error };
 
-  const values = { title, location, description, starts_at: startsAt, ends_at: endsAt, category, capacity, ...flyer.values, ...cover.values };
+  const values = { title, location, description, starts_at: startsAt, ends_at: endsAt, category, capacity, ...(recap && { recap_url: recap.url }), ...flyer.values, ...cover.values };
   const supabase = await createClient();
 
   // Make sure uploaded files really are in the bucket, so the page never shows a broken image.

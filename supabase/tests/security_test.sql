@@ -7644,6 +7644,44 @@ do $$ begin
 end $$;
 reset role;
 
+-- The recap link: officers set it, everyone reads it, only Instagram and TikTok, and it's logged.
+insert into public.events (title, starts_at, ends_at) values ('Recap Night', now() - interval '3 hours', now() - interval '1 hour');
+select set_config('test.rc', (select id::text from public.events where title = 'Recap Night'), true);
+create function pg_temp.rc_set(u text) returns text language sql as $$ select format('update public.events set recap_url = %L where id = %L', u, current_setting('test.rc')) $$;
+grant execute on function pg_temp.rc_set(text) to anon, authenticated;
+select pg_temp.k_as(3);
+set local role authenticated;
+do $$ declare n int; begin
+  execute pg_temp.rc_set('https://www.instagram.com/p/member/');
+  get diagnostics n = row_count;
+  assert n = 0, 'recap: members change nothing';
+end $$;
+reset role;
+select pg_temp.k_as(2);
+set local role authenticated;
+do $$ declare u text; begin
+  foreach u in array array['https://www.instagram.com/p/Abc_1-2/', 'https://instagram.com/reel/x?igsh=a%3D', 'https://www.tiktok.com/@robloxatum/video/123', 'https://vm.tiktok.com/ZMabc/', 'https://tiktok.com/t/x'] loop
+    assert pg_temp.k_err(pg_temp.rc_set(u)) = 'ok', 'recap: takes ' || u;
+  end loop;
+  foreach u in array array['http://www.instagram.com/p/x', 'https://instagram.com', 'https://instagram.com/', 'https://instagram.com.evil.example/p/x', 'https://evil.example/instagram.com/p/x', 'https://evilinstagram.com/p/x',
+    'https://instagram.com@evil.example/x', 'https://youtube.com/x', 'javascript:alert(1)', '', 'https://instagram.com/p/x y', 'https://instagram.com/p/"x', E'https://instagram.com/p/x\nhttps://evil.example', 'https://instagram.com/' || repeat('x', 300)] loop
+    assert pg_temp.k_err(pg_temp.rc_set(u)) = '23514', 'recap: refuses ' || u;
+  end loop;
+end $$;
+reset role;
+do $$ begin
+  assert (select count(*) from public.events where id = current_setting('test.rc')::uuid and recap_url = 'https://tiktok.com/t/x') = 1, 'recap: the last good one stays';
+  assert exists (select 1 from private.audit_log l where l.event_id = current_setting('test.rc')::uuid and l.action = 'event_edited'
+    and l.details -> 'changes' = '[{"field": "recap", "from": "https://vm.tiktok.com/ZMabc/", "to": "https://tiktok.com/t/x"}]'), 'recap: the log has the old and new link';
+end $$;
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+set local role anon;
+do $$ begin
+  assert (select recap_url from public.events where id = current_setting('test.rc')::uuid) = 'https://tiktok.com/t/x', 'recap: signed-out visitors can read it';
+  assert pg_temp.k_err(pg_temp.rc_set('https://instagram.com/p/x')) = '42501', 'recap: and not change it';
+end $$;
+reset role;
+
 select 'ALL SECURITY TESTS PASSED' as result;
 
 rollback;

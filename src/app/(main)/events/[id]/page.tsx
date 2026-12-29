@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { InstagramIcon, TikTokIcon } from "@/components/BrandIcons";
 import { EventCover } from "@/components/art/Art";
 import { FlyerViewer } from "@/components/events/FlyerViewer";
 import { AddToCalendar } from "@/components/events/AddToCalendar";
@@ -22,6 +23,7 @@ import { getMemberNav } from "@/lib/member-nav";
 import type { PublicEvent } from "@/lib/types";
 import { eventShareCard } from "@/lib/event-share-card";
 import { pageMetadata } from "@/lib/metadata";
+import { recapSite } from "@/lib/recap";
 import { resolveLocation } from "@/lib/locations";
 import { formatDate, formatLongDate, formatTimeRange, formatTimeRangeShort } from "@/lib/time";
 
@@ -109,8 +111,10 @@ function ButtonRoom({ rows }: { rows: 0 | 1 | 2 }) {
 
 async function EventDetails({ params }: { params: PageProps<"/events/[id]">["params"] }) {
   const { id } = await params;
-  const event = await getPublicEvent(id);
-  if (!event) notFound();
+  const found = await getPublicEvent(id);
+  if (!found) notFound();
+  // Apart from the event, which goes to the browser: the recap is for after it.
+  const { recap_url: recapUrl, ...event } = found;
 
   const flyer = flyerOf(event);
   // Same cover as the event's card: lists pick covers so neighbours differ, so
@@ -120,6 +124,7 @@ async function EventDetails({ params }: { params: PageProps<"/events/[id]">["par
   const cover = listed ? listed.cover : coverFor(event);
 
   const rows = await buttonRows(event);
+  const recapRoom = rows === 0 && event.state === "active" ? <div aria-hidden="true" className="mt-6 h-13 lg:col-start-1" /> : null;
 
   // Building codes spelled out here ("CCCB 1420" -> Central Campus Classroom Building, Room 1420); cards keep the code.
   const place = resolveLocation(event.location);
@@ -169,6 +174,11 @@ async function EventDetails({ params }: { params: PageProps<"/events/[id]">["par
         <Suspense fallback={<ButtonRoom rows={rows} />}>
           <PrimaryActions event={event} />
         </Suspense>
+        {recapUrl && (
+          <Suspense fallback={recapRoom}>
+            <RecapButton event={event} url={recapUrl} />
+          </Suspense>
+        )}
 
         <dl className="mt-6 grid grid-cols-2 gap-3 lg:col-start-1">
           {facts.map((f) => (
@@ -333,6 +343,24 @@ async function PrimaryActions({ event }: { event: PublicEvent }) {
           <RsvpToggle event={event} primary={!eventDay} />
         </>
       )}
+    </div>
+  );
+}
+
+/** The club's post about it, once it's over. */
+async function RecapButton({ event, url }: { event: PublicEvent; url: string }) {
+  if ((await currentStatus(event)) !== "completed") return null;
+  const site = recapSite(url);
+  if (!site) return null;
+  const Icon = site === "TikTok" ? TikTokIcon : InstagramIcon;
+  return (
+    <div className="mt-6 flex flex-col sm:flex-row lg:col-start-1">
+      <a href={url} target="_blank" rel="noopener noreferrer" className={button({ size: "lg" })}>
+        <Icon />
+        See the recap
+        <ArrowUpRight aria-hidden="true" />
+        <span className="sr-only">(on {site}, opens in a new tab)</span>
+      </a>
     </div>
   );
 }

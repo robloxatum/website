@@ -61,6 +61,7 @@ const FIELD_LABELS: Record<string, string> = {
   description: "Description",
   flyer: "Flyer",
   cover: "Cover picture",
+  recap: "Recap link",
 };
 
 /** "Capacity: none → 40", or "Flyer changed". `show` turns a stored time or category into words. */
