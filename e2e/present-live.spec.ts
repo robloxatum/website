@@ -9,7 +9,7 @@
 //     answers too, and turns off when the projected question changes.
 import type { Page } from "@playwright/test";
 import { admin, checkInAs, clientAs, createEvent, createUser, SEEDED, userByUniqname, type TestUser } from "./support/db";
-import { expect, expectAccessible, signIn, test } from "./support/fixtures";
+import { answers, expect, expectAccessible, signIn, test } from "./support/fixtures";
 
 async function officer() {
   return clientAs(await userByUniqname(SEEDED.officer));
@@ -137,6 +137,7 @@ test("text question: Present → question and how to answer; R shows the word cl
   await page.reload();
   await expect(resultsToggle(page)).toHaveAttribute("aria-pressed", "false");
   await expect(main.getByRole("list", { name: "Word cloud" })).toHaveCount(0);
+  await answers(resultsToggle(page));
   await page.keyboard.press("r");
   await expect(cloud.getByRole("listitem")).toHaveCount(4);
   expect(await layoutOf()).toEqual(before);

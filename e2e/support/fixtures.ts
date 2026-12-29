@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test as base } from "@playwright/test";
+import { expect, type Locator, type Page, test as base } from "@playwright/test";
 import type { TestUser } from "./db";
 
 // 1×1 PNG, served for Roblox avatar images (the tests never call Roblox) and optimized flyers.
@@ -7,7 +7,46 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 
 type Fixtures = { pageErrors: string[] };
 
-export const test = base.extend<Fixtures>({
+/**
+ * Waits until everything the server sent is on screen. React adds streamed
+ * parts hidden (<div hidden id="S:…">) and shows them up to 0.3 s later, after
+ * the load event. Until then toHaveValue(), toHaveCount() and the like already
+ * pass, but the page's size, positions and focus are still wrong.
+ */
+export const shown = (page: Page) => page.waitForFunction(() => !document.querySelector('div[hidden][id^="S:"]'), undefined, { timeout: 15_000 });
+
+/** Waits until a control answers to clicks and keys: React has taken it over. */
+export const answers = (control: Locator) =>
+  expect.poll(() => control.evaluate((el) => Object.keys(el).some((k) => k.startsWith("__reactProps"))), "React has taken it over").toBe(true);
+
+/** Every page's goto() and reload() end with shown(), unless the test asked not to wait for the whole page. */
+function waitAfterLoads(page: Page) {
+  const proto = Object.getPrototypeOf(page) as Page;
+  const { goto, reload } = proto;
+  proto.goto = async function (this: Page, url, options) {
+    const response = await goto.call(this, url, options);
+    if (!options?.waitUntil) await shown(this);
+    return response;
+  };
+  proto.reload = async function (this: Page, options) {
+    const response = await reload.call(this, options);
+    if (!options?.waitUntil) await shown(this);
+    return response;
+  };
+  return () => void Object.assign(proto, { goto, reload });
+}
+
+export const test = base.extend<Fixtures, { steadyLoads: void }>({
+  steadyLoads: [
+    async ({ browser }, use) => {
+      const page = await browser.newPage();
+      const undo = waitAfterLoads(page);
+      await page.close();
+      await use();
+      undo();
+    },
+    { scope: "worker", auto: true },
+  ],
   // Every test: fake Roblox avatars, and fail on uncaught errors in the page.
   pageErrors: [
     async ({ page }, use) => {
@@ -55,6 +94,7 @@ export function nav(page: Page) {
 
 /** axe: fail on serious or critical issues (WCAG 2.1 A/AA + best practices). */
 export async function expectAccessible(page: Page, label = page.url()) {
+  await shown(page);
   // Let fade-ins finish: halfway through, colors are see-through and fail the contrast check.
   await page.evaluate(() =>
     Promise.all(
@@ -79,6 +119,7 @@ export const WIDTHS = [390, 768, 1024, 1280, 1440];
  * bottom of the page.
  */
 export async function expectLayoutOk(page: Page, label = page.url()) {
+  await shown(page);
   const original = page.viewportSize()!;
   const problems: string[] = [];
   for (const width of WIDTHS) {
