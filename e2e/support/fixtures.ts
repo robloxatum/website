@@ -43,9 +43,9 @@ export { expect };
 export const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
 
 /** Signs in a seeded/test user (test-only route), landing on `next`. */
-export async function signIn(page: Page, user: TestUser | string, next = "/") {
+export async function signIn(page: Page, user: TestUser | string, next = "/", options: Parameters<Page["goto"]>[1] = {}) {
   const email = typeof user === "string" ? `${user}@umich.edu` : user.email;
-  await page.goto(`/auth/test-sign-in?email=${encodeURIComponent(email)}&next=${encodeURIComponent(next)}`);
+  await page.goto(`/auth/test-sign-in?email=${encodeURIComponent(email)}&next=${encodeURIComponent(next)}`, options);
 }
 
 /** Visible nav: header on desktop, bottom tab bar on phones. */

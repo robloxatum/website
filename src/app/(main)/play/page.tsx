@@ -136,6 +136,7 @@ async function PlayContent() {
   }
 
   return (
+    <>
     <ul className="space-y-4">
       {events.map((e) => (
         <li key={e.id} className="space-y-4">
@@ -155,6 +156,13 @@ async function PlayContent() {
         </li>
       ))}
     </ul>
+    {/* A full page load, so it works when this page's scripts didn't. */}
+    <p className="mt-4 text-center text-sm text-fg-2">
+      <a href="/vote" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-fg">
+        Poll not showing up? Vote here
+      </a>
+    </p>
+    </>
   );
 }
 

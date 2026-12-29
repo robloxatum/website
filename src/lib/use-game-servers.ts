@@ -1,7 +1,7 @@
 "use client";
 
-import type { RealtimeChannel } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
+import { listenToEvent } from "./event-channel";
 import { sortServers, suggestServer, type GameServer } from "./game-links";
 import { loadClient } from "./supabase/client-lazy";
 
@@ -12,60 +12,13 @@ export type GameServersState =
   | { status: "live"; servers: GameServer[]; suggestedId: string | null }
   | { status: "ended" };
 
-/**
- * One shared Realtime subscription per event. The Supabase client hands back
- * the SAME channel for a repeated topic, so separate subscribers (the nav's
- * Play button and the Join panel on /play, say) must share it: subscribing
- * twice fails, and one unsubscribing would cut the other off.
- */
-type Shared = { listeners: Set<() => void>; channel?: RealtimeChannel; removeTimer?: ReturnType<typeof setTimeout> };
-const shared = new Map<string, Shared>();
-
-/** Calls onChange when the event's servers change and after each (re)connect. Returns an unsubscribe. */
-function listenForChanges(eventId: string, onChange: () => void): () => void {
-  let entry = shared.get(eventId);
-  if (!entry) {
-    const created: Shared = { listeners: new Set() };
-    shared.set(eventId, created);
-    const notify = () => created.listeners.forEach((fn) => fn());
-    void (async () => {
-      const supabase = await loadClient();
-      if (shared.get(eventId) !== created) return; // removed meanwhile
-      const channel = supabase.channel(`game:${eventId}`, { config: { private: true } });
-      created.channel = channel;
-      await supabase.realtime.setAuth(); // private channels authorize with the user's JWT
-      if (shared.get(eventId) !== created) return void supabase.removeChannel(channel);
-      channel
-        .on("broadcast", { event: "changed" }, notify)
-        .subscribe((status) => {
-          if (status === "SUBSCRIBED") notify(); // catch up after (re)connecting
-        });
-    })();
-    entry = created;
-  }
-  const current = entry;
-  clearTimeout(current.removeTimer);
-  current.listeners.add(onChange);
-  return () => {
-    current.listeners.delete(onChange);
-    if (current.listeners.size > 0) return;
-    // Short grace period so a quick unmount/remount (navigation, Strict Mode) reuses it.
-    current.removeTimer = setTimeout(() => {
-      if (current.listeners.size > 0 || shared.get(eventId) !== current) return;
-      shared.delete(eventId);
-      const channel = current.channel;
-      if (channel) void loadClient().then((supabase) => supabase.removeChannel(channel));
-    }, 1000);
-  };
-}
-
 /** Longest single setTimeout browsers allow (~24.8 days); anything later is just "not now". */
 const MAX_TIMEOUT = 2 ** 31 - 1;
 
 /**
  * The event's live game servers, kept up to date:
- * - a database trigger sends an EMPTY "changed" message on the private
- *   Realtime topic game:<event id> (officers and checked-in members may
+ * - a database trigger sends an EMPTY "game" message on the private
+ *   Realtime topic event:<event id> (officers and checked-in members may
  *   listen); we then re-read the servers through RLS, which only returns them
  *   to officers or to members checked in while the event is live;
  * - re-check when the event starts and hide them when it ends;
@@ -118,7 +71,7 @@ export function useGameServers(eventId: string, startsAt: string, endsAt: string
       setState({ status: "live", servers, suggestedId });
     }
 
-    const unlisten = listenForChanges(eventId, refetch);
+    const unlisten = listenToEvent(eventId, "game", refetch);
     refetch();
 
     const timers: ReturnType<typeof setTimeout>[] = [];

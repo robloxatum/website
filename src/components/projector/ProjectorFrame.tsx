@@ -1,6 +1,6 @@
 "use client";
 
-import { Maximize } from "lucide-react";
+import { Maximize, VolumeX } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { setSoundEnabled, preloadSounds, unlockSound } from "@/app/(present)/officer/events/[id]/raffle/[wheelId]/epicSound";
@@ -14,11 +14,13 @@ const IDLE_MS = 2500;
  * A projector's whole screen. Nothing on it but the view: the first click goes
  * full screen (and lets the raffle's sounds play), and moving the mouse shows
  * a small Exit (and Full screen, when it isn't) for a moment. `corner`: stays
- * in the top right (the timer).
+ * in the top right (the timer). `rings`: a sound is coming, so until someone
+ * has clicked (again after a reload: browsers insist) it says to.
  */
-export function ProjectorFrame({ exitHref, corner, children }: { exitHref?: string; corner?: React.ReactNode; children: React.ReactNode }) {
+export function ProjectorFrame({ exitHref, corner, rings = false, children }: { exitHref?: string; corner?: React.ReactNode; rings?: boolean; children: React.ReactNode }) {
   const [active, setActive] = useState(true);
   const [full, setFull] = useState(false);
+  const [clicked, setClicked] = useState(false);
   useWakeLock();
 
   useEffect(() => {
@@ -42,6 +44,7 @@ export function ProjectorFrame({ exitHref, corner, children }: { exitHref?: stri
 
   function goFull() {
     // Browsers only allow both from a click.
+    setClicked(true);
     setSoundEnabled(true);
     unlockSound();
     void preloadSounds();
@@ -78,6 +81,12 @@ export function ProjectorFrame({ exitHref, corner, children }: { exitHref?: stri
               </Link>
             )}
           </div>
+          {rings && !clicked && (
+            <p className="flex items-center gap-2 text-2xl font-semibold text-maize max-sm:hidden">
+              <VolumeX aria-hidden="true" className="size-7 shrink-0" />
+              Click for sound
+            </p>
+          )}
           {corner}
         </div>
       </div>

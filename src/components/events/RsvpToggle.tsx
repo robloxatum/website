@@ -4,11 +4,13 @@ import { CircleCheck, Hand, LogIn, RotateCcw } from "lucide-react";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useState } from "react";
+import { rsvpForm } from "@/app/(main)/events/rsvp-action";
 import { RsvpLine } from "@/components/events/RsvpLine";
 import { button, overPicture } from "@/components/ui/styles";
 import type { CalendarEvent } from "@/lib/calendar";
 import { RSVP_PARAM } from "@/lib/rsvp";
 import { loadClient } from "@/lib/supabase/client-lazy";
+import { useHydrated } from "@/lib/use-hydrated";
 
 /** On the way back from signing in to RSVP: /events/<id>?rsvp=1. */
 
@@ -42,6 +44,7 @@ export function RsvpToggle({
 }) {
   const behind = onPicture ? overPicture : "";
   const [state, setState] = useState<State>({ kind: "loading" });
+  const hydrated = useHydrated();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Goes up on each "Try again".
@@ -167,12 +170,19 @@ export function RsvpToggle({
   const going = state.kind === "ready" && state.going;
   return (
     // While it loads signed out: the height with "First time?" under the button, so nothing below moves.
-    <div className={`space-y-3 ${state.kind === "loading" ? "min-h-20 signed-in:min-h-0" : ""} ${className}`}>
+    <form
+      action={rsvpForm} // before the scripts start
+      onSubmit={(e) => {
+        e.preventDefault();
+        void toggle();
+      }}
+      className={`space-y-3 ${state.kind === "loading" ? "min-h-20 signed-in:min-h-0" : ""} ${className}`}
+    >
+      <input type="hidden" name="event" value={event.id} />
       <button
-        type="button"
+        type="submit"
         aria-pressed={going}
-        disabled={state.kind === "loading" || busy}
-        onClick={toggle}
+        disabled={hydrated && (state.kind === "loading" || busy)}
         className={button({
           // RSVP'd: an outline button with a green check, so it reads as done rather than as a call to action.
           variant: primary && !going ? "primary" : "secondary",
@@ -184,7 +194,8 @@ export function RsvpToggle({
         {going ? <CircleCheck aria-hidden="true" className="text-ok" /> : <Hand aria-hidden="true" />}
         {going ? <>You&rsquo;re going</> : <>I&rsquo;m going</>}
       </button>
-      <div aria-live="polite">{error && <p className="text-sm font-semibold text-bad">{error}</p>}</div>
+      <div aria-live="polite">{error && <p className="text-sm font-semibold text-bad">{error}</p>}
+      </div>
       <RsvpLine>
         {state.kind === "ready" && state.going && (
           <p className="text-sm text-fg-2">
@@ -193,6 +204,6 @@ export function RsvpToggle({
           </p>
         )}
       </RsvpLine>
-    </div>
+    </form>
   );
 }

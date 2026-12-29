@@ -174,3 +174,6 @@ export function timerEnd(before: number | null, leftMs: number, now: number): nu
   const end = now + leftMs;
   return before !== null && Math.abs(end - before) < 1500 ? Math.min(before, end) : end;
 }
+
+/** The bell is still to come: not muted, and not over. */
+export const timerWillRing = (timer: ProjectorTimer | null): boolean => !!timer && !timer.muted && timer.left_ms > 0;

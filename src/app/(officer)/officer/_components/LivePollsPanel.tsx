@@ -18,6 +18,7 @@ import {
   type PollKind,
 } from "@/lib/live-polls";
 import { usePanel } from "@/lib/read-panel";
+import { useEarlyTyping } from "@/lib/use-hydrated";
 import { useLiveTopics } from "@/lib/use-live-topics";
 import { createPoll, pollAction, setPollLiveResults, type PollFormState } from "../actions";
 import { useLiveCount } from "./EventConsole";
@@ -125,6 +126,8 @@ function PollFields({ state, action, pending }: { state: PollFormState; action: 
   const [correct, setCorrect] = useState<number | null>(draft?.correct ?? null);
   const id = useId();
   const usesOptions = kind !== "rating";
+  const form = useRef<HTMLFormElement>(null);
+  useEarlyTyping(form);
 
   const setOption = (i: number, v: string) => setOptions((o) => o.map((x, j) => (j === i ? v : x)));
   const removeOption = (i: number) => {
@@ -134,7 +137,7 @@ function PollFields({ state, action, pending }: { state: PollFormState; action: 
   };
 
   return (
-    <form action={action} className="space-y-4" aria-label="Create poll">
+    <form ref={form} action={action} className="space-y-4" aria-label="Create poll">
       <div>
         <label htmlFor={`${id}-q`} className={label}>
           Poll question

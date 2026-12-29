@@ -6,6 +6,7 @@ import { container } from "@/components/ui/styles";
 import { requireMember } from "@/lib/auth";
 import { callName } from "@/lib/names";
 import { normalizeCode } from "@/lib/checkin-state";
+import type { CheckinStatus } from "@/lib/types";
 import { CheckinClient } from "./CheckinClient";
 
 export const metadata: Metadata = { title: "Check in" };
@@ -23,6 +24,8 @@ export default function CheckinPage({ searchParams }: PageProps<"/checkin">) {
   );
 }
 
+const REFUSED: CheckinStatus[] = ["closed", "invalid_code", "code_changed", "rate_limited", "not_umich", "no_profile", "error"];
+
 async function CheckinGate({ searchParams }: { searchParams: PageProps<"/checkin">["searchParams"] }) {
   const params = await searchParams;
   const code = typeof params.code === "string" ? normalizeCode(params.code).slice(0, 5) : "";
@@ -32,5 +35,7 @@ async function CheckinGate({ searchParams }: { searchParams: PageProps<"/checkin
   const profile = await requireMember(returnTo);
   const firstName = callName(profile);
 
-  return <CheckinClient initialCode={code} firstName={firstName} />;
+  const refused = REFUSED.find((s) => s === params.problem);
+
+  return <CheckinClient initialCode={code} firstName={firstName} refused={refused} />;
 }
